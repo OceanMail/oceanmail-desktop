@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Message evidence trail</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;background:#EEF1F3}
+a{color:#0B5C7A}a:hover{color:#073F54}
+.lbl{font-size:12px;color:#4A5A66}
+.mono{font-family:'JetBrains Mono',monospace}
+.tag{font:600 10px/1 'JetBrains Mono',monospace;letter-spacing:.06em;padding:4px 6px;border-radius:4px;white-space:nowrap}
+.api{background:#DDF1E6;color:#0F5132}.lab{background:#DCE9F7;color:#123E6B}.des{background:#E6E8EB;color:#3A4651}.mock{background:#FFF1DB;color:#7A3E00;outline:1px dashed #B45309}
+.note{font-size:13px;color:#33424D;margin:0;line-height:1.45}
+</style>
+</helmet>
+<div style="min-height:100%;font-family:Inter,system-ui,sans-serif;color:#14202B">
+<header style="background:#0E2433;color:#fff;padding:14px 24px;display:flex;flex-wrap:wrap;align-items:center;gap:16px">
+<a href="Main.dc.html" style="color:#7FD1E8;font-size:13px;text-decoration:none;min-height:32px;display:flex;align-items:center">← Overview</a>
+<div style="font-weight:700;font-size:15px">OceanMail Station · Evidence</div>
+<div class="mono" style="font-size:12px;color:#A9C3D1;margin-left:auto">SV Kittiwake · 21:36 UTC</div>
+</header>
+<main style="max-width:1100px;margin:0 auto;padding:24px;display:flex;flex-direction:column;gap:18px">
+<section style="background:#fff;border:1px solid #D5DCE1;border-radius:10px;padding:20px;display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between">
+<h1 style="margin:0;font-size:22px">mate@kittiwake → home@example.org</h1>
+<span style="font-size:13px;font-weight:600;padding:6px 10px;border-radius:999px;background:#1F7A4D;color:#fff">Delivered · lab trust only</span>
+</div>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px">
+<div><div class="lbl">Postfix queue ID</div><div class="mono">B5520A3</div></div>
+<div><div class="lbl">Observation ID</div><div class="mono">obs-0193…7c2</div></div>
+<div><div class="lbl">RFC Message-ID</div><div class="mono">&lt;k91x…@kittiwake&gt;</div></div>
+<div><div class="lbl">Size</div><div class="mono">5.9 KB</div></div>
+<div><div class="lbl">Band / class</div><div>Band 2 · Ordinary</div></div>
+<div><div class="lbl">Important</div><div>Unknown (not carried by Station)</div></div>
+</div>
+<p class="note">Station shows the strongest rung reached, and every rung separately below. A missing rung stays missing; it is never inferred from a later one.</p>
+</section>
+
+<section aria-label="Evidence trail" style="display:flex;flex-direction:column;gap:0">
+<sc-for list="{{steps}}" as="s" hint-placeholder-count="7">
+<div style="display:grid;grid-template-columns:44px 1fr;gap:14px">
+<div style="display:flex;flex-direction:column;align-items:center">
+<div style="{{s.dot}}">{{s.n}}</div>
+<div style="width:2px;flex:1;background:#C9D2D8;min-height:16px"></div>
+</div>
+<div style="background:#fff;border:1px solid #D5DCE1;border-radius:10px;padding:14px 16px;margin-bottom:12px;display:flex;flex-direction:column;gap:8px;{{s.cardExtra}}">
+<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+<h2 style="margin:0;font-size:16px">{{s.title}}</h2>
+<span class="mono" style="font-size:12px;color:#4A5A66">{{s.time}}</span>
+<span class="tag {{s.srcClass}}" style="margin-left:auto">{{s.src}}</span>
+</div>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px">
+<div><div class="lbl">Observed</div><p class="note">{{s.observed}}</p></div>
+<div><div class="lbl">Proves</div><p class="note">{{s.proves}}</p></div>
+<div><div class="lbl">Does not prove</div><p class="note">{{s.not}}</p></div>
+</div>
+</div>
+</div>
+</sc-for>
+</section>
+<p class="lbl">Raw rungs 1–2 come from Postfix observation (API today). Rungs 3, 4 and 6 exist only in lab tooling: oceanmail-uucp-evidence attempts, Phase 4G Mercury progress, Phase 4I returned receipts. Rung 5 has no implementation.</p>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1240}}'>
+class Component extends DCLogic {
+renderVals() {
+const dot = (bg, fg, dashed) => 'width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:600 14px Inter,sans-serif;background:' + bg + ';color:' + fg + (dashed ? ';border:2px dashed #8A96A0' : '');
+const gap = 'background:#F7F8F9;border-style:dashed;';
+return { steps: [
+{ n:'1', dot:dot('#14202B','#fff'), title:'Queued at Station', time:'20:41:07 UTC', src:'API', srcClass:'api', cardExtra:'',
+  observed:'Postfix accepted the message; first_seen event in history.', proves:'The Station holds it.', not:'Anything about the radio.' },
+{ n:'2', dot:dot('#B45309','#fff'), title:'Left Postfix queue', time:'20:43:52 UTC', src:'API', srcClass:'api', cardExtra:'',
+  observed:'evidence_state = left_postfix_queue.', proves:'Postfix no longer holds it.', not:'Sent, transmitted or delivered. It may only have moved to the next local stage.' },
+{ n:'3', dot:dot('#6C4BB4','#fff'), title:'Handed to UUCP', time:'20:43:53 UTC', src:'LAB', srcClass:'lab', cardExtra:'',
+  observed:'uucp_job_created for shore-gw-1, job C.shoregw1N0042, 5.9 KB.', proves:'A UUCP job exists for this message.', not:'That any byte left the boat.' },
+{ n:'4', dot:dot('#0B5C7A','#fff'), title:'Bytes moved over radio', time:'20:52:10 → 20:53:31 UTC', src:'LAB', srcClass:'lab', cardExtra:'',
+  observed:'uucico attempt finished; Mercury progress counters show the full job size crossed the link.', proves:'The bytes crossed the radio link once.', not:'That the gateway stored or accepted them.' },
+{ n:'5', dot:dot('#F7F8F9','#4A5A66',true), title:'Accepted by next hop', time:'not recorded', src:'DESIGN', srcClass:'des', cardExtra:gap,
+  observed:'Nothing. Custody evidence is specified (ADR-005) but not implemented.', proves:'—', not:'Shown as a gap, not skipped.' },
+{ n:'6', dot:dot('#1F7A4D','#fff'), title:'Delivered · destination receipt', time:'20:58:44 UTC', src:'LAB', srcClass:'lab', cardExtra:'',
+  observed:'Returned receipt matched by Message-ID. Trust: lab_peer_transport_unverified.', proves:'A receipt came back correlating to this message.', not:'Production-grade authentication of that receipt. Human reading.' },
+{ n:'7', dot:dot('#F7F8F9','#4A5A66',true), title:'Read', time:'not tracked', src:'DESIGN', srcClass:'des', cardExtra:gap,
+  observed:'Nothing. Read receipts are an optional future user feature.', proves:'—', not:'Never implied by Delivered.' }
+] };
+}
+}
+</script>
+</body>
+</html>

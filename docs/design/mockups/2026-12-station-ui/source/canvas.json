@@ -1,0 +1,15 @@
+{"v":3,"createdOnFiles":{"v":1,"at":"2026-12-04T21:36:05Z"},"title":"OceanMail Station interface mockups","launch":{"view":"canvas"},"pages":[],
+"boards":{
+"Main.dc.html":{"x":0,"y":0,"w":1440,"h":1640,"title":"Station web UI · Overview","expand":"fill"},
+"Evidence.dc.html":{"x":1520,"y":0,"w":1440,"h":1240,"title":"Station web UI · One message's evidence trail","expand":"fill"},
+"DesktopStation.dc.html":{"x":0,"y":2040,"w":1440,"h":900,"title":"Thunderbird · Station space"},
+"DesktopSent.dc.html":{"x":1520,"y":2040,"w":1440,"h":900,"title":"Thunderbird · Sent folder with OceanMail Status"}
+},
+"order":["Main.dc.html","Evidence.dc.html","DesktopStation.dc.html","DesktopSent.dc.html"],
+"notes":{
+"t1":{"x":0,"y":-300,"text":"1 · Station web interface (served by the mounted ARM Station on the boat LAN)","kind":"title1","maxW":2960},
+"t2":{"x":0,"y":1740,"text":"2 · Station inside Thunderbird (OceanMail Desktop)","kind":"title1","maxW":2960},
+"legend":{"x":3040,"y":0,"w":420,"size":"m","fill":"orange","text":"Provenance tags on every panel:\n\nAPI — field exists in oceanmail-station today (GET /api/v1/health, /station, /queues/outbound, /queues/outbound/history, /queues/outbound/observer, /security/storage). Loopback-only, unauthenticated.\n\nLAB — evidence exists only in lab scripts/CLI (oceanmail-uucp-evidence, Phase 4G Mercury progress, Phase 4I receipts), not in the HTTP API.\n\nIN CODE — Desktop UI that exists in oceanmail-desktop today.\n\nDESIGN — specified in ADRs/design docs, no code.\n\nMOCK — invented for this mockup. All numbers, names and peers are sample data."},
+"ladder":{"x":3040,"y":760,"w":420,"size":"m","fill":"blue","text":"Delivery evidence ladder (never collapsed):\n1 Queued at Station\n2 Left Postfix queue\n3 Handed to UUCP\n4 Bytes moved over radio\n5 Accepted by next hop\n6 Delivered (destination receipt)\n7 Read (separate, optional)\n\nEach rung only proves itself. 2 is not sent. 4 is not delivered. 6 is not read."}
+},
+"designSystems":[]}

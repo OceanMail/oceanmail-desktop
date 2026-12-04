@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Station web UI overview</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;background:#EEF1F3}
+a{color:#0B5C7A}a:hover{color:#073F54}
+.card{background:#fff;border:1px solid #D5DCE1;border-radius:10px;padding:18px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.h{margin:0;font-size:15px;font-weight:600;color:#14202B}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.lbl{font-size:12px;color:#4A5A66}
+.val{font-size:14px;color:#14202B;font-weight:500}
+.mono{font-family:'JetBrains Mono',monospace}
+.tag{font:600 10px/1 'JetBrains Mono',monospace;letter-spacing:.06em;padding:4px 6px;border-radius:4px;white-space:nowrap}
+.api{background:#DDF1E6;color:#0F5132}.lab{background:#DCE9F7;color:#123E6B}.des{background:#E6E8EB;color:#3A4651}.mock{background:#FFF1DB;color:#7A3E00;outline:1px dashed #B45309}
+.chip{font-size:12px;font-weight:600;padding:4px 8px;border-radius:999px;white-space:nowrap}
+.note{font-size:12px;color:#4A5A66;margin:0;line-height:1.45}
+</style>
+</helmet>
+<div style="min-height:100%;font-family:Inter,system-ui,sans-serif;color:#14202B">
+<header style="background:#0E2433;color:#fff;padding:12px 24px;display:flex;flex-wrap:wrap;align-items:center;gap:20px">
+<div style="display:flex;align-items:center;gap:10px">
+<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#7FD1E8" stroke-width="1.8" aria-hidden="true"><path d="M2 16c2 2 4 2 6 0s4-2 6 0 4 2 6 0"></path><path d="M12 3v9"></path><path d="M8 7l4-4 4 4"></path></svg>
+<div><div style="font-weight:700;font-size:15px">OceanMail Station</div><div class="mono" style="font-size:11px;color:#A9C3D1">SV Kittiwake · station-id 3f9c…a21e · v0.2.0-dev · api v1</div></div>
+</div>
+<nav aria-label="Station sections" style="display:flex;flex-wrap:wrap;gap:4px;flex:1">
+<a href="#" style="color:#fff;background:#1C3B50;padding:8px 12px;border-radius:6px;font-size:13px;text-decoration:none">Overview</a>
+<a href="#" style="color:#C9DCE6;padding:8px 12px;font-size:13px;text-decoration:none">Radio</a>
+<a href="#" style="color:#C9DCE6;padding:8px 12px;font-size:13px;text-decoration:none">Queues</a>
+<a href="Evidence.dc.html" style="color:#C9DCE6;padding:8px 12px;font-size:13px;text-decoration:none">Evidence</a>
+<a href="#" style="color:#C9DCE6;padding:8px 12px;font-size:13px;text-decoration:none">Gateway &amp; relay</a>
+<a href="#" style="color:#C9DCE6;padding:8px 12px;font-size:13px;text-decoration:none">Users &amp; devices</a>
+<a href="#" style="color:#C9DCE6;padding:8px 12px;font-size:13px;text-decoration:none">Storage</a>
+<a href="#" style="color:#C9DCE6;padding:8px 12px;font-size:13px;text-decoration:none">System</a>
+</nav>
+<div class="row"><span style="font-size:12px;color:#C9DCE6">Signed in: Jordan · <b style="color:#fff">owner_captain</b></span><span class="tag lab">LAB AUTH</span><span class="mono" style="font-size:12px;color:#A9C3D1">21:36 UTC</span></div>
+</header>
+
+<main style="max-width:1360px;margin:0 auto;padding:20px 24px 40px;display:flex;flex-direction:column;gap:16px">
+<div style="background:#FFF7E8;border:1px solid #E8C27A;border-radius:8px;padding:10px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+<span class="chip" style="background:#B45309;color:#fff">Attention</span>
+<span style="font-size:13px">Storage security is lab-only: no application encryption, no per-user keys, host volume encryption not verified.</span><span class="tag api">API /security/storage</span>
+</div>
+
+<section aria-label="Status" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px">
+<div class="card"><div class="row" style="justify-content:space-between"><span class="lbl">Station service</span><span class="tag api">API /health</span></div><div class="row"><span style="width:10px;height:10px;border-radius:50%;background:#1F7A4D"></span><span style="font-size:20px;font-weight:700">ok</span></div><p class="note">Responding. Uptime 9d 4h <span class="tag mock">MOCK</span></p></div>
+<div class="card"><div class="row" style="justify-content:space-between"><span class="lbl">Radio link · Mercury</span><span class="tag mock">MOCK</span></div><div class="row"><span style="width:10px;height:10px;border-radius:50%;background:#0B5C7A"></span><span style="font-size:20px;font-weight:700">Session active</span></div><p class="note">Peer shore-gw-1 · Tier 3 (1–3 kbps) · measured 1.4 kbps</p></div>
+<div class="card"><div class="row" style="justify-content:space-between"><span class="lbl">Internet uplink</span><span class="tag mock">MOCK</span></div><div class="row"><span style="width:10px;height:10px;border-radius:50%;background:#8A96A0"></span><span style="font-size:20px;font-weight:700">None</span></div><p class="note">No Starlink/cell path seen. Last usable: 3 days ago (Sitka).</p></div>
+<div class="card"><div class="row" style="justify-content:space-between"><span class="lbl">Grid / Server last contact</span><span class="tag mock">MOCK</span></div><div class="row"><span style="width:10px;height:10px;border-radius:50%;background:#B45309"></span><span style="font-size:20px;font-weight:700">3 h 12 m ago</span></div><p class="note">Via HF gateway. Contact ≠ current reachability.</p></div>
+</section>
+
+<section style="display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:16px">
+<div class="card">
+<div class="row" style="justify-content:space-between"><h2 class="h">Radio session now</h2><span class="tag mock">MOCK</span><span class="tag des">DESIGN ADR-007/008</span></div>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">
+<div><div class="lbl">Peer</div><div class="val mono">shore-gw-1</div></div>
+<div><div class="lbl">Transport</div><div class="val">UUCP over Mercury</div></div>
+<div><div class="lbl">Direction</div><div class="val">Send + receive</div></div>
+<div><div class="lbl">Measured throughput</div><div class="val mono">1.4 kbps</div></div>
+<div><div class="lbl">Capacity tier</div><div class="val">Tier 3 · normal constrained</div></div>
+<div><div class="lbl">Channel</div><div class="val">[PER REGULATORY CONFIG]</div></div>
+<div><div class="lbl">Sent this session</div><div class="val mono">38.2 KB</div></div>
+<div><div class="lbl">Received</div><div class="val mono">12.7 KB</div></div>
+<div><div class="lbl">Retries</div><div class="val mono">2</div></div>
+</div>
+<div><div class="row" style="justify-content:space-between"><span class="lbl">Lease 06:12 of 10:00</span><span class="lbl">Band 1 used 0:48 · Band 2 now</span></div>
+<div style="display:flex;height:12px;border-radius:6px;overflow:hidden;background:#E4E9ED;margin-top:6px"><div style="width:8%;background:#6C4BB4"></div><div style="width:54%;background:#0B5C7A"></div></div>
+<div class="row" style="margin-top:6px"><span class="lbl"><span style="display:inline-block;width:8px;height:8px;background:#6C4BB4"></span> Band 1 coordination</span><span class="lbl"><span style="display:inline-block;width:8px;height:8px;background:#0B5C7A"></span> Band 2 mail</span><span class="lbl">Remaining 3:48</span></div></div>
+<p class="note">Lease/band logic exists in Rust (lease.rs, route_admission.rs, band2_fairness.rs) but is not wired to the radio or exposed by the API.</p>
+</div>
+
+<div class="card">
+<div class="row" style="justify-content:space-between"><h2 class="h">Waiting work by band</h2><span class="tag mock">MOCK</span><span class="tag des">DESIGN ADR-008/009</span></div>
+<sc-for list="{{bands}}" as="b" hint-placeholder-count="4">
+<div style="display:grid;grid-template-columns:140px 1fr 90px;gap:10px;align-items:center;padding:8px 0;border-top:1px solid #EEF1F3">
+<div><div style="font-weight:600;font-size:13px">{{b.name}}</div><div class="lbl">{{b.sub}}</div></div>
+<div class="note">{{b.detail}}</div>
+<div class="mono val" style="text-align:right">{{b.count}}</div>
+</div>
+</sc-for>
+<p class="note">Band 0 always precedes. Important flag never changes band or order. Bands 0, 1, 3 are public over HF; Band 2 encryption undecided (ADR-009).</p>
+</div>
+</section>
+
+<section class="card" aria-label="Outbound mail evidence">
+<div class="row" style="justify-content:space-between"><h2 class="h">Outbound mail · strongest evidence per message</h2><div class="row"><span class="tag api">API /queues/outbound/history</span><span class="tag lab">LAB rungs 3–6</span></div></div>
+<div class="row">
+<span class="chip" style="background:#E4E9ED;color:#14202B">1 Queued</span><span class="lbl">→</span>
+<span class="chip" style="background:#FFF1DB;color:#7A3E00">2 Left Postfix</span><span class="lbl">→</span>
+<span class="chip" style="background:#E7E1F6;color:#3F2A80">3 Handed to UUCP</span><span class="lbl">→</span>
+<span class="chip" style="background:#DCE9F7;color:#123E6B">4 Bytes over radio</span><span class="lbl">→</span>
+<span class="chip" style="background:#D5EEF4;color:#0A4A5E">5 Next hop accepted</span><span class="lbl">→</span>
+<span class="chip" style="background:#1F7A4D;color:#fff">6 Delivered</span>
+<span class="lbl" style="margin-left:12px">Read: separate, not tracked</span>
+</div>
+<div style="overflow-x:auto">
+<table style="width:100%;border-collapse:collapse;font-size:13px;min-width:900px">
+<thead><tr style="text-align:left;color:#4A5A66;font-size:12px"><th style="padding:8px">Postfix ID</th><th style="padding:8px">From</th><th style="padding:8px">To</th><th style="padding:8px">Size</th><th style="padding:8px">Strongest evidence</th><th style="padding:8px">What it does NOT prove</th><th style="padding:8px">Since</th><th style="padding:8px">Source</th></tr></thead>
+<tbody>
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="6">
+<tr style="border-top:1px solid #EEF1F3">
+<td class="mono" style="padding:8px"><a href="Evidence.dc.html">{{r.id}}</a></td><td style="padding:8px">{{r.from}}</td><td style="padding:8px">{{r.to}}</td><td class="mono" style="padding:8px">{{r.size}}</td>
+<td style="padding:8px"><span class="chip" style="{{r.chipStyle}}">{{r.state}}</span></td>
+<td class="note" style="padding:8px">{{r.notProven}}</td><td class="mono" style="padding:8px">{{r.since}}</td>
+<td style="padding:8px"><span class="tag {{r.srcClass}}">{{r.src}}</span></td>
+</tr>
+</sc-for>
+</tbody></table></div>
+<p class="note">Cancel / hold / retry are absent on purpose: <span class="mono">capabilities.queue_mutation = false</span> <span class="tag api">API /station</span>. History is vessel-wide; only owner/admin roles see all rows (design).</p>
+</section>
+
+<section style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px">
+<div class="card">
+<div class="row" style="justify-content:space-between"><h2 class="h">Gateway &amp; relay policy</h2><span class="tag des">DESIGN, no API</span></div>
+<fieldset style="border:0;padding:0;margin:0"><legend class="lbl" style="margin-bottom:6px">Relay willingness (no Off while running)</legend>
+<div class="row"><label class="row" style="font-size:13px;min-height:32px"><input type="radio" name="relay" checked> Eager — advertises, earns credit</label><label class="row" style="font-size:13px;min-height:32px"><input type="radio" name="relay"> Reluctant — fallback only</label></div></fieldset>
+<fieldset style="border:0;padding:0;margin:0"><legend class="lbl" style="margin-bottom:6px">Gateway for third-party ordinary mail</legend>
+<div class="row"><label class="row" style="font-size:13px;min-height:32px"><input type="radio" name="gw"> Full</label><label class="row" style="font-size:13px;min-height:32px"><input type="radio" name="gw" checked> Minimal — stranded traffic only</label><label class="row" style="font-size:13px;min-height:32px"><input type="radio" name="gw"> Off</label></div></fieldset>
+<p class="note" style="background:#F4F6F8;padding:8px;border-radius:6px">Gateway service is <b>inactive now</b>: no Internet uplink. Your setting applies at the next Internet opportunity. Emergency stays eligible in every mode where legally permitted.</p>
+</div>
+<div class="card">
+<div class="row" style="justify-content:space-between"><h2 class="h">Postfix queue observer</h2><span class="tag api">API /queues/outbound/observer</span></div>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">
+<div><div class="lbl">Mode</div><div class="val mono">postfix-json-lines</div></div>
+<div><div class="lbl">Poll interval</div><div class="val mono">5 s</div></div>
+<div><div class="lbl">Last success</div><div class="val mono">3 s ago</div></div>
+<div><div class="lbl">Consecutive failures</div><div class="val mono">0</div></div>
+<div><div class="lbl">Entries observed</div><div class="val mono">4</div></div>
+<div><div class="lbl">Last error</div><div class="val mono">none</div></div>
+</div>
+<p class="note">Values are sample; the fields are real.</p>
+</div>
+<div class="card">
+<div class="row" style="justify-content:space-between"><h2 class="h">Storage security</h2><span class="tag api">API /security/storage</span></div>
+<sc-for list="{{sec}}" as="s" hint-placeholder-count="4">
+<div class="row" style="justify-content:space-between;border-top:1px solid #EEF1F3;padding-top:8px"><span style="font-size:13px">{{s.k}}</span><span class="chip" style="background:#E4E9ED;color:#3A4651">No</span></div>
+</sc-for>
+<p class="note">Matches today's lab Station: every flag is false.</p>
+</div>
+<div class="card">
+<div class="row" style="justify-content:space-between"><h2 class="h">Hardware</h2><span class="tag mock">MOCK</span><span class="tag des">ADR-010</span></div>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">
+<div><div class="lbl">Platform</div><div class="val">aarch64 · mounted</div></div>
+<div><div class="lbl">Board temp</div><div class="val mono">47 °C</div></div>
+<div><div class="lbl">Supply</div><div class="val mono">12.6 V</div></div>
+<div><div class="lbl">Disk free</div><div class="val mono">21.4 GB</div></div>
+<div><div class="lbl">Radio interface</div><div class="val">USB audio + CAT</div></div>
+<div><div class="lbl">Last hard power loss</div><div class="val">2 d ago · recovered</div></div>
+</div>
+</div>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1640}}'>
+class Component extends DCLogic {
+renderVals() {
+const st = {
+q:'background:#E4E9ED;color:#14202B', l:'background:#FFF1DB;color:#7A3E00', u:'background:#E7E1F6;color:#3F2A80',
+r:'background:#DCE9F7;color:#123E6B', d:'background:#1F7A4D;color:#fff', f:'background:#FBE3E1;color:#8A1C12'
+};
+return {
+bands: [
+{ name:'Band 0', sub:'Emergency', detail:'Nothing waiting.', count:'0' },
+{ name:'Band 1', sub:'Coordination', detail:'Presence advert, route repair to shore-gw-2. Capped once a route exists.', count:'2' },
+{ name:'Band 2', sub:'Personal mail', detail:'Local crew 5 (61 KB), relay for SV Petrel 2 (18 KB). Fair-shared.', count:'7' },
+{ name:'Band 3', sub:'Public data', detail:'GRIB weather 412 KB. Held: too large for Tier 3 idle window.', count:'1' }
+],
+rows: [
+{ id:'4F2A1C9', from:'cook@kittiwake', to:'family@example.org', size:'8.1 KB', state:'1 Queued (deferred)', chipStyle:st.q, notProven:'Not attempted on air yet', since:'21:31', src:'API', srcClass:'api' },
+{ id:'7B91E04', from:'mate@kittiwake', to:'agent@example.com', size:'3.4 KB', state:'2 Left Postfix queue', chipStyle:st.l, notProven:'Not sent. Not on air. Not delivered.', since:'21:22', src:'API', srcClass:'api' },
+{ id:'9C03D47', from:'captain@kittiwake', to:'harbour@example.net', size:'22.6 KB', state:'3 Handed to UUCP', chipStyle:st.u, notProven:'No bytes on air yet', since:'21:19', src:'LAB', srcClass:'lab' },
+{ id:'A11F772', from:'captain@kittiwake', to:'yard@example.com', size:'41.0 KB', state:'4 Bytes over radio · 62%', chipStyle:st.r, notProven:'Partial transfer. Peer has not accepted.', since:'21:35', src:'LAB', srcClass:'lab' },
+{ id:'B5520A3', from:'mate@kittiwake', to:'home@example.org', size:'5.9 KB', state:'6 Delivered · lab trust', chipStyle:st.d, notProven:'Receipt trust = lab_peer_transport_unverified. Not read.', since:'20:58', src:'LAB', srcClass:'lab' },
+{ id:'E07B115', from:'cook@kittiwake', to:'supplier@example.com', size:'12.0 KB', state:'Failed · bounced at gateway', chipStyle:st.f, notProven:'Shows gateway refusal only', since:'19:40', src:'MOCK', srcClass:'mock' }
+],
+sec: [ {k:'Production storage ready'}, {k:'Application-layer encryption'}, {k:'Per-user key separation'}, {k:'Host volume encryption verified'} ]
+};
+}
+}
+</script>
+</body>
+</html>

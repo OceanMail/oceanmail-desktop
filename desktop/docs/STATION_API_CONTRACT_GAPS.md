@@ -54,6 +54,24 @@ fixtures. The legacy observation API and the gaps below remain unchanged.
 - `GET /api/v1/queues/outbound/observer`
 - `GET /api/v1/security/storage`
 
+Pending Station PR "Read-only link/radio status and evidence-trail API"
+(oceanmail-station #39) adds bearer-authenticated, loopback-only reads:
+
+- `GET /api/v1/link`, `GET /api/v1/link/attempts` (`station_status_read`)
+- `GET /api/v1/messages/{observation_id}/evidence`,
+  `GET /api/v1/messages/evidence?message_id=` (`outbound_evidence_read`,
+  vessel-wide)
+
+Desktop consumes them only through the opt-in lab adapter
+(`createLabAuthClient().link()/linkAttempts()/messageEvidenceByMessageId()`),
+validated by `extension/station/status-parse.js`, which drops sender/recipient
+addresses. The Station Space shows a "needs authenticated Station access"
+notice when no authenticated client is supplied, which is the normal UI case.
+The vessel-wide trail must not appear in a user's account-scoped Sent view; that
+needs an account-scoped route and recorded submission-account binding
+(project ADR-013, proposed). Queue cancel/retry and gateway/relay settings
+remain missing.
+
 These are real Postfix-queue observation/evidence endpoints. None of them represent
 OceanMail-specific product concepts (Available/Manifest, budgets, accounts) yet.
 

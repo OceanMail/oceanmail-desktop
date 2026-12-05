@@ -1,11 +1,15 @@
 // Explicit Phase 4J laboratory adapter. Not production enrollment or a private
 // Available API. Credentials stay in this in-memory closure, never browser storage.
+import { parseAttempts, parseEvidenceTrail, parseLinkSummary } from "./status-parse.js";
+
 const ID = /^[A-Za-z0-9_.:-]{1,128}$/;
 // URL parsers normalize dot-only path segments, even when encodeURIComponent
 // is used. Never let an account-scoped read target the broader context route.
 const validAccountId = (id) => typeof id === "string" && ID.test(id) && id !== "." && id !== "..";
 const ROLES = new Set(["owner_captain", "admin", "operator", "user"]);
-const STATION_PERMISSIONS = new Set(["auth_context_read", "station_status_read", "station_admin"]);
+const STATION_PERMISSIONS = new Set([
+  "auth_context_read", "station_status_read", "outbound_evidence_read", "station_admin"
+]);
 const ACCOUNT_PERMISSIONS = new Set([
   "context_read", "available_read", "retrieval_plan_read", "retrieval_plan_write", "accounting_read"
 ]);
@@ -71,6 +75,23 @@ export function createLabAuthClient({ laboratoryOnly, baseUrl, token, stationId,
   const expected = { stationId, userId, deviceId };
 
   async function read(path, accountId) {
+    let value;
+    try { value = await fetchJson(path); } catch (err) {
+      // Context routes keep their original error vocabulary.
+      if (err.code === "invalid_response") throw failure("invalid_context");
+      if (err.code === "not_found") throw failure("unavailable");
+      throw err;
+    }
+    return parseContext(value, expected, accountId);
+  }
+
+  // Read-only status/evidence routes (Station docs/STATION_STATUS_API.md).
+  async function readStatus(path, parse) {
+    const value = await fetchJson(path);
+    try { return parse(value); } catch { throw failure("invalid_response"); }
+  }
+
+  async function fetchJson(path) {
     let response;
     try {
       response = await fetch(`${origin}${path}`, {
@@ -84,10 +105,9 @@ export function createLabAuthClient({ laboratoryOnly, baseUrl, token, stationId,
     }
     if (response.status === 401) throw failure("unauthorized");
     if (response.status === 403) throw failure("forbidden");
+    if (response.status === 404) throw failure("not_found");
     if (!response.ok) throw failure("unavailable");
-    let value;
-    try { value = await response.json(); } catch { throw failure("invalid_context"); }
-    return parseContext(value, expected, accountId);
+    try { return await response.json(); } catch { throw failure("invalid_response"); }
   }
 
   return Object.freeze({
@@ -97,6 +117,38 @@ export function createLabAuthClient({ laboratoryOnly, baseUrl, token, stationId,
         return Promise.reject(failure("invalid_account_id"));
       }
       return read(`/api/v1/accounts/${encodeURIComponent(accountId)}/auth/context`, accountId);
+    },
+    // Needs station_status_read.
+    link: () => readStatus("/api/v1/link", parseLinkSummary),
+    linkAttempts: ({ remoteSystem, limit } = {}) => {
+      const query = new URLSearchParams();
+      if (remoteSystem !== undefined) {
+        if (typeof remoteSystem !== "string" || !remoteSystem || remoteSystem.length > 512) {
+          return Promise.reject(failure("invalid_argument"));
+        }
+        query.set("remote_system", remoteSystem);
+      }
+      if (limit !== undefined) {
+        if (!Number.isSafeInteger(limit) || limit < 1 || limit > 500) {
+          return Promise.reject(failure("invalid_argument"));
+        }
+        query.set("limit", String(limit));
+      }
+      const suffix = query.toString() ? `?${query}` : "";
+      return readStatus(`/api/v1/link/attempts${suffix}`, parseAttempts);
+    },
+    // Needs outbound_evidence_read: VESSEL-WIDE. Never render inside one
+    // user's account-scoped Sent view (AGENTS.md); operator/diagnostic only
+    // until an account-scoped route exists (project ADR-013, proposed).
+    messageEvidenceByMessageId: (messageId) => {
+      if (typeof messageId !== "string" || !messageId || messageId.length > 998 ||
+          /[\u0000-\u001f\u007f]/.test(messageId)) {
+        return Promise.reject(failure("invalid_argument"));
+      }
+      return readStatus(
+        `/api/v1/messages/evidence?message_id=${encodeURIComponent(messageId)}`,
+        parseEvidenceTrail
+      );
     }
   });
 }

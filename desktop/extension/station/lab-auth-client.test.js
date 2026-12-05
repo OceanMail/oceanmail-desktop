@@ -113,3 +113,42 @@ test("validated output is immutable, discards extra fields and does not cache a 
   respond({}, 401);
   await assert.rejects(client.context(), { code: "unauthorized" });
 });
+
+test("lab adapter status routes send the bearer header, validate and map errors", async () => {
+  const { linkFixture, trailFixture } = await import("../space/fixtures/station-status-fixtures.js");
+  const seen = [];
+  globalThis.fetch = async (url, options) => {
+    seen.push(url);
+    assert.equal(options.headers.Authorization, `Bearer ${config.token}`);
+    assert.equal(options.redirect, "error");
+    if (url.endsWith("/api/v1/link")) return { ok: true, status: 200, json: async () => linkFixture() };
+    if (url.includes("message_id=%3Cmissing")) return { ok: false, status: 404, json: async () => ({}) };
+    if (url.includes("/api/v1/messages/evidence")) {
+      return { ok: true, status: 200, json: async () => trailFixture({ accepted_into_station_postfix: 1 }) };
+    }
+    if (url.includes("/api/v1/link/attempts")) return { ok: false, status: 403, json: async () => ({}) };
+    return { ok: true, status: 200, json: async () => ({ source: "bogus" }) };
+  };
+  const client = createLabAuthClient(config);
+  assert.equal((await client.link()).remote_systems[0].remote_system, "stationb");
+  assert.equal((await client.messageEvidenceByMessageId("<m@a.test>")).steps.length, 8);
+  assert.equal(seen[1], "http://127.0.0.1:8080/api/v1/messages/evidence?message_id=%3Cm%40a.test%3E");
+  await assert.rejects(client.messageEvidenceByMessageId("<missing@a.test>"), { code: "not_found" });
+  await assert.rejects(client.linkAttempts({ remoteSystem: "b", limit: 5 }), { code: "forbidden" });
+  assert.equal(seen.at(-1), "http://127.0.0.1:8080/api/v1/link/attempts?remote_system=b&limit=5");
+  for (const bad of ["", "a\nb", 5]) {
+    await assert.rejects(client.messageEvidenceByMessageId(bad), { code: "invalid_argument" });
+  }
+  await assert.rejects(client.linkAttempts({ limit: 0 }), { code: "invalid_argument" });
+  respond({ source: "bogus" });
+  await assert.rejects(client.link(), { code: "invalid_response" });
+  respond({}, 404);
+  await assert.rejects(client.context(), { code: "unavailable" });
+});
+
+test("context accepts the vessel-wide outbound_evidence_read permission", async () => {
+  const value = context();
+  value.permissions = ["auth_context_read", "outbound_evidence_read"];
+  respond(value);
+  assert.deepEqual((await createLabAuthClient(config).context()).permissions, value.permissions);
+});

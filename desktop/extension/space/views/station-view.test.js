@@ -126,3 +126,43 @@ test("a single check renders its result normally", async () => {
 
   assert.match(resultEl.textContent, /"ok": true/);
 });
+
+function mountWith(statusClient) {
+  globalThis.document = { createElement: (tag) => new Element(tag) };
+  const container = new Element("main");
+  mountStationView(container, { statusClient });
+  return container;
+}
+
+test("link and evidence panels say authentication is missing instead of calling Station", async () => {
+  let called = false;
+  globalThis.fetch = async () => { called = true; throw new Error("must not fetch"); };
+  const container = mountWith(undefined);
+  await container.querySelector("#station-link-btn").listeners.click();
+  await container.querySelector("#station-evidence-btn").listeners.click();
+  assert.match(container.querySelector("#station-link-result").textContent, /ADR-013/);
+  assert.match(container.querySelector("#station-evidence-result").textContent, /ADR-013/);
+  assert.equal(called, false);
+});
+
+test("link and evidence panels render client results and stable errors", async () => {
+  const { parseLinkSummary, parseEvidenceTrail } = await import("../../station/status-parse.js");
+  const { linkFixture, trailFixture } = await import("../fixtures/station-status-fixtures.js");
+  const client = {
+    link: async () => parseLinkSummary(linkFixture()),
+    messageEvidenceByMessageId: async (mid) => {
+      if (mid === "<missing@a.test>") throw Object.assign(new Error("x"), { code: "not_found" });
+      return parseEvidenceTrail(trailFixture({ accepted_into_station_postfix: 1 }));
+    }
+  };
+  const container = mountWith(client);
+  await container.querySelector("#station-link-btn").listeners.click();
+  assert.match(container.querySelector("#station-link-result").textContent, /stationb: 2 attempt/);
+  container.querySelector("#station-evidence-mid").value = " <m@a.test> ";
+  await container.querySelector("#station-evidence-btn").listeners.click();
+  assert.match(container.querySelector("#station-evidence-result").textContent, /\[x\] Accepted/);
+  container.querySelector("#station-evidence-mid").value = "<missing@a.test>";
+  await container.querySelector("#station-evidence-btn").listeners.click();
+  assert.equal(container.querySelector("#station-evidence-result").textContent,
+    "Station has no record for that Message-ID.");
+});

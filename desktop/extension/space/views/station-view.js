@@ -9,8 +9,13 @@
 // page by space.js, not behind a separate click-through.
 
 import { Implemented } from "../../station/station-client.js";
+import { formatEvidenceTrail, formatLinkStatus } from "./link-status-format.js";
 
-export function mountStationView(container) {
+// `statusClient` is an authenticated Station client exposing link() and
+// messageEvidenceByMessageId(). Today only the opt-in Phase 4J laboratory
+// adapter (createLabAuthClient) provides one; normal UI passes none, and the
+// panel then says so instead of calling unauthenticated or invented routes.
+export function mountStationView(container, { statusClient } = {}) {
   container.innerHTML = `
     <h1>Station</h1>
     <p class="placeholder-copy">
@@ -28,7 +33,22 @@ export function mountStationView(container) {
       <button id="station-check-btn" class="btn btn-primary" type="button">Check Station connection</button>
     </div>
     <pre id="station-result" class="station-result">Not checked yet.</pre>
+    <h2>Link and radio</h2>
+    <div class="station-check">
+      <button id="station-link-btn" class="btn" type="button">Refresh link status</button>
+    </div>
+    <pre id="station-link-result" class="station-result">Not checked yet.</pre>
+    <h2>Message evidence (operator, whole vessel)</h2>
+    <div class="station-check">
+      <label>
+        Message-ID
+        <input id="station-evidence-mid" type="text" value="" />
+      </label>
+      <button id="station-evidence-btn" class="btn" type="button">Show evidence trail</button>
+    </div>
+    <pre id="station-evidence-result" class="station-result">Not checked yet.</pre>
   `;
+  mountLinkPanels(container, statusClient);
 
   const checkBtn = container.querySelector("#station-check-btn");
   const resultEl = container.querySelector("#station-result");
@@ -61,6 +81,56 @@ export function mountStationView(container) {
         return;
       }
       resultEl.textContent = `Failed: ${err.message}\n\nIs oceanmail-station running and bound to loopback at this address?`;
+    }
+  });
+}
+
+const NO_AUTH_MESSAGE =
+  "Needs authenticated Station access. Crew-device authentication is proposed " +
+  "(project ADR-013) and not implemented; this panel stays empty in normal use.";
+
+function errorText(err) {
+  switch (err && err.code) {
+    case "unauthorized": return "Station refused the credential (401).";
+    case "forbidden": return "This credential lacks the required Station permission (403).";
+    case "not_found": return "Station has no record for that Message-ID.";
+    case "invalid_argument": return "Enter a Message-ID.";
+    case "invalid_response": return "Station response failed validation; nothing shown.";
+    case "connection_failed": return "Station not reachable.";
+    default: return "Station unavailable.";
+  }
+}
+
+function mountLinkPanels(container, statusClient) {
+  const linkBtn = container.querySelector("#station-link-btn");
+  const linkEl = container.querySelector("#station-link-result");
+  const evidenceBtn = container.querySelector("#station-evidence-btn");
+  const evidenceEl = container.querySelector("#station-evidence-result");
+  const midInput = container.querySelector("#station-evidence-mid");
+  let linkGeneration = 0;
+  let evidenceGeneration = 0;
+
+  linkBtn.addEventListener("click", async () => {
+    if (!statusClient) { linkEl.textContent = NO_AUTH_MESSAGE; return; }
+    const generation = ++linkGeneration;
+    linkEl.textContent = "Checking...";
+    try {
+      const link = await statusClient.link();
+      if (generation === linkGeneration) linkEl.textContent = formatLinkStatus(link);
+    } catch (err) {
+      if (generation === linkGeneration) linkEl.textContent = errorText(err);
+    }
+  });
+
+  evidenceBtn.addEventListener("click", async () => {
+    if (!statusClient) { evidenceEl.textContent = NO_AUTH_MESSAGE; return; }
+    const generation = ++evidenceGeneration;
+    evidenceEl.textContent = "Checking...";
+    try {
+      const trail = await statusClient.messageEvidenceByMessageId(midInput.value.trim());
+      if (generation === evidenceGeneration) evidenceEl.textContent = formatEvidenceTrail(trail);
+    } catch (err) {
+      if (generation === evidenceGeneration) evidenceEl.textContent = errorText(err);
     }
   });
 }

@@ -1,0 +1,142 @@
+// Allow-list validators for the Station read-only link/radio status and
+// evidence-trail responses (oceanmail-station docs/STATION_STATUS_API.md).
+// Validation, not authorization: Station enforces permissions. Unknown fields
+// are dropped, results are frozen, and nothing missing is filled in. An empty
+// evidence step stays empty here and in every renderer.
+
+export const TRAIL_STEPS = Object.freeze([
+  "accepted_into_station_postfix",
+  "left_postfix_queue",
+  "uucp_job_created",
+  "queued_at_transport_attempt_start",
+  "sent_over_link",
+  "remote_mailbox_receipt_observed",
+  "returned_remote_receipt_observed",
+  "read_by_recipient"
+]);
+const NO_RECORDER = new Set(["sent_over_link", "read_by_recipient"]);
+const ATTEMPT_STATES = new Set(["no_finish_recorded", "process_exit_success", "process_exit_failure"]);
+const OBSERVERS = new Set(["not_configured", "rigctld_read_only"]);
+
+export class StatusSchemaError extends Error {
+  constructor() {
+    super("Station status response failed validation");
+    this.code = "invalid_response";
+  }
+}
+const fail = () => { throw new StatusSchemaError(); };
+
+const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const str = (v, max = 1024) => (typeof v === "string" && v.length <= max ? v : fail());
+const optStr = (v, max) => (v === null || v === undefined ? null : str(v, max));
+const int = (v) => (Number.isSafeInteger(v) ? v : fail());
+const optInt = (v) => (v === null || v === undefined ? null : int(v));
+const bool = (v) => (typeof v === "boolean" ? v : fail());
+const optBool = (v) => (v === null || v === undefined ? null : bool(v));
+const arr = (v, max = 1000) => (Array.isArray(v) && v.length <= max ? v : fail());
+
+function radio(value) {
+  if (!isObj(value) || !OBSERVERS.has(value.observer)) fail();
+  const snap = value.last_snapshot;
+  return Object.freeze({
+    observer: value.observer,
+    last_attempt_at_unix: optInt(value.last_attempt_at_unix),
+    last_success_at_unix: optInt(value.last_success_at_unix),
+    consecutive_failures: int(value.consecutive_failures),
+    last_error: optStr(value.last_error, 512),
+    last_snapshot_age_seconds: optInt(value.last_snapshot_age_seconds),
+    last_snapshot: snap === null || snap === undefined ? null : Object.freeze({
+      observed_at_unix: int(snap.observed_at_unix),
+      frequency_hz: optInt(snap.frequency_hz),
+      mode: optStr(snap.mode, 16),
+      passband_hz: optInt(snap.passband_hz),
+      ptt_active: optBool(snap.ptt_active),
+      command_errors: Object.freeze(arr(snap.command_errors, 16).map((e) => str(e, 128)))
+    }),
+    note: str(value.note)
+  });
+}
+
+export function parseLinkSummary(value) {
+  if (!isObj(value) || value.source !== "station-sqlite-transport-evidence") fail();
+  return Object.freeze({
+    observed_at_unix: int(value.observed_at_unix),
+    transport_recorder_present: bool(value.transport_recorder_present),
+    remote_systems: Object.freeze(arr(value.remote_systems).map((s) => {
+      if (!isObj(s)) fail();
+      return Object.freeze({
+        remote_system: str(s.remote_system, 512),
+        attempts_recorded: int(s.attempts_recorded),
+        attempts_without_finish: int(s.attempts_without_finish),
+        last_started_at_unix: int(s.last_started_at_unix),
+        last_finished_at_unix: optInt(s.last_finished_at_unix),
+        last_process_success_at_unix: optInt(s.last_process_success_at_unix),
+        last_process_failure_at_unix: optInt(s.last_process_failure_at_unix),
+        last_progress_at_unix: optInt(s.last_progress_at_unix)
+      });
+    })),
+    radio: radio(value.radio),
+    not_available: Object.freeze(arr(value.not_available, 32).map((g) => str(g, 512))),
+    note: str(value.note)
+  });
+}
+
+export function parseAttempts(value) {
+  if (!isObj(value) || value.source !== "station-sqlite-transport-evidence") fail();
+  return Object.freeze(arr(value.attempts, 500).map((a) => {
+    if (!isObj(a) || !ATTEMPT_STATES.has(a.recorded_state)) fail();
+    return Object.freeze({
+      attempt_id: str(a.attempt_id, 512),
+      remote_system: str(a.remote_system, 512),
+      adapter: str(a.adapter, 128),
+      started_at_unix: int(a.started_at_unix),
+      finished_at_unix: optInt(a.finished_at_unix),
+      process_exit_code: optInt(a.process_exit_code),
+      recorded_state: a.recorded_state,
+      mapped_jobs_queued_at_start: int(a.mapped_jobs_queued_at_start),
+      event_count: arr(a.events, 10000).length
+    });
+  }));
+}
+
+export function parseEvidenceTrail(value) {
+  if (!isObj(value) || value.source !== "station-sqlite-evidence") fail();
+  const steps = arr(value.steps, TRAIL_STEPS.length);
+  if (steps.length !== TRAIL_STEPS.length) fail();
+  const parsed = steps.map((s, index) => {
+    if (!isObj(s) || s.step !== TRAIL_STEPS[index]) fail();
+    const recorded = bool(s.recorded);
+    const records = arr(s.records, 1000);
+    const first = optInt(s.first_observed_at_unix);
+    // Internal consistency: a recorded step has rows and a time; an empty
+    // step has neither. Steps without a recorder can never be recorded.
+    if (recorded !== records.length > 0 || recorded !== (first !== null)) fail();
+    if (NO_RECORDER.has(s.step) && (recorded || bool(s.recorder_exists))) fail();
+    const trust = s.step === "returned_remote_receipt_observed"
+      ? Object.freeze(records.map((r) => str(isObj(r) ? r.trust_state : null, 128)))
+      : Object.freeze([]);
+    return Object.freeze({
+      step: s.step,
+      recorded,
+      first_observed_at_unix: first,
+      record_count: records.length,
+      recorder_exists: bool(s.recorder_exists),
+      recorder_table_present: bool(s.recorder_table_present),
+      trust_states: trust,
+      proves: str(s.proves),
+      does_not_prove: str(s.does_not_prove)
+    });
+  });
+  const strongest = value.strongest_recorded_step ?? null;
+  const expected = [...parsed].reverse().find((s) => s.recorded)?.step ?? null;
+  if (strongest !== expected) fail();
+  return Object.freeze({
+    observation_id: str(value.observation_id, 512),
+    message_id: optStr(value.message_id, 998),
+    postfix_queue_id: str(value.postfix_queue_id, 128),
+    currently_present_in_postfix: bool(value.currently_present_in_postfix),
+    strongest_recorded_step: strongest,
+    steps: Object.freeze(parsed),
+    note: str(value.note)
+  });
+}

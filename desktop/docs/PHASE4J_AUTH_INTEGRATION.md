@@ -25,6 +25,15 @@ principal/Station/device, expiry, role/permission vocabulary and exact requested
 account scope. Unknown response fields are discarded and output is immutable.
 These client checks do not replace Station-side authorization.
 
+The adapter also reads the Station's read-only status routes: `link()`,
+`linkAttempts({ remoteSystem, limit })` and `messageEvidenceByMessageId(id)`
+(see [STATION_API_CONTRACT_GAPS.md](STATION_API_CONTRACT_GAPS.md)). Responses
+pass the allow-list in `extension/station/status-parse.js`; inconsistent
+evidence (a step marked recorded without rows, steps out of order, a
+recorded step with no recorder) is rejected rather than shown.
+`scripts/station-status-integration.mjs` exercises these against a built
+Station binary and its evidence recorders.
+
 Legacy `Implemented` observation calls are unchanged. Production
 `NotYetAvailable.authenticate`, Available, budget and Emergency methods still
 fail explicitly. Station's global `api_authentication: false` remains truthful:

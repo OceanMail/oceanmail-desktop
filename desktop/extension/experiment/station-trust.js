@@ -42,12 +42,18 @@ function findCert(caSha256) {
   return null;
 }
 
+// TLS-server and e-mail trust bits a CA certificate holds. NSS no longer
+// answers for object signing (isCertTrusted throws), so only these two are
+// read and restored.
 function trustBits(cert) {
   const db = certDb();
   let bits = 0;
-  for (const bit of [Ci.nsIX509CertDB.TRUSTED_SSL, Ci.nsIX509CertDB.TRUSTED_EMAIL,
-    Ci.nsIX509CertDB.TRUSTED_OBJSIGN]) {
-    if (db.isCertTrusted(cert, Ci.nsIX509Cert.CA_CERT, bit)) bits |= bit;
+  for (const bit of [Ci.nsIX509CertDB.TRUSTED_SSL, Ci.nsIX509CertDB.TRUSTED_EMAIL]) {
+    try {
+      if (db.isCertTrusted(cert, Ci.nsIX509Cert.CA_CERT, bit)) bits |= bit;
+    } catch {
+      // unknown: leave the bit unset
+    }
   }
   return bits;
 }
@@ -120,7 +126,12 @@ var oceanmailStationTrust = class extends ExtensionAPI {
           }
           const second = await probe(host, port);
           if (second.ok) {
-            return { ok: true, code: "trusted" };
+            // previousTrust tells the caller this certificate was already in
+            // the profile, and which trust to put back if pairing later fails
+            // or the Station is forgotten (restoreStationCaTrust).
+            return alreadyPresent
+              ? { ok: true, code: "trusted", previousTrust: priorTrust }
+              : { ok: true, code: "trusted" };
           }
           if (!alreadyPresent) {
             const added = findCert(caSha256);
@@ -138,6 +149,14 @@ var oceanmailStationTrust = class extends ExtensionAPI {
           const cert = HEX64.test(caSha256) ? findCert(caSha256) : null;
           return Boolean(cert) &&
             certDb().isCertTrusted(cert, Ci.nsIX509Cert.CA_CERT, Ci.nsIX509CertDB.TRUSTED_SSL);
+        },
+
+        async restoreStationCaTrust(caSha256, previousTrust) {
+          const cert = HEX64.test(caSha256) ? findCert(caSha256) : null;
+          const allowed = Ci.nsIX509CertDB.TRUSTED_SSL | Ci.nsIX509CertDB.TRUSTED_EMAIL;
+          if (!cert || !Number.isInteger(previousTrust) || (previousTrust & ~allowed) !== 0) return false;
+          certDb().setCertTrust(cert, Ci.nsIX509Cert.CA_CERT, previousTrust);
+          return true;
         },
 
         async removeStationCa(caSha256) {

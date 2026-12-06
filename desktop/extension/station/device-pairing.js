@@ -310,14 +310,17 @@ export function parseStoredPairing(value) {
     const address = parseStationAddress(value.origin, { storedOrigin: true });
     if (address.origin !== value.origin || !ID.test(value.stationId ?? "") ||
         !ID.test(value.deviceId ?? "") || normalizeCaFingerprint(value.caSha256) !== value.caSha256 ||
-        !validDeviceLabel(value.label) || !Number.isSafeInteger(value.pairedAtUnix)) {
+        !validDeviceLabel(value.label) || !Number.isSafeInteger(value.pairedAtUnix) ||
+        (value.caPreviousTrust !== undefined &&
+          !(Number.isInteger(value.caPreviousTrust) && value.caPreviousTrust >= 0 && value.caPreviousTrust <= 3))) {
       return null;
     }
     return Object.freeze({
       origin: value.origin, host: address.host, port: address.port,
       permissionPattern: address.permissionPattern,
       stationId: value.stationId, deviceId: value.deviceId, caSha256: value.caSha256,
-      label: value.label, pairedAtUnix: value.pairedAtUnix
+      label: value.label, pairedAtUnix: value.pairedAtUnix,
+      ...(value.caPreviousTrust !== undefined ? { caPreviousTrust: value.caPreviousTrust } : {})
     });
   } catch {
     return null;

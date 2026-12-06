@@ -41,15 +41,29 @@ export function createPairingService({ storage, idb, permissions, trust, fetchIm
     try {
       paired = await pairDevice({ origin: station.origin, code, label, keyPair, fetchImpl, subtle });
     } catch (err) {
-      // Do not leave a CA trusted that this attempt added but never used.
-      if (trustResult.code === "trusted") await trust.removeStationCa(caSha256);
+      // Undo what this attempt did to the CA: remove one it imported, or
+      // put back the prior trust of one that was already in the profile.
+      if (trustResult.code === "trusted") await undoTrust(caSha256, trustResult.previousTrust);
       throw err;
     }
     const record = { origin: station.origin, stationId: paired.stationId, deviceId: paired.deviceId,
       caSha256, label, pairedAtUnix: nowUnix() };
+    // Remember a pre-existing CA's prior trust so forgetting the Station
+    // restores it instead of deleting a certificate this app did not add.
+    if (trustResult.code === "trusted" && Number.isInteger(trustResult.previousTrust)) {
+      record.caPreviousTrust = trustResult.previousTrust;
+    }
     await saveKeyPair(idb, keyPair);
     await savePairing(storage, record);
     return { record: await loadPairing(storage), client: clientFor(record, keyPair) };
+  }
+
+  async function undoTrust(caSha256, previousTrust) {
+    if (Number.isInteger(previousTrust)) {
+      await trust.restoreStationCaTrust(caSha256, previousTrust);
+    } else {
+      await trust.removeStationCa(caSha256);
+    }
   }
 
   function clientFor(record, keyPair) {
@@ -76,7 +90,7 @@ export function createPairingService({ storage, idb, permissions, trust, fetchIm
     await deleteKeyPair(idb);
     await clearPairing(storage);
     if (record) {
-      await trust.removeStationCa(record.caSha256);
+      await undoTrust(record.caSha256, record.caPreviousTrust);
       await permissions.remove({ origins: [record.permissionPattern] });
     }
   }

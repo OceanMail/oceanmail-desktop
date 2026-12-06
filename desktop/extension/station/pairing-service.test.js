@@ -39,6 +39,7 @@ function fakeTrust(result = { ok: true, code: "trusted" }) {
   return { calls, trusted,
     trustStationCa: async (...args) => { calls.push(["trust", ...args]); if (result.ok) trusted.add(args[2]); return result; },
     isStationCaTrusted: async (fp) => trusted.has(fp),
+    restoreStationCaTrust: async (fp, bits) => { calls.push(["restore", fp, bits]); trusted.delete(fp); return true; },
     removeStationCa: async (fp) => { calls.push(["remove", fp]); return trusted.delete(fp); } };
 }
 
@@ -134,4 +135,21 @@ test("forget removes key, record, CA and host permission on this computer", asyn
   assert.deepEqual(deps.trust.calls.at(-1), ["remove", FP]);
   assert.deepEqual(deps.permissions.removed, [{ origins: ["https://192.168.4.1/*"] }]);
   assert.equal(await svc.restore(), null);
+});
+
+test("a CA already in the profile gets its prior trust back, never deleted, when pairing fails", async () => {
+  const { svc, deps } = service({ trust: fakeTrust({ ok: true, code: "trusted", previousTrust: 2 }),
+    ...fakeFetch({ pairStatus: 403 }) });
+  await assert.rejects(svc.pair(svc.prepare(FORM)), { code: "pairing_rejected" });
+  assert.deepEqual(deps.trust.calls.at(-1), ["restore", FP, 2]);
+  assert.equal(deps.trust.calls.some((c) => c[0] === "remove"), false);
+});
+
+test("forget restores a pre-existing CA's prior trust instead of deleting it", async () => {
+  const { svc, deps } = service({ trust: fakeTrust({ ok: true, code: "trusted", previousTrust: 2 }) });
+  const { record } = await svc.pair(svc.prepare(FORM));
+  assert.equal(record.caPreviousTrust, 2);
+  await svc.forget();
+  assert.deepEqual(deps.trust.calls.at(-1), ["restore", FP, 2]);
+  assert.equal(deps.trust.calls.some((c) => c[0] === "remove"), false);
 });

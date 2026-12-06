@@ -31,7 +31,11 @@ function load(probes) {
       setCertTrustFromString: (c, trust) => { db.retrusted.push({ c, trust }); },
       deleteCertificate: (c) => { db.deleted.push(c); db.certs = db.certs.filter((x) => x !== c); },
       setCertTrust: (c, type, bits) => { db.restored.push({ c, type, bits }); },
-      isCertTrusted: (c, type, bit) => Boolean(db.priorBits & bit)
+      isCertTrusted: (c, type, bit) => {
+        // NSS throws for object-signing trust; the Experiment must not ask
+        if (bit === 4) throw new Error("NS_ERROR_FAILURE");
+        return Boolean(db.priorBits & bit);
+      }
     }) } },
     Ci: { nsIX509CertDB: { TRUSTED_SSL: 1, TRUSTED_EMAIL: 2, TRUSTED_OBJSIGN: 4 }, nsIX509Cert: { CA_CERT: 1 }, nsIRequest: { LOAD_BYPASS_CACHE: 1, INHIBIT_CACHING: 2, LOAD_ANONYMOUS: 4 } },
     ChromeUtils: {
@@ -128,4 +132,17 @@ test("a CA already in the store is re-trusted, not re-added, kept on failure wit
   // the TLS-server trust granted by this failed attempt is taken back
   assert.equal(db.restored.length, 1);
   assert.equal(db.restored[0].bits, 2);
+});
+
+test("re-trusting an existing CA reports its prior trust and can restore it", async () => {
+  const { api, db } = load([failedWith(cert(FP_CA)), { ok: true, securityInfo: {} }]);
+  db.certs.push(cert(FP_CA));
+  db.priorBits = 2;
+  const result = await api.trustStationCa("192.168.4.1", 8443, FP_CA);
+  assert.equal(result.code, "trusted");
+  assert.equal(result.previousTrust, 2);
+  assert.equal(await api.restoreStationCaTrust(FP_CA, 2), true);
+  assert.equal(db.restored.at(-1).bits, 2);
+  assert.equal(await api.restoreStationCaTrust(FP_CA, 4), false);
+  assert.equal(db.deleted.length, 0);
 });

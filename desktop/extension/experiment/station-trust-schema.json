@@ -9,7 +9,8 @@
         "properties": {
           "ok": { "type": "boolean" },
           "code": { "type": "string", "description": "trusted | already_trusted | invalid_argument | connection_failed | ca_mismatch | verification_failed" },
-          "detail": { "type": "string", "optional": true, "description": "NSS error name when verification failed, e.g. SSL_ERROR_BAD_CERT_DOMAIN." }
+          "detail": { "type": "string", "optional": true, "description": "NSS error name when verification failed, e.g. SSL_ERROR_BAD_CERT_DOMAIN." },
+          "previousTrust": { "type": "integer", "optional": true, "description": "Set with code 'trusted' when the CA was already in the profile: the trust bits it had before, for restoreStationCaTrust." }
         }
       }
     ],
@@ -32,6 +33,16 @@
         "description": "Whether a CA with this SHA-256 is trusted for TLS servers in this profile.",
         "parameters": [
           { "name": "caSha256", "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        ]
+      },
+      {
+        "name": "restoreStationCaTrust",
+        "type": "function",
+        "async": true,
+        "description": "Put back the trust bits a CA that was already in this profile had before trustStationCa changed it (TLS server and e-mail only). Used instead of removeStationCa for such a CA. Returns whether it was restored.",
+        "parameters": [
+          { "name": "caSha256", "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          { "name": "previousTrust", "type": "integer", "minimum": 0, "maximum": 3 }
         ]
       },
       {

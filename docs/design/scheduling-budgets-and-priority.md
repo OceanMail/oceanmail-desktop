@@ -49,7 +49,7 @@ Such windows govern Station operation, not guaranteed message-delivery time.
 [Project ADR-008](https://github.com/OceanMail/oceanmail-project/blob/main/docs/decisions/ADR-008-four-band-scheduling-and-channel-use.md) supersedes Decision 0009's old hierarchy and the intermediate six-band/reserved-slot drafts:
 
 - **Band 0:** Emergency, including its own propagation, acknowledgements, stop-flow, and tombstones.
-- **Band 1:** Control/manifests/Grid updates/coordination and authenticated Server-designated urgent shared updates.
+- **Band 1:** Shared network coordination/Grid updates and authenticated Server-designated urgent shared updates. Personal manifests and ordinary mail control are Band 2 ([Project ADR-009](https://github.com/OceanMail/oceanmail-project/blob/main/docs/decisions/ADR-009-personal-traffic-and-encryption.md)).
 - **Band 2:** Ordinary local-account and third-party relay payload.
 - **Band 3:** Shared background broadcast data.
 
@@ -79,7 +79,7 @@ Exact tuning thresholds are not architecture constants and should be established
 
 User and ship accounts use byte budgets; Stations use shared-radio airtime budgets with separate local-account, relay, and system accounting. These are capacity controls. Account selection or a band allocation does not create a balance, purchase precedence, or guarantee a contact.
 
-Local-account manifests/metadata are Band 1 and consume Station airtime alongside selected Band 2 content. There is no separate manifest reserve or Band 3 reservation. Exact account budgets, Station allowances, lease/cap tuning, and fairness weights remain policy values. The broader allowance-exhaustion boundary for manifests remains separately unresolved.
+Local-account manifests/metadata are Band 2 ([Project ADR-009](https://github.com/OceanMail/oceanmail-project/blob/main/docs/decisions/ADR-009-personal-traffic-and-encryption.md): purpose-based classification of personal mail control) and consume the account's Band 2 service alongside selected content. There is no separate manifest reserve or Band 3 reservation. Exact account budgets, Station allowances, lease/cap tuning, and fairness weights remain policy values. The broader allowance-exhaustion boundary for manifests remains separately unresolved.
 
 ## Constrained-link accounting
 

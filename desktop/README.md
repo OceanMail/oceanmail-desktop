@@ -44,6 +44,7 @@ desktop/
     start-mail-lab.sh      builds/starts the self-contained mail lab container
     stop-mail-lab.sh       stops/removes it
     lint.mjs               web-ext lint wrapper (see "Test / lint" below)
+    lint-baseline.json     accepted lint warning counts (ratchet)
   docs/
     THUNDERBIRD_BASELINE.md      pinned version, isolation notes, Experiment API findings
     STATION_API_CONTRACT_GAPS.md  Station endpoints this client needs but the Station doesn't expose yet
@@ -122,23 +123,37 @@ instead trades this one tolerated error for two different ones about AMO
 submission requirements that don't apply here either — confirmed by
 testing both paths, not assumed.
 
-At the time of writing, besides that one tolerated error there are 10
-warnings, all still false positives from `web-ext` linting against
-Firefox's schema set, which does not know about Thunderbird-only APIs:
-`spaces`/`compose`/`accountsRead` permissions and
-`spaces.create`/`spaces.query`/`accounts.list`/`mailTabs.create`/
-`compose.beginNew`/`oceanmailAccounts.ensureAccount` "unsupported" (all
-real Thunderbird-only MailExtension APIs, confirmed against this exact
-build's `omni.ja` — see `docs/THUNDERBIRD_BASELINE.md`), plus
-`MISSING_DATA_COLLECTION_PERMISSIONS` (an AMO-listing requirement,
-irrelevant to a mandatory extension bundled with its own installer rather
-than published there).
+Unit-test files (`*.test.js`) sit beside the code under `extension/` but are
+excluded from addon linting (`--ignore-files=**/*.test.js`).
+
+Warnings are ratcheted, not ignored. `scripts/lint-baseline.json` records the
+accepted count of each warning code per file; lint fails if any count rises
+or a new code/file pair appears. After removing warnings, lower the baseline
+with `npm run lint -- --update-baseline` and commit the result. As of the
+baseline commit there are 31 accepted warnings:
+
+- `MANIFEST_PERMISSIONS` (4) and `UNSUPPORTED_API` (19): false positives
+  from linting against Firefox's schema set, which does not know the
+  Thunderbird-only `spaces`/`compose`/`accountsRead`/`accountsFolders`
+  permissions, the Thunderbird `spaces`/`accounts`/`folders`/`compose`/
+  `composeAction` APIs, or this extension's own Experiment namespaces
+  (confirmed against the pinned build's `omni.ja`; see
+  `docs/THUNDERBIRD_BASELINE.md`).
+- `MISSING_DATA_COLLECTION_PERMISSIONS` (1): an AMO-listing requirement,
+  irrelevant to a mandatory extension bundled with its own installer.
+- `UNSAFE_VAR_ASSIGNMENT` (7): template-literal `innerHTML` assignments in
+  the Space views. Interpolated values pass through each view's
+  `escapeHtml()` or are numbers, fixed labels, or formatted values;
+  converting them to DOM
+  construction is a UI-affecting change left for a task with live
+  Thunderbird visual QA.
 
 There is no Thunderbird-aware extension linter as of this writing; `web-ext
 lint` is still useful for catching real manifest/JS mistakes, just not a
 clean pass/fail signal on its own.
 
 `npm test` runs Node's built-in test runner (`node --test`, no extra
-dependency) against `extension/station/station-client.test.js`, which
-mocks `fetch` to cover every `Implemented` call and every `NotYetAvailable`
-rejection in `station-client.js`.
+dependency), which discovers every `*.test.js` under `extension/`: Station
+client/parsers, Space view models and views (against a minimal DOM test
+double, not a live Thunderbird UI), the Experiment folder logic, and the
+background script.

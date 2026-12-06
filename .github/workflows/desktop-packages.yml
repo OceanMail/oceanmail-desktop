@@ -123,6 +123,25 @@ jobs:
         with:
           name: oceanmail-desktop-windows-x64
           path: dist
+      - name: Screenshot the installer's welcome page
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist\*-setup.exe | Select-Object -First 1
+          $wizard = Start-Process -FilePath $setup.FullName -PassThru
+          Start-Sleep -Seconds 8
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+          $bmp.Save("$env:RUNNER_TEMP\oceanmail-installer.png")
+          $small = New-Object System.Drawing.Bitmap $bmp, 960, ([int](960 * $bounds.Height / $bounds.Width))
+          $ms = New-Object System.IO.MemoryStream
+          $small.Save($ms, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+          Write-Output "SCREENSHOT-BASE64-BEGIN"
+          Write-Output ([Convert]::ToBase64String($ms.ToArray()))
+          Write-Output "SCREENSHOT-BASE64-END"
+          Stop-Process -Id $wizard.Id -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
       - name: Install, headless launch, check, uninstall
         shell: pwsh
         run: |
@@ -134,6 +153,10 @@ jobs:
           if (-not (Test-Path "$inst\thunderbird\thunderbird.exe")) { throw "bundled Thunderbird missing" }
           if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\OceanMail Desktop.lnk")) { throw "Start menu shortcut missing" }
           if (-not (Test-Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\OceanMailDesktop")) { throw "uninstall entry missing" }
+          if (-not (Test-Path ([Environment]::GetFolderPath("Desktop") + "\OceanMail Desktop.lnk"))) { throw "desktop shortcut missing (default on)" }
+          $size = (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\OceanMailDesktop").EstimatedSize
+          if (-not ($size -gt 100000)) { throw "EstimatedSize not set: $size" }
+          Write-Output "PASS installed size $size KB"
           $tbBefore = Test-Path "$env:APPDATA\Thunderbird"
           Start-Process -FilePath "$inst\OceanMail.exe" -ArgumentList "--headless"
           Start-Sleep -Seconds 75
@@ -166,10 +189,13 @@ jobs:
           if (Test-Path "$inst\thunderbird") { throw "uninstall left the bundled Thunderbird" }
           if (Test-Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\OceanMailDesktop") { throw "uninstall left the registry entry" }
           if (-not (Test-Path (Join-Path $env:LOCALAPPDATA "OceanMail\Desktop\Profile"))) { throw "uninstall removed the profile (mail data)" }
+          if (Test-Path ([Environment]::GetFolderPath("Desktop") + "\OceanMail Desktop.lnk")) { throw "uninstall left the desktop shortcut" }
           Write-Output "PASS install / launch / uninstall"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: screenshot-windows
-          path: ${{ runner.temp }}/oceanmail-windows.png
+          path: |
+            ${{ runner.temp }}/oceanmail-windows.png
+            ${{ runner.temp }}/oceanmail-installer.png
           if-no-files-found: warn

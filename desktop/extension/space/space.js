@@ -28,12 +28,14 @@ import { mountDashboardView } from "./views/dashboard-view.js";
 import { mountEmergencyView } from "./views/emergency-view.js";
 import { mountWatchView } from "./views/watch-view.js";
 import { mountStationView } from "./views/station-view.js";
+import { mountWelcomeView } from "./views/welcome-view.js";
 
 const PAGE_TITLES = {
   available: "Available",
   sent: "Sent status",
   station: "Station",
-  emergency: "Emergency"
+  emergency: "Emergency",
+  welcome: "Welcome"
 };
 
 const storageArea =
@@ -88,11 +90,27 @@ async function mountPage() {
     mountAvailableView(root, requireAccount());
   } else if (page === "sent") {
     await mountSentStatusView(root, requireAccount());
+  } else if (page === "welcome") {
+    mountWelcomeView(root, { closePage: closeThisTab });
   } else if (page === "emergency") {
     mountEmergencyView(root);
   } else {
     await mountStationPage(root);
   }
+}
+
+// Closes the tab this page is in (the first-run welcome tab).
+async function closeThisTab() {
+  try {
+    const tab = typeof browser !== "undefined" && browser.tabs ? await browser.tabs.getCurrent() : null;
+    if (tab) {
+      await browser.tabs.remove(tab.id);
+      return;
+    }
+  } catch {
+    // fall through to window.close()
+  }
+  window.close();
 }
 
 function requireAccount() {

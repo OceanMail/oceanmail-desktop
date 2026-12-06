@@ -46,7 +46,7 @@
 // doesn't persist anywhere would be exactly the kind of untruthful UI this
 // project avoids.
 
-import { sortForDisplay, validNextActions } from "../models/sent-status-model.js";
+import { combineSentStatusRows, validNextActions } from "../models/sent-status-model.js";
 import { getSentStatusFixturesForAccount } from "../fixtures/sent-status-fixtures.js";
 import { normalizeImportance } from "../lib/importance.js";
 import { formatBytes, formatTimestamp } from "../lib/freshness.js";
@@ -84,9 +84,9 @@ const ACTION_LABEL = { cancel: "Cancel", retry: "Retry", restart: "Restart" };
  *   traffic metadata into this account's own Sent view.
  */
 export async function mountSentStatusView(container, account) {
-  const rows = sortForDisplay(
-    getSentStatusFixturesForAccount(account.email).map((row) => ({ ...row, isFixture: true }))
-  );
+  // No Station source can be filtered per account yet, so there are no real
+  // rows: only this account's fixture rows, marked as such.
+  const rows = combineSentStatusRows([], getSentStatusFixturesForAccount(account.email));
 
   container.innerHTML = `
     <h1>Sent status — ${escapeHtml(account.name)}</h1>

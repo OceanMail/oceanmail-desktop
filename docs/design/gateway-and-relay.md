@@ -88,7 +88,7 @@ See Decision 0004 and `station-metering-and-resource-budgets.md`.
 
 ## Local and relay service sharing
 
-[Project ADR-008](https://github.com/OceanMail/oceanmail-project/blob/main/docs/decisions/ADR-008-four-band-scheduling-and-channel-use.md) supersedes the earlier local-before-relay hierarchy. Emergency and its control are Band 0; ordinary control/manifests are capped Band 1. Ordinary local and third-party relay payload share Band 2 with local/relay fairness, account fairness, and per-requesting-Station airtime fairness. Neither group must drain before the other can run; unused service can be reused by the other group. Exact weights remain tunable.
+[Project ADR-008](https://github.com/OceanMail/oceanmail-project/blob/main/docs/decisions/ADR-008-four-band-scheduling-and-channel-use.md) supersedes the earlier local-before-relay hierarchy. Emergency and its control are Band 0; shared network coordination is capped Band 1, while ordinary mail control and personal manifests are Band 2 ([Project ADR-009](https://github.com/OceanMail/oceanmail-project/blob/main/docs/decisions/ADR-009-personal-traffic-and-encryption.md)). Ordinary local and third-party relay payload share Band 2 with local/relay fairness, account fairness, and per-requesting-Station airtime fairness. Neither group must drain before the other can run; unused service can be reused by the other group. Exact weights remain tunable.
 
 Third-party contribution must not starve:
 

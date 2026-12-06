@@ -1,0 +1,115 @@
+// Runs the privileged station-trust.js Experiment in a Node vm sandbox with
+// fake Thunderbird globals (Cc/Ci/ChromeUtils/ExtensionAPI and a scripted
+// network channel). STATIC / UNIT only: proves the decision logic (which
+// certificate is trusted, when the import is undone), not NSS or Gecko
+// networking behaviour, which need a live Thunderbird.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+
+const SOURCE = readFileSync(new URL("./station-trust.js", import.meta.url), "utf8");
+const FP_CA = "aa".repeat(32);
+const FP_SERVER = "bb".repeat(32);
+const FP_OTHER = "cc".repeat(32);
+
+const colon = (hex) => hex.toUpperCase().match(/../g).join(":");
+const cert = (hex, { selfSigned = true } = {}) => ({
+  sha256Fingerprint: colon(hex),
+  subjectName: `CN=${hex.slice(0, 4)}`,
+  issuerName: selfSigned ? `CN=${hex.slice(0, 4)}` : "CN=issuer",
+  getBase64DERString: () => `der-${hex.slice(0, 4)}`
+});
+
+function load(probes) {
+  const db = { certs: [], added: [], deleted: [] };
+  const remaining = [...probes];
+  const sandbox = {
+    Cc: { "@mozilla.org/security/x509certdb;1": { getService: () => ({
+      getCerts: () => db.certs,
+      addCert: (der, trust) => { db.added.push({ der, trust }); db.certs.push(cert(FP_CA)); },
+      deleteCertificate: (c) => { db.deleted.push(c); db.certs = db.certs.filter((x) => x !== c); },
+      isCertTrusted: () => true
+    }) } },
+    Ci: { nsIX509CertDB: {}, nsIX509Cert: {}, nsIRequest: { LOAD_BYPASS_CACHE: 1, INHIBIT_CACHING: 2, LOAD_ANONYMOUS: 4 } },
+    ChromeUtils: {
+      generateQI: () => () => {},
+      importESModule: (url) => url.includes("Timer")
+        ? { setTimeout: () => 0, clearTimeout: () => {} }
+        : { NetUtil: {
+            readInputStreamToString: () => "",
+            newChannel: () => {
+              const next = remaining.shift();
+              assert.ok(next, "unexpected extra network probe");
+              const channel = { loadFlags: 0, cancel() {}, securityInfo: next.securityInfo,
+                asyncOpen(listener) { listener.onStopRequest(channel, next.ok ? 0 : 0x805a1ff3); } };
+              return channel;
+            }
+          } }
+    },
+    ExtensionAPI: class {}
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(`${SOURCE}\nthis.api = new oceanmailStationTrust().getAPI().oceanmailStationTrust;`, sandbox);
+  return { api: sandbox.api, db, remaining };
+}
+
+const failedWith = (...certs) => ({ ok: false, securityInfo: { failedCertChain: certs } });
+
+test("trusts the presented CA whose fingerprint matches, then verifies", async () => {
+  const { api, db, remaining } = load([failedWith(cert(FP_SERVER, { selfSigned: false }), cert(FP_CA)),
+    { ok: true, securityInfo: { succeededCertChain: [] } }]);
+  assert.deepEqual({ ...(await api.trustStationCa("192.168.4.1", 8443, FP_CA)) }, { ok: true, code: "trusted" });
+  assert.deepEqual(db.added, [{ der: "der-aaaa", trust: "C,," }]);
+  assert.equal(remaining.length, 0);
+});
+
+test("refuses when no presented certificate matches the shown fingerprint", async () => {
+  const { api, db } = load([failedWith(cert(FP_SERVER, { selfSigned: false }), cert(FP_OTHER))]);
+  assert.equal((await api.trustStationCa("192.168.4.1", 8443, FP_CA)).code, "ca_mismatch");
+  assert.equal(db.added.length, 0);
+});
+
+test("refuses a matching certificate that is not self-signed (not a root CA)", async () => {
+  const { api, db } = load([failedWith(cert(FP_CA, { selfSigned: false }))]);
+  assert.equal((await api.trustStationCa("192.168.4.1", 8443, FP_CA)).code, "ca_mismatch");
+  assert.equal(db.added.length, 0);
+});
+
+test("undoes the import when the fresh connection still fails", async () => {
+  const { api, db } = load([failedWith(cert(FP_CA)),
+    { ok: false, securityInfo: { failedCertChain: [cert(FP_CA)], errorCodeString: "SSL_ERROR_BAD_CERT_DOMAIN" } }]);
+  const result = await api.trustStationCa("oceanmail-station.boat", 8443, FP_CA);
+  assert.deepEqual({ ...result }, { ok: false, code: "verification_failed", detail: "SSL_ERROR_BAD_CERT_DOMAIN" });
+  assert.equal(db.added.length, 1);
+  assert.equal(db.deleted.length, 1);
+  assert.equal(db.certs.length, 0);
+});
+
+test("no TLS chain at all is a connection failure, not a trust decision", async () => {
+  const { api, db } = load([{ ok: false, securityInfo: null }]);
+  assert.equal((await api.trustStationCa("192.168.4.1", 8443, FP_CA)).code, "connection_failed");
+  assert.equal(db.added.length, 0);
+});
+
+test("an already-verifying server is accepted only through the expected CA", async () => {
+  const good = load([{ ok: true, securityInfo: { succeededCertChain: [cert(FP_SERVER), cert(FP_CA)] } }]);
+  assert.equal((await good.api.trustStationCa("192.168.4.1", 8443, FP_CA)).code, "already_trusted");
+  const other = load([{ ok: true, securityInfo: { succeededCertChain: [cert(FP_SERVER), cert(FP_OTHER)] } }]);
+  assert.equal((await other.api.trustStationCa("192.168.4.1", 8443, FP_CA)).code, "ca_mismatch");
+});
+
+test("rejects malformed host and fingerprint without touching the network", async () => {
+  const { api } = load([]);
+  assert.equal((await api.trustStationCa("bad host/x", 8443, FP_CA)).code, "invalid_argument");
+  assert.equal((await api.trustStationCa("192.168.4.1", 8443, "AA".repeat(32))).code, "invalid_argument");
+});
+
+test("remove and query operate only on the exact fingerprint", async () => {
+  const { api, db } = load([]);
+  db.certs.push(cert(FP_CA), cert(FP_OTHER));
+  assert.equal(await api.isStationCaTrusted(FP_CA), true);
+  assert.equal(await api.removeStationCa(FP_SERVER), false);
+  assert.equal(await api.removeStationCa(FP_CA), true);
+  assert.deepEqual(db.certs.map((c) => c.sha256Fingerprint), [colon(FP_OTHER)]);
+});

@@ -1,0 +1,55 @@
+name: Desktop Station pairing integration
+
+# INTEGRATION: runs Desktop's ADR-013 pairing client against a real Station
+# built from OceanMail/oceanmail-station main, over its TLS LAN listener on
+# 127.0.0.1. No vessel network, radio or Thunderbird GUI involved.
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths:
+      - "desktop/extension/station/**"
+      - "desktop/scripts/station-pairing-integration.mjs"
+      - ".github/workflows/desktop-station-pairing.yml"
+  pull_request:
+    paths:
+      - "desktop/extension/station/**"
+      - "desktop/scripts/station-pairing-integration.mjs"
+      - ".github/workflows/desktop-station-pairing.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-station-pairing-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pairing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: OceanMail/oceanmail-station
+          path: station
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: Build Station binaries
+        working-directory: station
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --locked --release --bin oceanmail-station --bin oceanmail-device-pairing
+          echo "Station commit: $(git rev-parse HEAD)"
+      - name: Pairing integration
+        working-directory: desktop
+        env:
+          OCEANMAIL_STATION_BINARY: ${{ github.workspace }}/station/target/release/oceanmail-station
+          OCEANMAIL_DEVICE_PAIRING_BINARY: ${{ github.workspace }}/station/target/release/oceanmail-device-pairing
+        run: node scripts/station-pairing-integration.mjs

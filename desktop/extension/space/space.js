@@ -28,6 +28,8 @@ import { mountDashboardView } from "./views/dashboard-view.js";
 import { mountEmergencyView } from "./views/emergency-view.js";
 import { mountWatchView } from "./views/watch-view.js";
 import { mountStationView } from "./views/station-view.js";
+import { mountStationPairing } from "./views/station-pairing-view.js";
+import { createPairingService } from "../station/pairing-service.js";
 
 const PAGE_TITLES = {
   available: "Available",
@@ -107,11 +109,28 @@ function requireAccount() {
 
 async function mountStationPage(root) {
   root.innerHTML = `
+    <div id="station-pairing-section"></div>
     <div id="station-section"></div>
     <hr class="section-divider" />
     <div id="station-dashboard-section"></div>
   `;
-  mountStationView(root.querySelector("#station-section"));
+  // ADR-013 device client, set by the pairing card once paired/restored.
+  let deviceClient = null;
+  mountStationView(root.querySelector("#station-section"), { statusClient: () => deviceClient });
+  if (typeof browser !== "undefined" && browser.oceanmailStationTrust && browser.permissions) {
+    const service = createPairingService({
+      storage: browser.storage.local,
+      idb: indexedDB,
+      permissions: browser.permissions,
+      trust: browser.oceanmailStationTrust,
+      fetchImpl: (...args) => fetch(...args),
+      subtle: crypto.subtle
+    });
+    await mountStationPairing(root.querySelector("#station-pairing-section"), {
+      service,
+      onClient: (client) => { deviceClient = client; }
+    });
+  }
   await renderStationDashboardSection();
 }
 

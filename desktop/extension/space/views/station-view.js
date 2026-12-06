@@ -12,9 +12,11 @@ import { Implemented } from "../../station/station-client.js";
 import { formatEvidenceTrail, formatLinkStatus } from "./link-status-format.js";
 
 // `statusClient` is an authenticated Station client exposing link() and
-// messageEvidenceByMessageId(). Today only the opt-in Phase 4J laboratory
-// adapter (createLabAuthClient) provides one; normal UI passes none, and the
-// panel then says so instead of calling unauthenticated or invented routes.
+// messageEvidenceByMessageId(), or a function returning the current one (or
+// null). It comes from ADR-013 device pairing (station/pairing-service.js)
+// or the opt-in Phase 4J laboratory adapter (createLabAuthClient). Without
+// one the panels say so instead of calling unauthenticated or invented
+// routes.
 export function mountStationView(container, { statusClient } = {}) {
   container.innerHTML = `
     <h1>Station</h1>
@@ -86,8 +88,8 @@ export function mountStationView(container, { statusClient } = {}) {
 }
 
 const NO_AUTH_MESSAGE =
-  "Needs authenticated Station access. Crew-device authentication is proposed " +
-  "(project ADR-013) and not implemented; this panel stays empty in normal use.";
+  "Needs authenticated Station access. Pair this computer with the Station " +
+  "above (project ADR-013); an admin must also grant the needed permission.";
 
 function errorText(err) {
   switch (err && err.code) {
@@ -101,7 +103,9 @@ function errorText(err) {
   }
 }
 
-function mountLinkPanels(container, statusClient) {
+function mountLinkPanels(container, statusClientOrGetter) {
+  const currentClient = () =>
+    (typeof statusClientOrGetter === "function" ? statusClientOrGetter() : statusClientOrGetter) || null;
   const linkBtn = container.querySelector("#station-link-btn");
   const linkEl = container.querySelector("#station-link-result");
   const evidenceBtn = container.querySelector("#station-evidence-btn");
@@ -111,6 +115,7 @@ function mountLinkPanels(container, statusClient) {
   let evidenceGeneration = 0;
 
   linkBtn.addEventListener("click", async () => {
+    const statusClient = currentClient();
     if (!statusClient) { linkEl.textContent = NO_AUTH_MESSAGE; return; }
     const generation = ++linkGeneration;
     linkEl.textContent = "Checking...";
@@ -123,6 +128,7 @@ function mountLinkPanels(container, statusClient) {
   });
 
   evidenceBtn.addEventListener("click", async () => {
+    const statusClient = currentClient();
     if (!statusClient) { evidenceEl.textContent = NO_AUTH_MESSAGE; return; }
     const generation = ++evidenceGeneration;
     evidenceEl.textContent = "Checking...";

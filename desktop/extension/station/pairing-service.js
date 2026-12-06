@@ -136,7 +136,14 @@ export function createPairingService({ storage, idb, permissions, trust, fetchIm
 
   // Restores a saved pairing on page load. Returns null when there is none
   // or it is incomplete (for example the key store was cleared).
-  async function restore() {
+  // Runs under the same lock as pair(), so a page opened during another
+  // page's pairing attempt never mistakes that attempt's cleanup record for
+  // an abandoned one.
+  function restore() {
+    return exclusive(restoreExclusive);
+  }
+
+  async function restoreExclusive() {
     await retryCaCleanup().catch(() => {});
     const record = await loadPairing(storage);
     if (!record) return null;

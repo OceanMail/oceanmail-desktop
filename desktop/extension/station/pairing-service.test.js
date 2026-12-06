@@ -247,3 +247,22 @@ test("concurrent pair calls on one lock run one at a time", async () => {
   assert.deepEqual(held, ["oceanmail-station-pairing", "oceanmail-station-pairing"]);
   assert.equal(deps.trust.calls.filter((c) => c[0] === "trust").length, 1);
 });
+
+test("restore from another page waits for an active pairing attempt", async () => {
+  let tail = Promise.resolve();
+  const locks = { request: (name, fn) => { const run = tail.then(fn); tail = run.catch(() => {}); return run; } };
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const base = fakeFetch();
+  const fetchImpl = async (url, init) => { if (url.endsWith("/pair")) await gate; return base.fetchImpl(url, init); };
+  const { svc, deps } = service({ locks, fetchImpl });
+  const other = createPairingService({ ...deps });
+  const pairing = svc.pair(svc.prepare(FORM));
+  await new Promise((r) => setTimeout(r, 10));
+  const restoring = other.restore();
+  release();
+  await pairing;
+  const restored = await restoring;
+  assert.equal(restored.problem, null);
+  assert.equal(deps.trust.calls.some((c) => c[0] === "remove"), false);
+});

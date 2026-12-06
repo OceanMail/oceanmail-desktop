@@ -71,14 +71,17 @@ const [src, host, port, fp, wrongFp, resolve] = arguments;
   const api = sb.api;
   const out = {};
   const plain = (r) => JSON.parse(JSON.stringify(r));
-  out.wrong = plain(await api.trustStationCa(host, port, wrongFp));
-  out.trustedBefore = await api.isStationCaTrusted(fp);
-  out.trust = plain(await api.trustStationCa(host, port, fp));
-  out.trustedAfter = await api.isStationCaTrusted(fp);
-  out.again = plain(await api.trustStationCa(host, port, fp));
-  out.nameMismatch = plain(await api.trustStationCa("localhost", port, fp));
-  out.removed = await api.removeStationCa(fp);
-  out.trustedAfterRemove = await api.isStationCaTrusted(fp);
+  const step = async (name, fn) => {
+    try { out[name] = await fn(); } catch (e) { out[name] = { error: String(e) }; }
+  };
+  await step("wrong", async () => plain(await api.trustStationCa(host, port, wrongFp)));
+  await step("trustedBefore", async () => await api.isStationCaTrusted(fp));
+  await step("trust", async () => plain(await api.trustStationCa(host, port, fp)));
+  await step("trustedAfter", async () => await api.isStationCaTrusted(fp));
+  await step("again", async () => plain(await api.trustStationCa(host, port, fp)));
+  await step("nameMismatch", async () => plain(await api.trustStationCa("localhost", port, fp)));
+  await step("removed", async () => await api.removeStationCa(fp));
+  await step("trustedAfterRemove", async () => await api.isStationCaTrusted(fp));
   return out;
 })().then((r) => resolve(JSON.stringify(r)), (e) => resolve(JSON.stringify({ error: String(e), stack: e && e.stack })));
 """

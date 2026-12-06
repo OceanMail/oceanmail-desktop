@@ -98,8 +98,13 @@ var oceanmailStationTrust = class extends ExtensionAPI {
           if (!ca || ca.subjectName !== ca.issuerName) {
             return { ok: false, code: "ca_mismatch" };
           }
-          const alreadyPresent = findCert(caSha256) !== null;
-          certDb().addCert(ca.getBase64DERString(), "C,,");
+          const existing = findCert(caSha256);
+          const alreadyPresent = existing !== null;
+          if (existing) {
+            certDb().setCertTrustFromString(existing, "C,,");
+          } else {
+            certDb().addCertFromBase64(ca.getBase64DERString(), "C,,");
+          }
           const second = await probe(host, port);
           if (second.ok) {
             return { ok: true, code: "trusted" };

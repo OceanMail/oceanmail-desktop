@@ -22,12 +22,13 @@ const cert = (hex, { selfSigned = true } = {}) => ({
 });
 
 function load(probes) {
-  const db = { certs: [], added: [], deleted: [] };
+  const db = { certs: [], added: [], deleted: [], retrusted: [] };
   const remaining = [...probes];
   const sandbox = {
     Cc: { "@mozilla.org/security/x509certdb;1": { getService: () => ({
       getCerts: () => db.certs,
-      addCert: (der, trust) => { db.added.push({ der, trust }); db.certs.push(cert(FP_CA)); },
+      addCertFromBase64: (der, trust) => { db.added.push({ der, trust }); db.certs.push(cert(FP_CA)); },
+      setCertTrustFromString: (c, trust) => { db.retrusted.push({ c, trust }); },
       deleteCertificate: (c) => { db.deleted.push(c); db.certs = db.certs.filter((x) => x !== c); },
       isCertTrusted: () => true
     }) } },
@@ -112,4 +113,14 @@ test("remove and query operate only on the exact fingerprint", async () => {
   assert.equal(await api.removeStationCa(FP_SERVER), false);
   assert.equal(await api.removeStationCa(FP_CA), true);
   assert.deepEqual(db.certs.map((c) => c.sha256Fingerprint), [colon(FP_OTHER)]);
+});
+
+test("a CA already in the store is re-trusted, not re-added, and kept on failure", async () => {
+  const { api, db } = load([failedWith(cert(FP_CA)),
+    { ok: false, securityInfo: { failedCertChain: [cert(FP_CA)], errorCodeString: "SSL_ERROR_BAD_CERT_DOMAIN" } }]);
+  db.certs.push(cert(FP_CA));
+  assert.equal((await api.trustStationCa("localhost", 8443, FP_CA)).code, "verification_failed");
+  assert.equal(db.added.length, 0);
+  assert.equal(db.retrusted.length, 1);
+  assert.equal(db.deleted.length, 0);
 });

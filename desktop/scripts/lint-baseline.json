@@ -1,0 +1,13 @@
+{
+  "warnings": {
+    "MANIFEST_PERMISSIONS manifest.json": 4,
+    "MISSING_DATA_COLLECTION_PERMISSIONS manifest.json": 1,
+    "UNSAFE_VAR_ASSIGNMENT space/views/available-view.js": 2,
+    "UNSAFE_VAR_ASSIGNMENT space/views/dashboard-view.js": 1,
+    "UNSAFE_VAR_ASSIGNMENT space/views/sent-status-view.js": 3,
+    "UNSAFE_VAR_ASSIGNMENT space/views/watch-view.js": 1,
+    "UNSUPPORTED_API background.js": 16,
+    "UNSUPPORTED_API space/space.js": 2,
+    "UNSUPPORTED_API space/views/emergency-view.js": 1
+  }
+}

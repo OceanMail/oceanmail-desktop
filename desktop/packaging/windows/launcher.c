@@ -16,8 +16,12 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-only
  */
+#ifndef UNICODE
 #define UNICODE
+#endif
+#ifndef _UNICODE
 #define _UNICODE
+#endif
 #include <windows.h>
 #include <shlobj.h>
 #include <knownfolders.h>

@@ -31,6 +31,9 @@ if (existsSync(extJson)) {
     check(addon.active === true && !addon.appDisabled, "extension is active and not app-disabled");
   }
   const theme = JSON.parse(readFileSync(extJson, "utf8")).addons.find((a) => a.id === THEME_ID);
+  if (theme) {
+    console.log(`     theme active=${theme.active} userDisabled=${theme.userDisabled} appDisabled=${theme.appDisabled} location=${theme.location}`);
+  }
   check(Boolean(theme) && theme.active === true, `OceanMail theme ${THEME_ID} is registered and active`);
 }
 

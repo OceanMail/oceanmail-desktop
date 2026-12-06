@@ -1,0 +1,97 @@
+/*
+ * OceanMail Desktop launcher (Windows).
+ *
+ * Starts OceanMail's own bundled, pinned Thunderbird copy
+ * (<install dir>\thunderbird\thunderbird.exe) against an OceanMail-only
+ * profile in %LOCALAPPDATA%\OceanMail\Desktop\Profile. It never uses a
+ * stock Thunderbird installation or its profiles (Decision 0005).
+ *
+ * On every start it copies oceanmail-user.js into the profile as user.js
+ * and writes the extension proxy file pointing at <install dir>\extension,
+ * exactly like desktop/packaging/linux/oceanmail-desktop.
+ *
+ * Build: x86_64-w64-mingw32-gcc -municode -mwindows -O2 launcher.c res.o
+ *        -lshell32 -lole32 -luuid -o OceanMail.exe
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+#define UNICODE
+#define _UNICODE
+#include <windows.h>
+#include <shlobj.h>
+#include <knownfolders.h>
+#include <stdio.h>
+#include <wchar.h>
+
+#define BUF 32768
+#define EXTENSION_ID L"oceanmail@oceanmail.dev"
+
+static wchar_t app_dir[BUF], profile[BUF], path[BUF], target[BUF], cmdline[BUF];
+
+static int fail(const wchar_t *what)
+{
+    wchar_t msg[1024];
+    swprintf(msg, 1024, L"OceanMail Desktop could not start.\n\n%ls\n(error %lu)", what, GetLastError());
+    MessageBoxW(NULL, msg, L"OceanMail Desktop", MB_ICONERROR | MB_OK);
+    return 1;
+}
+
+int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show)
+{
+    (void)inst; (void)prev; (void)show;
+
+    DWORD n = GetModuleFileNameW(NULL, app_dir, BUF);
+    if (n == 0 || n >= BUF) return fail(L"Cannot find the launcher's own location.");
+    wchar_t *slash = wcsrchr(app_dir, L'\\');
+    if (!slash) return fail(L"Unexpected launcher path.");
+    *slash = L'\0';
+
+    DWORD env = GetEnvironmentVariableW(L"OCEANMAIL_PROFILE", profile, BUF);
+    if (env == 0 || env >= BUF) {
+        PWSTR local = NULL;
+        if (FAILED(SHGetKnownFolderPath(&FOLDERID_LocalAppData, 0, NULL, &local)))
+            return fail(L"Cannot find the local application data folder.");
+        swprintf(profile, BUF, L"%ls\\OceanMail\\Desktop\\Profile", local);
+        CoTaskMemFree(local);
+    }
+
+    swprintf(path, BUF, L"%ls\\extensions", profile);
+    int rc = SHCreateDirectoryExW(NULL, path, NULL);
+    if (rc != ERROR_SUCCESS && rc != ERROR_ALREADY_EXISTS && rc != ERROR_FILE_EXISTS)
+        return fail(L"Cannot create the OceanMail profile folder.");
+
+    swprintf(path, BUF, L"%ls\\oceanmail-user.js", app_dir);
+    swprintf(target, BUF, L"%ls\\user.js", profile);
+    if (!CopyFileW(path, target, FALSE))
+        return fail(L"Cannot write OceanMail preferences into the profile.");
+
+    /* Extension proxy file: one line, the extension directory, UTF-8. */
+    swprintf(path, BUF, L"%ls\\extension", app_dir);
+    swprintf(target, BUF, L"%ls\\extensions\\" EXTENSION_ID, profile);
+    char utf8[BUF * 3];
+    int len = WideCharToMultiByte(CP_UTF8, 0, path, -1, utf8, sizeof utf8, NULL, NULL);
+    if (len <= 0) return fail(L"Cannot encode the extension path.");
+    HANDLE h = CreateFileW(target, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE) return fail(L"Cannot register the OceanMail extension.");
+    DWORD written;
+    BOOL ok = WriteFile(h, utf8, (DWORD)(len - 1), &written, NULL);
+    CloseHandle(h);
+    if (!ok) return fail(L"Cannot register the OceanMail extension.");
+
+    /* Crash reports from an OceanMail build must not go to Mozilla. */
+    SetEnvironmentVariableW(L"MOZ_CRASHREPORTER_DISABLE", L"1");
+
+    swprintf(path, BUF, L"%ls\\thunderbird\\thunderbird.exe", app_dir);
+    swprintf(cmdline, BUF, L"\"%ls\" -no-remote -profile \"%ls\" %ls", path, profile, args ? args : L"");
+
+    STARTUPINFOW si;
+    PROCESS_INFORMATION pi;
+    ZeroMemory(&si, sizeof si);
+    si.cb = sizeof si;
+    ZeroMemory(&pi, sizeof pi);
+    if (!CreateProcessW(path, cmdline, NULL, NULL, FALSE, 0, NULL, app_dir, &si, &pi))
+        return fail(L"Cannot start OceanMail's bundled Thunderbird.");
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return 0;
+}

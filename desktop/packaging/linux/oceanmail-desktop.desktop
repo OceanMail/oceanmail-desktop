@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=OceanMail Desktop
+GenericName=Mail client for boats
+Comment=Email over HF radio through your boat's OceanMail Station (development preview)
+Exec=oceanmail-desktop %u
+Icon=oceanmail-desktop
+Terminal=false
+Categories=Network;Email;
+StartupWMClass=OceanMail

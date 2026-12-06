@@ -1,0 +1,143 @@
+name: Desktop packages
+
+# Builds installable OceanMail Desktop development-preview packages for
+# Linux (tar.gz, .deb) and Windows (setup.exe, portable zip) and smoke-tests
+# each one by installing it, launching it headless, checking that the bundled
+# extension is active in the OceanMail-only profile and that no stock
+# Thunderbird state was created, then uninstalling. Packages are workflow
+# artifacts only; nothing is published.
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths: ["desktop/**", ".github/workflows/desktop-packages.yml"]
+  pull_request:
+    paths: ["desktop/**", ".github/workflows/desktop-packages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-packages-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - run: sudo apt-get update && sudo apt-get install -y librsvg2-bin
+      - run: packaging/build-linux.sh
+      - name: Smoke test .deb (install, headless launch, uninstall)
+        run: |
+          sudo apt-get install -y ./dist/oceanmail-desktop_*_amd64.deb
+          test -x /usr/bin/oceanmail-desktop
+          timeout 90 oceanmail-desktop --headless || test $? -eq 124
+          node packaging/smoke-check.mjs "$HOME/.local/share/oceanmail-desktop/profile"
+          if [ -e "$HOME/.thunderbird" ]; then
+            echo "::warning::stock Thunderbird directory ~/.thunderbird was created"; find "$HOME/.thunderbird" | head -20
+          else
+            echo "PASS no ~/.thunderbird created"
+          fi
+          sudo apt-get remove -y oceanmail-desktop
+          test ! -e /opt/oceanmail-desktop
+          rm -rf "$HOME/.local/share/oceanmail-desktop"
+      - name: Smoke test tarball (per-user install.sh / uninstall.sh)
+        run: |
+          mkdir -p /tmp/om && tar -C /tmp/om -xzf dist/oceanmail-desktop-*-linux-x86_64.tar.gz
+          /tmp/om/oceanmail-desktop-*/install.sh
+          test -x "$HOME/.local/bin/oceanmail-desktop"
+          test -f "$HOME/.local/share/applications/oceanmail-desktop.desktop"
+          timeout 90 "$HOME/.local/bin/oceanmail-desktop" --headless || test $? -eq 124
+          node packaging/smoke-check.mjs "$HOME/.local/share/oceanmail-desktop/profile"
+          "$HOME/.local/lib/oceanmail-desktop/uninstall.sh"
+          test ! -e "$HOME/.local/lib/oceanmail-desktop"
+          test -d "$HOME/.local/share/oceanmail-desktop/profile"
+          /tmp/om/oceanmail-desktop-*/uninstall.sh --purge
+          test ! -e "$HOME/.local/share/oceanmail-desktop"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: oceanmail-desktop-linux-x86_64
+          path: |
+            desktop/dist/*.tar.gz
+            desktop/dist/*.deb
+          if-no-files-found: error
+
+  windows-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - run: sudo apt-get update && sudo apt-get install -y p7zip-full gcc-mingw-w64-x86-64 nsis librsvg2-bin icoutils
+      - name: Show Mozilla's published checksum for the pinned Windows base
+        run: curl -fsSL https://ftp.mozilla.org/pub/thunderbird/releases/140.14.0esr/SHA256SUMS | grep -F "win64/en-US/Thunderbird Setup 140.14.0esr.exe"
+      - run: packaging/build-windows.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: oceanmail-desktop-windows-x64
+          path: |
+            desktop/dist/*-setup.exe
+            desktop/dist/*.zip
+          if-no-files-found: error
+
+  windows-smoke:
+    needs: windows-build
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v4
+        with:
+          name: oceanmail-desktop-windows-x64
+          path: dist
+      - name: Install, headless launch, check, uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $setup = Get-ChildItem dist\*-setup.exe | Select-Object -First 1
+          Start-Process -FilePath $setup.FullName -ArgumentList "/S" -Wait
+          $inst = Join-Path $env:LOCALAPPDATA "Programs\OceanMail Desktop"
+          if (-not (Test-Path "$inst\OceanMail.exe")) { throw "OceanMail.exe not installed" }
+          if (-not (Test-Path "$inst\thunderbird\thunderbird.exe")) { throw "bundled Thunderbird missing" }
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\OceanMail Desktop.lnk")) { throw "Start menu shortcut missing" }
+          if (-not (Test-Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\OceanMailDesktop")) { throw "uninstall entry missing" }
+          $tbBefore = Test-Path "$env:APPDATA\Thunderbird"
+          Start-Process -FilePath "$inst\OceanMail.exe" -ArgumentList "--headless"
+          Start-Sleep -Seconds 75
+          Get-Process thunderbird -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 3
+          node desktop/packaging/smoke-check.mjs (Join-Path $env:LOCALAPPDATA "OceanMail\Desktop\Profile")
+          if ($LASTEXITCODE -ne 0) { throw "smoke check failed" }
+          if (-not $tbBefore -and (Test-Path "$env:APPDATA\Thunderbird")) {
+            Write-Output "::warning::stock Thunderbird directory %APPDATA%\Thunderbird was created"
+            Get-ChildItem -Recurse "$env:APPDATA\Thunderbird" | Select-Object -First 20 | ForEach-Object { $_.FullName }
+          } else { Write-Output "PASS no %APPDATA%\Thunderbird created" }
+          Start-Process -FilePath "$inst\Uninstall OceanMail Desktop.exe" -ArgumentList "/S" -Wait
+          Start-Sleep -Seconds 5
+          if (Test-Path "$inst\thunderbird") { throw "uninstall left the bundled Thunderbird" }
+          if (Test-Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\OceanMailDesktop") { throw "uninstall left the registry entry" }
+          if (-not (Test-Path (Join-Path $env:LOCALAPPDATA "OceanMail\Desktop\Profile"))) { throw "uninstall removed the profile (mail data)" }
+          Write-Output "PASS install / launch / uninstall"

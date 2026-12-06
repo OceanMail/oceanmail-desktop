@@ -156,11 +156,19 @@ export function createPairingService({ storage, idb, permissions, trust, fetchIm
 
   // Forgets the Station on this computer only. The Station keeps the device
   // record until an admin revokes it there.
-  function forget() {
-    return exclusive(forgetExclusive);
+  // `expected` is the pairing the caller shows ({ origin, deviceId }). If
+  // another page has since replaced it, nothing is removed and the caller
+  // gets pairing_changed, so a stale page never forgets a newer pairing.
+  function forget(expected) {
+    return exclusive(() => forgetExclusive(expected));
   }
 
-  async function forgetExclusive() {
+  async function forgetExclusive(expected) {
+    const current = await loadPairing(storage);
+    if (expected && current &&
+        (current.origin !== expected.origin || current.deviceId !== expected.deviceId)) {
+      throw failure("pairing_changed");
+    }
     await retryCaCleanup();
     const record = await loadPairing(storage);
     // Undo CA trust and the host permission first: if either fails the

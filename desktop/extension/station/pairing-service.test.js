@@ -266,3 +266,15 @@ test("restore from another page waits for an active pairing attempt", async () =
   assert.equal(restored.problem, null);
   assert.equal(deps.trust.calls.some((c) => c[0] === "remove"), false);
 });
+
+test("forget from a stale page never removes a newer pairing", async () => {
+  const { svc, deps } = service();
+  const other = createPairingService({ ...deps });
+  const { record: a } = await svc.pair(svc.prepare(FORM));
+  await other.forget({ origin: a.origin, deviceId: a.deviceId });
+  await other.pair(other.prepare({ ...FORM, address: "192.168.4.2:8443" }));
+  const calls = deps.trust.calls.length;
+  await assert.rejects(svc.forget({ origin: a.origin, deviceId: a.deviceId }), { code: "pairing_changed" });
+  assert.equal(deps.trust.calls.length, calls);
+  assert.equal(deps.storage.data.oceanmailStationPairing.origin, "https://192.168.4.2:8443");
+});

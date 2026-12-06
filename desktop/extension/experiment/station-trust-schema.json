@@ -46,6 +46,22 @@
         ]
       },
       {
+        "name": "pendingStationCaChanges",
+        "type": "function",
+        "async": true,
+        "description": "Trust changes trustStationCa made that were neither released nor undone, e.g. because the pairing page closed mid-attempt. Each entry has caSha256, and previousTrust when the CA was already in the profile.",
+        "parameters": []
+      },
+      {
+        "name": "releaseStationCaChange",
+        "type": "function",
+        "async": true,
+        "description": "Drop the journal entry for a trust change the caller now owns through its saved pairing record. Changes nothing in the certificate store. Returns whether an entry was dropped.",
+        "parameters": [
+          { "name": "caSha256", "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        ]
+      },
+      {
         "name": "removeStationCa",
         "type": "function",
         "async": true,

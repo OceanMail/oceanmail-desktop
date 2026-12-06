@@ -16,6 +16,13 @@
 //   - add it to this profile's NSS database as a TLS-server CA ("C,,");
 //   - confirm a fresh connection now verifies, and remove it again if not.
 //
+//
+// Every trust change is journaled in a profile pref before it is made and
+// stays journaled until the extension has recorded that it owns it
+// (releaseStationCaChange) or it has been undone. If the pairing page is
+// closed mid-attempt, the extension finds the change with
+// pendingStationCaChanges and undoes it, so profile trust is never orphaned.
+//
 // The profile's cert9.db lives inside the OceanMail profile directory, so the
 // trust never reaches another Thunderbird profile or the operating system.
 
@@ -26,6 +33,53 @@ const PROBE_TIMEOUT_MS = 10000;
 // being injected into the Experiment sandbox.
 const NS_ERROR_NET_TIMEOUT = 0x804b000e;
 const isSuccessCode = (status) => (status >>> 31) === 0;
+const JOURNAL_PREF = "oceanmail.stationTrust.pendingChanges";
+const TRUST_MASK = 3; // TRUSTED_SSL | TRUSTED_EMAIL
+
+function prefService() {
+  return Cc["@mozilla.org/preferences-service;1"].getService(Ci.nsIPrefBranch);
+}
+
+// { [caSha256]: previousTrust } where previousTrust is the bits to restore,
+// or null when the change imported the CA (undo removes it).
+function readJournal() {
+  let parsed;
+  try {
+    parsed = JSON.parse(prefService().getStringPref(JOURNAL_PREF, "{}"));
+  } catch {
+    return {};
+  }
+  const journal = {};
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return journal;
+  for (const [fp, bits] of Object.entries(parsed)) {
+    if (!HEX64.test(fp)) continue;
+    if (bits === null || (Number.isInteger(bits) && (bits & ~TRUST_MASK) === 0)) journal[fp] = bits;
+  }
+  return journal;
+}
+
+function writeJournal(journal) {
+  const prefs = prefService();
+  if (Object.keys(journal).length === 0) prefs.clearUserPref(JOURNAL_PREF);
+  else prefs.setStringPref(JOURNAL_PREF, JSON.stringify(journal));
+  // Write prefs.js now, so the journal survives a crash right after the
+  // trust change.
+  Cc["@mozilla.org/preferences-service;1"].getService(Ci.nsIPrefService).savePrefFile(null);
+}
+
+function journalSet(caSha256, previousTrust) {
+  const journal = readJournal();
+  journal[caSha256] = previousTrust;
+  writeJournal(journal);
+}
+
+function journalDelete(caSha256) {
+  const journal = readJournal();
+  if (!(caSha256 in journal)) return false;
+  delete journal[caSha256];
+  writeJournal(journal);
+  return true;
+}
 
 function fingerprint(cert) {
   return cert.sha256Fingerprint.replace(/:/g, "").toLowerCase();
@@ -115,14 +169,19 @@ var oceanmailStationTrust = class extends ExtensionAPI {
             return { ok: false, code: "ca_mismatch" };
           }
           const existing = findCert(caSha256);
-          const alreadyPresent = existing !== null;
-          // Trust bits the existing certificate had before this attempt, so a
-          // failed attempt can put them back instead of leaving new trust.
-          const priorTrust = existing ? trustBits(existing) : 0;
+          // Trust to put back on failure or when the Station is forgotten:
+          // what an unfinished earlier change recorded if there is one (the
+          // store already holds that change), otherwise the CA's current
+          // trust, or null when this attempt imports it.
+          const journal = readJournal();
+          const original = caSha256 in journal ? journal[caSha256]
+            : (existing ? trustBits(existing) : null);
+          journalSet(caSha256, original);
           if (existing) {
             // Add TLS-server trust to whatever the CA already had (e.g.
             // e-mail trust for S/MIME), never replace it.
-            certDb().setCertTrust(existing, Ci.nsIX509Cert.CA_CERT, priorTrust | Ci.nsIX509CertDB.TRUSTED_SSL);
+            const current = trustBits(existing);
+            certDb().setCertTrust(existing, Ci.nsIX509Cert.CA_CERT, current | Ci.nsIX509CertDB.TRUSTED_SSL);
           } else {
             certDb().addCertFromBase64(ca.getBase64DERString(), "C,,");
           }
@@ -131,16 +190,17 @@ var oceanmailStationTrust = class extends ExtensionAPI {
             // previousTrust tells the caller this certificate was already in
             // the profile, and which trust to put back if pairing later fails
             // or the Station is forgotten (restoreStationCaTrust).
-            return alreadyPresent
-              ? { ok: true, code: "trusted", previousTrust: priorTrust }
+            return Number.isInteger(original)
+              ? { ok: true, code: "trusted", previousTrust: original }
               : { ok: true, code: "trusted" };
           }
-          if (!alreadyPresent) {
+          if (original === null) {
             const added = findCert(caSha256);
             if (added) certDb().deleteCertificate(added);
           } else {
-            certDb().setCertTrust(existing, Ci.nsIX509Cert.CA_CERT, priorTrust);
+            certDb().setCertTrust(findCert(caSha256) || existing, Ci.nsIX509Cert.CA_CERT, original);
           }
+          journalDelete(caSha256);
           const detail = second.securityInfo && second.securityInfo.errorCodeString;
           return detail
             ? { ok: false, code: "verification_failed", detail: String(detail) }
@@ -156,16 +216,36 @@ var oceanmailStationTrust = class extends ExtensionAPI {
         async restoreStationCaTrust(caSha256, previousTrust) {
           const cert = HEX64.test(caSha256) ? findCert(caSha256) : null;
           const allowed = Ci.nsIX509CertDB.TRUSTED_SSL | Ci.nsIX509CertDB.TRUSTED_EMAIL;
-          if (!cert || !Number.isInteger(previousTrust) || (previousTrust & ~allowed) !== 0) return false;
+          if (!Number.isInteger(previousTrust) || (previousTrust & ~allowed) !== 0) return false;
+          if (!cert) {
+            journalDelete(caSha256);
+            return false;
+          }
           certDb().setCertTrust(cert, Ci.nsIX509Cert.CA_CERT, previousTrust);
+          journalDelete(caSha256);
           return true;
         },
 
         async removeStationCa(caSha256) {
-          const cert = HEX64.test(caSha256) ? findCert(caSha256) : null;
-          if (!cert) return false;
-          certDb().deleteCertificate(cert);
-          return true;
+          if (!HEX64.test(caSha256)) return false;
+          const cert = findCert(caSha256);
+          if (cert) certDb().deleteCertificate(cert);
+          journalDelete(caSha256);
+          return Boolean(cert);
+        },
+
+        // Trust changes made by trustStationCa that no caller has released
+        // or undone yet. previousTrust is absent when the change imported
+        // the CA (undo with removeStationCa).
+        async pendingStationCaChanges() {
+          return Object.entries(readJournal()).map(([caSha256, bits]) =>
+            (bits === null ? { caSha256 } : { caSha256, previousTrust: bits }));
+        },
+
+        // The caller has durably recorded that it owns this change (its
+        // pairing record), so the journal entry is no longer needed.
+        async releaseStationCaChange(caSha256) {
+          return HEX64.test(caSha256) ? journalDelete(caSha256) : false;
         }
       }
     };

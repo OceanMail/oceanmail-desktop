@@ -22,10 +22,17 @@ const cert = (hex, { selfSigned = true } = {}) => ({
 });
 
 function load(probes) {
-  const db = { certs: [], added: [], deleted: [], retrusted: [], restored: [], priorBits: 7 };
+  const db = { certs: [], added: [], deleted: [], retrusted: [], restored: [], priorBits: 7, prefs: {}, saves: 0 };
+  const prefs = {
+    getStringPref: (name, fallback) => (name in db.prefs ? db.prefs[name] : fallback),
+    setStringPref: (name, value) => { db.prefs[name] = value; },
+    clearUserPref: (name) => { delete db.prefs[name]; },
+    savePrefFile: () => { db.saves++; }
+  };
   const remaining = [...probes];
   const sandbox = {
-    Cc: { "@mozilla.org/security/x509certdb;1": { getService: () => ({
+    Cc: { "@mozilla.org/preferences-service;1": { getService: () => prefs },
+      "@mozilla.org/security/x509certdb;1": { getService: () => ({
       getCerts: () => db.certs,
       addCertFromBase64: (der, trust) => { db.added.push({ der, trust }); db.certs.push(cert(FP_CA)); },
       setCertTrustFromString: (c, trust) => { db.retrusted.push({ c, trust }); },
@@ -37,7 +44,8 @@ function load(probes) {
         return Boolean(db.priorBits & bit);
       }
     }) } },
-    Ci: { nsIX509CertDB: { TRUSTED_SSL: 1, TRUSTED_EMAIL: 2, TRUSTED_OBJSIGN: 4 }, nsIX509Cert: { CA_CERT: 1 }, nsIRequest: { LOAD_BYPASS_CACHE: 1, INHIBIT_CACHING: 2, LOAD_ANONYMOUS: 4 } },
+    Ci: { nsIX509CertDB: { TRUSTED_SSL: 1, TRUSTED_EMAIL: 2, TRUSTED_OBJSIGN: 4 }, nsIX509Cert: { CA_CERT: 1 }, nsIRequest: { LOAD_BYPASS_CACHE: 1, INHIBIT_CACHING: 2, LOAD_ANONYMOUS: 4 },
+      nsIPrefBranch: {}, nsIPrefService: {} },
     ChromeUtils: {
       generateQI: () => () => {},
       importESModule: (url) => url.includes("Timer")
@@ -145,4 +153,56 @@ test("re-trusting an existing CA reports its prior trust and can restore it", as
   assert.equal(db.restored.at(-1).bits, 2);
   assert.equal(await api.restoreStationCaTrust(FP_CA, 4), false);
   assert.equal(db.deleted.length, 0);
+});
+
+const JOURNAL = "oceanmail.stationTrust.pendingChanges";
+const plain = (v) => JSON.parse(JSON.stringify(v));
+
+test("a trust change is journaled and saved to disk before it is made, until released", async () => {
+  let journalAtImport;
+  const { api, db } = load([failedWith(cert(FP_CA)), { ok: true, securityInfo: {} }]);
+  const certDb = db;
+  const origPush = certDb.added.push.bind(certDb.added);
+  certDb.added.push = (entry) => { journalAtImport = db.prefs[JOURNAL]; return origPush(entry); };
+  assert.equal((await api.trustStationCa("192.168.4.1", 8443, FP_CA)).code, "trusted");
+  assert.deepEqual(JSON.parse(journalAtImport), { [FP_CA]: null });
+  assert.ok(db.saves >= 1);
+  assert.deepEqual(plain(await api.pendingStationCaChanges()), [{ caSha256: FP_CA }]);
+  assert.equal(await api.releaseStationCaChange(FP_CA), true);
+  assert.deepEqual(plain(await api.pendingStationCaChanges()), []);
+  assert.equal(JOURNAL in db.prefs, false);
+});
+
+test("an existing CA's prior trust is journaled; restore and failed attempts clear it", async () => {
+  const { api, db } = load([failedWith(cert(FP_CA)), { ok: true, securityInfo: {} }]);
+  db.certs.push(cert(FP_CA));
+  db.priorBits = 2;
+  await api.trustStationCa("192.168.4.1", 8443, FP_CA);
+  assert.deepEqual(plain(await api.pendingStationCaChanges()), [{ caSha256: FP_CA, previousTrust: 2 }]);
+  await api.restoreStationCaTrust(FP_CA, 2);
+  assert.equal(JOURNAL in db.prefs, false);
+
+  const failed = load([failedWith(cert(FP_CA)),
+    { ok: false, securityInfo: { failedCertChain: [cert(FP_CA)] } }]);
+  await failed.api.trustStationCa("192.168.4.1", 8443, FP_CA);
+  assert.equal(JOURNAL in failed.db.prefs, false);
+});
+
+test("an unfinished earlier change keeps its original undo when trust is retried", async () => {
+  const { api, db } = load([failedWith(cert(FP_CA)), { ok: true, securityInfo: {} }]);
+  db.prefs[JOURNAL] = JSON.stringify({ [FP_CA]: null });
+  db.certs.push(cert(FP_CA)); // imported by the unfinished attempt
+  const result = await api.trustStationCa("192.168.4.1", 8443, FP_CA);
+  assert.equal(result.code, "trusted");
+  assert.equal("previousTrust" in result, false, "still owned as an import: undo removes it");
+  assert.equal(await api.removeStationCa(FP_CA), true);
+  assert.equal(JOURNAL in db.prefs, false);
+});
+
+test("a malformed journal pref is ignored", async () => {
+  const { api, db } = load([]);
+  db.prefs[JOURNAL] = JSON.stringify({ nothex: null, [FP_CA]: 9, [FP_OTHER]: 1 });
+  assert.deepEqual(plain(await api.pendingStationCaChanges()), [{ caSha256: FP_OTHER, previousTrust: 1 }]);
+  db.prefs[JOURNAL] = "{";
+  assert.deepEqual(plain(await api.pendingStationCaChanges()), []);
 });

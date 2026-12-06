@@ -8,8 +8,7 @@ import {
   normalizePairingCode, pairDevice, parseStationAddress, validDeviceLabel
 } from "./device-pairing.js";
 import {
-  clearCaCleanup, clearPairing, deleteKeyPair, loadCaCleanup, loadKeyPair, loadPairing,
-  saveCaCleanup, saveKeyPair, savePairing
+  clearPairing, deleteKeyPair, loadKeyPair, loadPairing, saveKeyPair, savePairing
 } from "./device-store.js";
 
 const LOCK_NAME = "oceanmail-station-pairing";
@@ -64,17 +63,9 @@ export function createPairingService({ storage, idb, permissions, trust, fetchIm
       if (trustResult && trustResult.detail) error.detail = trustResult.detail;
       throw error;
     }
-    // Record what to undo before anything else can fail, and keep it until
-    // the undo succeeds or the pairing record (which carries the same
-    // ownership) is saved.
-    if (trustResult.code === "trusted") {
-      try {
-        await saveCaCleanup(storage, caSha256, trustResult.previousTrust);
-      } catch (err) {
-        await undoTrust(caSha256, trustResult.previousTrust);
-        throw err;
-      }
-    }
+    // The Experiment journaled this trust change before making it, so if
+    // this page goes away before the pairing record is saved, the next
+    // pair, restore or forget undoes it.
     // From here on, any failure undoes this attempt completely: local state
     // is cleared and the CA goes back to how it was (removed if this attempt
     // imported it, prior trust restored if it was already in the profile),
@@ -98,27 +89,32 @@ export function createPairingService({ storage, idb, permissions, trust, fetchIm
       await deleteKeyPair(idb).catch(() => {});
       await clearPairing(storage).catch(() => {});
       if (trustResult.code === "trusted") {
-        // If the undo fails the cleanup record stays, and the next pair,
+        // If the undo fails the journal entry stays, and the next pair,
         // restore or forget retries it.
         await retryCaCleanup().catch(() => {});
       }
       throw err;
     }
-    // The pairing record now owns the CA cleanup.
-    await clearCaCleanup(storage).catch(() => {});
+    // The pairing record now owns the CA cleanup. If releasing fails, the
+    // next retryCaCleanup releases it, since the record owns it.
+    if (trustResult.code === "trusted") await trust.releaseStationCaChange(caSha256).catch(() => {});
     return { record: await loadPairing(storage), client: clientFor(record, keyPair) };
   }
 
-  // Undoes a recorded CA trust change that no pairing record owns, then
-  // drops the cleanup record. Throws, keeping the record, if the undo fails.
+  // Undoes every journaled CA trust change that no saved pairing record
+  // owns, and releases the one the record owns. Throws if an undo fails;
+  // its journal entry then stays for the next try.
   async function retryCaCleanup() {
-    const pending = await loadCaCleanup(storage);
-    if (!pending) return;
+    const pending = await trust.pendingStationCaChanges();
+    if (!pending || pending.length === 0) return;
     const record = await loadPairing(storage);
-    if (!record || record.caSha256 !== pending.caSha256) {
-      await undoTrust(pending.caSha256, pending.previousTrust);
+    for (const change of pending) {
+      if (record && record.caSha256 === change.caSha256) {
+        await trust.releaseStationCaChange(change.caSha256);
+      } else {
+        await undoTrust(change.caSha256, change.previousTrust);
+      }
     }
-    await clearCaCleanup(storage);
   }
 
   async function undoTrust(caSha256, previousTrust) {

@@ -36,11 +36,24 @@ function fakeIdb() {
 function fakeTrust(result = { ok: true, code: "trusted" }) {
   const calls = [];
   const trusted = new Set();
-  return { calls, trusted,
-    trustStationCa: async (...args) => { calls.push(["trust", ...args]); if (result.ok) trusted.add(args[2]); return result; },
+  // Mirrors the Experiment's journal: a "trusted" change stays pending
+  // until released or undone.
+  const journal = new Map();
+  return { calls, trusted, journal,
+    trustStationCa: async (...args) => {
+      calls.push(["trust", ...args]);
+      if (result.ok) trusted.add(args[2]);
+      if (result.code === "trusted") {
+        journal.set(args[2], Number.isInteger(result.previousTrust) ? result.previousTrust : null);
+      }
+      return result;
+    },
     isStationCaTrusted: async (fp) => trusted.has(fp),
-    restoreStationCaTrust: async (fp, bits) => { calls.push(["restore", fp, bits]); trusted.delete(fp); return true; },
-    removeStationCa: async (fp) => { calls.push(["remove", fp]); return trusted.delete(fp); } };
+    restoreStationCaTrust: async (fp, bits) => { calls.push(["restore", fp, bits]); trusted.delete(fp); journal.delete(fp); return true; },
+    removeStationCa: async (fp) => { calls.push(["remove", fp]); journal.delete(fp); return trusted.delete(fp); },
+    pendingStationCaChanges: async () => [...journal].map(([caSha256, bits]) =>
+      (bits === null ? { caSha256 } : { caSha256, previousTrust: bits })),
+    releaseStationCaChange: async (fp) => { calls.push(["release", fp]); return journal.delete(fp); } };
 }
 
 function fakeFetch({ pairStatus = 201 } = {}) {
@@ -195,13 +208,13 @@ test("a failed rollback keeps a cleanup record; the next attempt undoes it first
   const remove = deps.trust.removeStationCa;
   deps.trust.removeStationCa = async () => { throw new Error("cert store busy"); };
   await assert.rejects(svc.pair(svc.prepare(FORM)), { code: "pairing_rejected" });
-  assert.ok(deps.storage.data.oceanmailStationCaCleanup, "cleanup record kept");
+  assert.ok(deps.trust.journal.has(FP), "journal entry kept");
   assert.equal(await svc.restore(), null);
   deps.trust.removeStationCa = remove;
   await assert.rejects(svc.pair(svc.prepare(FORM)), { code: "pairing_rejected" });
   const kinds = deps.trust.calls.map((c) => c[0]);
   assert.deepEqual(kinds, ["trust", "remove", "trust", "remove"]);
-  assert.equal(deps.storage.data.oceanmailStationCaCleanup, undefined);
+  assert.equal(deps.trust.journal.size, 0);
 });
 
 test("restore finishes a pending CA cleanup", async () => {
@@ -213,13 +226,13 @@ test("restore finishes a pending CA cleanup", async () => {
   deps.trust.restoreStationCaTrust = restoreTrust;
   assert.equal(await svc.restore(), null);
   assert.deepEqual(deps.trust.calls.at(-1), ["restore", FP, 2]);
-  assert.equal(deps.storage.data.oceanmailStationCaCleanup, undefined);
+  assert.equal(deps.trust.journal.size, 0);
 });
 
-test("a successful pairing leaves no cleanup record behind", async () => {
+test("a successful pairing releases the journal entry to the pairing record", async () => {
   const { svc, deps } = service();
   await svc.pair(svc.prepare(FORM));
-  assert.equal(deps.storage.data.oceanmailStationCaCleanup, undefined);
+  assert.equal(deps.trust.journal.size, 0);
   assert.ok(deps.storage.data.oceanmailStationPairing);
 });
 
@@ -277,4 +290,23 @@ test("forget from a stale page never removes a newer pairing", async () => {
   await assert.rejects(svc.forget({ origin: a.origin, deviceId: a.deviceId }), { code: "pairing_changed" });
   assert.equal(deps.trust.calls.length, calls);
   assert.equal(deps.storage.data.oceanmailStationPairing.origin, "https://192.168.4.2:8443");
+});
+
+test("a trust change left by a closed page is undone by the next restore", async () => {
+  const { svc, deps } = service();
+  deps.trust.journal.set(FP, null); // the page closed after trustStationCa
+  deps.trust.trusted.add(FP);
+  assert.equal(await svc.restore(), null);
+  assert.deepEqual(deps.trust.calls.at(-1), ["remove", FP]);
+  assert.equal(deps.trust.journal.size, 0);
+});
+
+test("a journal entry owned by the saved pairing is released, not undone", async () => {
+  const { svc, deps } = service();
+  await svc.pair(svc.prepare(FORM));
+  deps.trust.journal.set(FP, null); // release failed earlier
+  const restored = await svc.restore();
+  assert.equal(restored.problem, null);
+  assert.equal(deps.trust.calls.some((c) => c[0] === "remove"), false);
+  assert.equal(deps.trust.journal.size, 0);
 });

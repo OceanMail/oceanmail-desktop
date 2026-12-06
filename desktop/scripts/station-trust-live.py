@@ -78,10 +78,14 @@ const [src, host, port, fp, wrongFp, resolve] = arguments;
   await step("trustedBefore", async () => await api.isStationCaTrusted(fp));
   await step("trust", async () => plain(await api.trustStationCa(host, port, fp)));
   await step("trustedAfter", async () => await api.isStationCaTrusted(fp));
+  await step("pendingAfterTrust", async () => plain(await api.pendingStationCaChanges()));
+  await step("released", async () => await api.releaseStationCaChange(fp));
+  await step("pendingAfterRelease", async () => plain(await api.pendingStationCaChanges()));
   await step("again", async () => plain(await api.trustStationCa(host, port, fp)));
   await step("nameMismatch", async () => plain(await api.trustStationCa("localhost", port, fp)));
   await step("removed", async () => await api.removeStationCa(fp));
   await step("trustedAfterRemove", async () => await api.isStationCaTrusted(fp));
+  await step("pendingAfterRemove", async () => plain(await api.pendingStationCaChanges()));
   return out;
 })().then((r) => resolve(JSON.stringify(r)), (e) => resolve(JSON.stringify({ error: String(e), stack: e && e.stack })));
 """
@@ -136,6 +140,9 @@ def main():
             ("second call reports already_trusted", result.get("again", {}).get("code") == "already_trusted"),
             ("name not in Station SANs is not accepted",
              result.get("nameMismatch", {}).get("ok") is False),
+            ("trust change journaled until released",
+             result.get("pendingAfterTrust") == [{"caSha256": fp}] and result.get("released") is True
+             and result.get("pendingAfterRelease") == [] and result.get("pendingAfterRemove") == []),
             ("removeStationCa removes it", result.get("removed") is True and result.get("trustedAfterRemove") is False),
         ]
         failed = False

@@ -34,13 +34,12 @@
 
 static wchar_t app_dir[BUF], profile[BUF], path[BUF], target[BUF], cmdline[BUF];
 
-static int write_utf8(const wchar_t *file, const wchar_t *text, BOOL append)
+static int write_utf8(const wchar_t *file, const wchar_t *text)
 {
     static char utf8[BUF * 3];
     int len = WideCharToMultiByte(CP_UTF8, 0, text, -1, utf8, sizeof utf8, NULL, NULL);
     if (len <= 0) return 0;
-    HANDLE h = CreateFileW(file, append ? FILE_APPEND_DATA : GENERIC_WRITE, 0, NULL,
-                           append ? OPEN_ALWAYS : CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    HANDLE h = CreateFileW(file, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (h == INVALID_HANDLE_VALUE) return 0;
     DWORD written;
     BOOL ok = WriteFile(h, utf8, (DWORD)(len - 1), &written, NULL);
@@ -80,26 +79,18 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show)
     if (rc != ERROR_SUCCESS && rc != ERROR_ALREADY_EXISTS && rc != ERROR_FILE_EXISTS)
         return fail(L"Cannot create the OceanMail profile folder.");
 
-    swprintf(target, BUF, L"%ls\\prefs.js", profile);
-    BOOL first_run = GetFileAttributesW(target) == INVALID_FILE_ATTRIBUTES;
-
     swprintf(path, BUF, L"%ls\\oceanmail-user.js", app_dir);
     swprintf(target, BUF, L"%ls\\user.js", profile);
     if (!CopyFileW(path, target, FALSE))
-        return fail(L"Cannot write OceanMail preferences into the profile.");
-    /* A new profile starts with the OceanMail theme; afterwards the user's
-     * own theme choice (kept in prefs.js) wins. */
-    if (first_run &&
-        !write_utf8(target, L"user_pref(\"extensions.activeThemeID\", \"" THEME_ID L"\");\r\n", TRUE))
         return fail(L"Cannot write OceanMail preferences into the profile.");
 
     /* Extension proxy files: one line each, the directory to load, UTF-8. */
     swprintf(path, BUF, L"%ls\\extension", app_dir);
     swprintf(target, BUF, L"%ls\\extensions\\" EXTENSION_ID, profile);
-    if (!write_utf8(target, path, FALSE)) return fail(L"Cannot register the OceanMail extension.");
+    if (!write_utf8(target, path)) return fail(L"Cannot register the OceanMail extension.");
     swprintf(path, BUF, L"%ls\\theme", app_dir);
     swprintf(target, BUF, L"%ls\\extensions\\" THEME_ID, profile);
-    if (!write_utf8(target, path, FALSE)) return fail(L"Cannot register the OceanMail theme.");
+    if (!write_utf8(target, path)) return fail(L"Cannot register the OceanMail theme.");
 
     /* Crash reports from an OceanMail build must not go to Mozilla. */
     SetEnvironmentVariableW(L"MOZ_CRASHREPORTER_DISABLE", L"1");

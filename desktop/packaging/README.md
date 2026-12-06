@@ -53,7 +53,10 @@ Profiles: Linux `~/.local/share/oceanmail-desktop/profile`, Windows
   `policies.json` for account setup in development because the dev setup
   shares no app directory; in a package the copy is OceanMail's alone.
 - Per-user Windows install (no admin rights), HKCU uninstall entry only.
-- New profiles start with the OceanMail theme; the user can change it.
+- New profiles start with the OceanMail theme: the extension enables it
+  once through `management.setEnabled` (Thunderbird installs a sideloaded
+  theme disabled, and `extensions.activeThemeID` did not change that in
+  CI). The user can change themes afterwards.
 
 ## Known gaps
 

@@ -14,6 +14,7 @@
     "compose",
     "accountsRead",
     "accountsFolders",
+    "management",
     "storage"
   ],
   "host_permissions": [

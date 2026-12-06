@@ -14,16 +14,10 @@ EXTENSION_ID="oceanmail@oceanmail.dev"
 THEME_ID="oceanmail-theme@oceanmail.dev"
 
 mkdir -p "$PROFILE_DIR/extensions"
-FIRST_RUN=0
-[ -e "$PROFILE_DIR/prefs.js" ] || FIRST_RUN=1
 cp "$APP_DIR/oceanmail-user.js" "$PROFILE_DIR/user.js"
-if [ "$FIRST_RUN" = 1 ]; then
-    # Start a new profile with the OceanMail theme; afterwards the user's own
-    # theme choice (kept in prefs.js) wins.
-    printf 'user_pref("extensions.activeThemeID", "%s");\n' "$THEME_ID" >> "$PROFILE_DIR/user.js"
-fi
-# Extension proxy file: Thunderbird loads the extension from the install
-# directory, so upgrading the package upgrades the extension.
+# Extension proxy files: Thunderbird loads the extension and theme from the
+# install directory, so upgrading the package upgrades them. The extension
+# enables the theme once on a new profile (background.js).
 printf '%s' "$APP_DIR/extension" > "$PROFILE_DIR/extensions/$EXTENSION_ID"
 printf '%s' "$APP_DIR/theme" > "$PROFILE_DIR/extensions/$THEME_ID"
 

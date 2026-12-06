@@ -19,28 +19,16 @@ import { formatEvidenceTrail, formatLinkStatus } from "./link-status-format.js";
 // routes.
 export function mountStationView(container, { statusClient } = {}) {
   container.innerHTML = `
-    <h1>Station</h1>
-    <p class="placeholder-copy">
-      This panel calls a real <code>oceanmail-station</code> instance when
-      one is available at the configured loopback address
-      (<code>extension/station/station-client.js</code>) — it is not
-      mocked. If Station is not reachable, that is reported honestly below
-      rather than assumed running. A fuller operational summary follows.
-    </p>
-    <div class="station-check">
-      <label>
-        Station base URL
-        <input id="station-base-url" type="text" value="http://127.0.0.1:8080" />
-      </label>
-      <button id="station-check-btn" class="btn btn-primary" type="button">Check Station connection</button>
-    </div>
-    <pre id="station-result" class="station-result">Not checked yet.</pre>
-    <h2>Link and radio</h2>
+    <h2>Radio link</h2>
+    <p class="page-lead">What the Station's radio link is doing and its
+      recent connection attempts, as the Station reports them.</p>
     <div class="station-check">
       <button id="station-link-btn" class="btn" type="button">Refresh link status</button>
     </div>
     <pre id="station-link-result" class="station-result">Not checked yet.</pre>
-    <h2>Message evidence (operator, whole vessel)</h2>
+    <h2>Message evidence (operators, whole vessel)</h2>
+    <p class="page-lead">For a Station operator: what the Station recorded
+      about one message, found by its Message-ID.</p>
     <div class="station-check">
       <label>
         Message-ID
@@ -49,6 +37,20 @@ export function mountStationView(container, { statusClient } = {}) {
       <button id="station-evidence-btn" class="btn" type="button">Show evidence trail</button>
     </div>
     <pre id="station-evidence-result" class="station-result">Not checked yet.</pre>
+    <details class="dev-details">
+      <summary>Development: check a Station on this computer</summary>
+      <p class="page-lead">Calls the health and identity routes of an
+        <code>oceanmail-station</code> running on this computer's loopback
+        address, without pairing. For development and lab use.</p>
+      <div class="station-check">
+        <label>
+          Station base URL
+          <input id="station-base-url" type="text" value="http://127.0.0.1:8080" />
+        </label>
+        <button id="station-check-btn" class="btn" type="button">Check Station connection</button>
+      </div>
+      <pre id="station-result" class="station-result">Not checked yet.</pre>
+    </details>
   `;
   const resetLinkPanels = mountLinkPanels(container, statusClient);
 
@@ -91,9 +93,11 @@ export function mountStationView(container, { statusClient } = {}) {
   return { resetLinkPanels };
 }
 
+// Shown instead of calling the Station when this computer is not paired
+// (project ADR-013): no unauthenticated or invented routes are used.
 const NO_AUTH_MESSAGE =
-  "Needs authenticated Station access. Pair this computer with the Station " +
-  "above (project ADR-013); an admin must also grant the needed permission.";
+  "Pair this computer with the Station above first. A Station admin must " +
+  "also grant the permission this needs.";
 
 function errorText(err) {
   switch (err && err.code) {

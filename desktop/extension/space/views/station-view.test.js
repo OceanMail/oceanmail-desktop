@@ -140,8 +140,8 @@ test("link and evidence panels say authentication is missing instead of calling 
   const container = mountWith(undefined);
   await container.querySelector("#station-link-btn").listeners.click();
   await container.querySelector("#station-evidence-btn").listeners.click();
-  assert.match(container.querySelector("#station-link-result").textContent, /ADR-013/);
-  assert.match(container.querySelector("#station-evidence-result").textContent, /ADR-013/);
+  assert.match(container.querySelector("#station-link-result").textContent, /Pair this computer/);
+  assert.match(container.querySelector("#station-evidence-result").textContent, /Pair this computer/);
   assert.equal(called, false);
 });
 

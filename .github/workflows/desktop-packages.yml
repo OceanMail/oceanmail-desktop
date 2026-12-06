@@ -51,6 +51,9 @@ jobs:
           fi
           # Screenshot of a real (virtual-display) window for visual review.
           xvfb-run -a -s "-screen 0 1440x900x24" sh -c 'oceanmail-desktop & sleep 40; import -window root /tmp/oceanmail-linux.png; pkill -f oceanmail-desktop/thunderbird || true' || true
+          if [ -f /tmp/oceanmail-linux.png ]; then
+            echo "SCREENSHOT-BASE64-BEGIN"; convert /tmp/oceanmail-linux.png -resize 960x -quality 70 jpg:- | base64 -w0; echo; echo "SCREENSHOT-BASE64-END"
+          fi
           sudo apt-get remove -y oceanmail-desktop
           test ! -e /opt/oceanmail-desktop
           rm -rf "$HOME/.local/share/oceanmail-desktop"
@@ -150,6 +153,12 @@ jobs:
           $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
           [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
           $bmp.Save("$env:RUNNER_TEMP\oceanmail-windows.png")
+          $small = New-Object System.Drawing.Bitmap $bmp, 960, ([int](960 * $bounds.Height / $bounds.Width))
+          $ms = New-Object System.IO.MemoryStream
+          $small.Save($ms, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+          Write-Output "SCREENSHOT-BASE64-BEGIN"
+          Write-Output ([Convert]::ToBase64String($ms.ToArray()))
+          Write-Output "SCREENSHOT-BASE64-END"
           Get-Process thunderbird -ErrorAction SilentlyContinue | Stop-Process -Force
           Start-Sleep -Seconds 3
           Start-Process -FilePath "$inst\Uninstall OceanMail Desktop.exe" -ArgumentList "/S" -Wait

@@ -162,3 +162,11 @@ test("forget leaves a CA alone that was already trusted before pairing", async (
   assert.equal(deps.trust.calls.some((c) => c[0] === "remove" || c[0] === "restore"), false);
   assert.deepEqual(deps.permissions.removed, [{ origins: ["https://192.168.4.1/*"] }]);
 });
+
+test("a failed save undoes the CA trust and leaves no partial pairing", async () => {
+  const { svc, deps } = service();
+  deps.storage.set = async () => { throw new Error("quota"); };
+  await assert.rejects(svc.pair(svc.prepare(FORM)), /quota/);
+  assert.deepEqual(deps.trust.calls.at(-1), ["remove", FP]);
+  assert.equal(deps.idb.rows.size, 0);
+});

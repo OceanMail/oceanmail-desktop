@@ -56,8 +56,17 @@ export function createPairingService({ storage, idb, permissions, trust, fetchIm
     // A CA that already verified before pairing was left untouched: forgetting
     // this Station must leave it untouched too.
     if (trustResult.code === "already_trusted") record.caPreexisting = true;
-    await saveKeyPair(idb, keyPair);
-    await savePairing(storage, record);
+    try {
+      await saveKeyPair(idb, keyPair);
+      await savePairing(storage, record);
+    } catch (err) {
+      // Nothing half-saved: drop local state and undo this attempt's CA
+      // change, so a retry starts clean and keeps cleanup ownership.
+      await deleteKeyPair(idb).catch(() => {});
+      await clearPairing(storage).catch(() => {});
+      if (trustResult.code === "trusted") await undoTrust(caSha256, trustResult.previousTrust);
+      throw err;
+    }
     return { record: await loadPairing(storage), client: clientFor(record, keyPair) };
   }
 

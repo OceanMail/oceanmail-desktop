@@ -36,7 +36,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
-      - run: sudo apt-get update && sudo apt-get install -y librsvg2-bin
+      - run: sudo apt-get update && sudo apt-get install -y librsvg2-bin xvfb imagemagick
       - run: packaging/build-linux.sh
       - name: Smoke test .deb (install, headless launch, uninstall)
         run: |
@@ -49,6 +49,8 @@ jobs:
           else
             echo "PASS no ~/.thunderbird created"
           fi
+          # Screenshot of a real (virtual-display) window for visual review.
+          xvfb-run -a -s "-screen 0 1440x900x24" sh -c 'oceanmail-desktop & sleep 40; import -window root /tmp/oceanmail-linux.png; pkill -f oceanmail-desktop/thunderbird || true' || true
           sudo apt-get remove -y oceanmail-desktop
           test ! -e /opt/oceanmail-desktop
           rm -rf "$HOME/.local/share/oceanmail-desktop"
@@ -65,6 +67,11 @@ jobs:
           test -d "$HOME/.local/share/oceanmail-desktop/profile"
           /tmp/om/oceanmail-desktop-*/uninstall.sh --purge
           test ! -e "$HOME/.local/share/oceanmail-desktop"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: screenshot-linux
+          path: /tmp/oceanmail-linux.png
+          if-no-files-found: warn
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: oceanmail-desktop-linux-x86_64
@@ -135,9 +142,25 @@ jobs:
             Write-Output "::warning::stock Thunderbird directory %APPDATA%\Thunderbird was created"
             Get-ChildItem -Recurse "$env:APPDATA\Thunderbird" | Select-Object -First 20 | ForEach-Object { $_.FullName }
           } else { Write-Output "PASS no %APPDATA%\Thunderbird created" }
+          # Screenshot of a real window for visual review.
+          Start-Process -FilePath "$inst\OceanMail.exe"
+          Start-Sleep -Seconds 45
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+          $bmp.Save("$env:RUNNER_TEMP\oceanmail-windows.png")
+          Get-Process thunderbird -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 3
           Start-Process -FilePath "$inst\Uninstall OceanMail Desktop.exe" -ArgumentList "/S" -Wait
-          Start-Sleep -Seconds 5
+          Start-Sleep -Seconds 15
           if (Test-Path "$inst\thunderbird") { throw "uninstall left the bundled Thunderbird" }
           if (Test-Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\OceanMailDesktop") { throw "uninstall left the registry entry" }
           if (-not (Test-Path (Join-Path $env:LOCALAPPDATA "OceanMail\Desktop\Profile"))) { throw "uninstall removed the profile (mail data)" }
           Write-Output "PASS install / launch / uninstall"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: screenshot-windows
+          path: ${{ runner.temp }}/oceanmail-windows.png
+          if-no-files-found: warn

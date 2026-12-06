@@ -51,6 +51,7 @@ cp "$PKG_DIR/common/policies.json" "$STAGE/thunderbird/distribution/policies.jso
 
 mkdir -p "$STAGE/extension"
 (cd "$DESKTOP_DIR/extension" && find . -type f ! -name '*.test.js' -exec cp --parents {} "$STAGE/extension/" \;)
+cp -r "$PKG_DIR/theme" "$STAGE/theme"
 cp "$PKG_DIR/common/oceanmail-user.js" "$STAGE/"
 sed 's/$/\r/' "$PKG_DIR/common/README-package.txt" > "$STAGE/README.txt"
 sed 's/$/\r/' "$DESKTOP_DIR/../LICENSE" > "$STAGE/LICENSE-OceanMail-AGPL-3.0.txt"

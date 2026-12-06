@@ -54,6 +54,7 @@ Section "OceanMail Desktop" SecMain
   ; Upgrade: replace only OceanMail-owned payload directories.
   RMDir /r "$INSTDIR\thunderbird"
   RMDir /r "$INSTDIR\extension"
+  RMDir /r "$INSTDIR\theme"
   SetOutPath "$INSTDIR"
   File /r "${STAGE}\*"
   WriteUninstaller "$INSTDIR\${UNINSTALLER}"
@@ -79,6 +80,7 @@ Section "Uninstall"
   ; recursively (the user may have chosen a shared parent directory).
   RMDir /r "$INSTDIR\thunderbird"
   RMDir /r "$INSTDIR\extension"
+  RMDir /r "$INSTDIR\theme"
   RMDir /r "$INSTDIR\icons"
   Delete "$INSTDIR\OceanMail.exe"
   Delete "$INSTDIR\oceanmail-user.js"

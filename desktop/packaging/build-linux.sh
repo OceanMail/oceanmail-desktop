@@ -30,6 +30,7 @@ cp "$PKG_DIR/common/policies.json" "$APP/thunderbird/distribution/policies.json"
 
 mkdir -p "$APP/extension"
 (cd "$DESKTOP_DIR/extension" && find . -type f ! -name '*.test.js' -exec cp --parents {} "$APP/extension/" \;)
+cp -r "$PKG_DIR/theme" "$APP/theme"
 cp "$PKG_DIR/common/oceanmail-user.js" "$APP/"
 cp "$PKG_DIR/linux/oceanmail-desktop" "$PKG_DIR/linux/oceanmail-desktop.desktop" \
    "$PKG_DIR/linux/install.sh" "$PKG_DIR/linux/uninstall.sh" "$APP/"

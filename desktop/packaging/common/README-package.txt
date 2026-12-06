@@ -1,0 +1,34 @@
+OceanMail Desktop (development preview)
+=======================================
+
+Email for boats over HF radio. This is an experimental 0.x build for
+testing; it is not distress equipment.
+
+What is inside
+--------------
+- OceanMail's own copy of Mozilla Thunderbird 140.14.0esr (unmodified
+  Mozilla release binaries; self-updater removed, updates disabled).
+  Thunderbird is licensed under the Mozilla Public License 2.0; source:
+  https://archive.mozilla.org/pub/thunderbird/releases/140.14.0esr/source/
+- The mandatory OceanMail extension (AGPL-3.0-only).
+
+Coexistence with Thunderbird
+----------------------------
+OceanMail Desktop runs its own Thunderbird copy against its own profile.
+It does not use, change, or remove any Thunderbird you already have, its
+profiles, accounts, mail or settings, and it does not ask to become the
+system's default mail application.
+
+Profile (your OceanMail mail and settings)
+------------------------------------------
+- Linux:   ~/.local/share/oceanmail-desktop/profile
+- Windows: %LOCALAPPDATA%\OceanMail\Desktop\Profile
+Uninstalling keeps the profile unless you remove it yourself
+(Linux tarball: ./uninstall.sh --purge).
+
+Current preview limits
+----------------------
+This preview still provisions the development lab accounts
+(ship@station.test, bob@station.test on 127.0.0.1) and shows demo data in
+Available and Sent status. It does not yet pair with a real Station on
+the boat network.

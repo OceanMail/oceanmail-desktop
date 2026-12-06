@@ -2,3 +2,5 @@
 .vendor/
 web-ext-artifacts/
 node_modules/
+.build/
+dist/

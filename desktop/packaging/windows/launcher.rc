@@ -1,0 +1,27 @@
+#include <winver.h>
+1 ICON "oceanmail.ico"
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION     OM_VER_COMMA
+PRODUCTVERSION  OM_VER_COMMA
+FILEOS          VOS_NT_WINDOWS32
+FILETYPE        VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "OceanMail"
+      VALUE "FileDescription", "OceanMail Desktop"
+      VALUE "FileVersion", OM_VER_STR
+      VALUE "InternalName", "OceanMail"
+      VALUE "LegalCopyright", "AGPL-3.0-only"
+      VALUE "OriginalFilename", "OceanMail.exe"
+      VALUE "ProductName", "OceanMail Desktop"
+      VALUE "ProductVersion", OM_VER_STR
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

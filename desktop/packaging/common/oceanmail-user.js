@@ -1,0 +1,26 @@
+// OceanMail Desktop profile preferences.
+//
+// Copied into the OceanMail profile as user.js by the packaged launcher on
+// every start (desktop/packaging/linux/oceanmail-desktop,
+// desktop/packaging/windows/launcher.c). Profile-scoped only: it never
+// touches a separately installed stock Thunderbird or its profiles
+// (Decision 0005). The first five match desktop/scripts/dev-launch.sh and
+// were confirmed against the pinned 140.14.0esr build (see
+// docs/THUNDERBIRD_BASELINE.md).
+user_pref("mail.accounthub.enabled", false);
+user_pref("mail.provider.suppress_dialog_on_startup", true);
+user_pref("mail.chat.enabled", false);
+// Loads the unsigned, OceanMail-shipped extension through the profile's
+// extension proxy file.
+user_pref("xpinstall.signatures.required", false);
+user_pref("extensions.autoDisableScopes", 0);
+// Packaging additions. OceanMail must not ask to become the system default
+// mail client (Decision 0005: no protocol-handler/registration changes that
+// would affect stock Thunderbird), must not open a web start page at
+// launch (boats are usually offline), and must not report usage data to
+// Mozilla on behalf of an OceanMail build.
+user_pref("mail.shell.checkDefaultClient", false);
+user_pref("mailnews.start_page.enabled", false);
+user_pref("datareporting.policy.dataSubmissionEnabled", false);
+user_pref("datareporting.healthreport.uploadEnabled", false);
+user_pref("toolkit.telemetry.enabled", false);

@@ -123,12 +123,12 @@ export async function mountDashboardView(container, isCurrent = () => true) {
 
       <div class="card">
         <div class="card-title-row"><h3>Grid freshness</h3></div>
-        <span class="gap-note">Not yet available — oceanmail-station does not expose Grid/link state yet (docs/STATION_API_CONTRACT_GAPS.md).</span>
+        <span class="gap-note">Not available yet: the Station does not report Grid or link state.</span>
       </div>
 
       <div class="card">
         <div class="card-title-row"><h3>Send/receive budgets</h3></div>
-        <span class="gap-note">Not yet available — no Station budget API yet (docs/STATION_API_CONTRACT_GAPS.md). See the Available view for a fixture-based preview of the intended UI.</span>
+        <span class="gap-note">Not available yet: the Station does not report budgets. Available shows a preview with sample data.</span>
       </div>
 
       <div class="card">

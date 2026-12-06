@@ -312,7 +312,8 @@ export function parseStoredPairing(value) {
         !ID.test(value.deviceId ?? "") || normalizeCaFingerprint(value.caSha256) !== value.caSha256 ||
         !validDeviceLabel(value.label) || !Number.isSafeInteger(value.pairedAtUnix) ||
         (value.caPreviousTrust !== undefined &&
-          !(Number.isInteger(value.caPreviousTrust) && value.caPreviousTrust >= 0 && value.caPreviousTrust <= 3))) {
+          !(Number.isInteger(value.caPreviousTrust) && value.caPreviousTrust >= 0 && value.caPreviousTrust <= 3)) ||
+        (value.caPreexisting !== undefined && value.caPreexisting !== true)) {
       return null;
     }
     return Object.freeze({
@@ -320,7 +321,8 @@ export function parseStoredPairing(value) {
       permissionPattern: address.permissionPattern,
       stationId: value.stationId, deviceId: value.deviceId, caSha256: value.caSha256,
       label: value.label, pairedAtUnix: value.pairedAtUnix,
-      ...(value.caPreviousTrust !== undefined ? { caPreviousTrust: value.caPreviousTrust } : {})
+      ...(value.caPreviousTrust !== undefined ? { caPreviousTrust: value.caPreviousTrust } : {}),
+      ...(value.caPreexisting === true ? { caPreexisting: true } : {})
     });
   } catch {
     return null;

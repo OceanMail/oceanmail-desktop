@@ -153,3 +153,12 @@ test("forget restores a pre-existing CA's prior trust instead of deleting it", a
   assert.deepEqual(deps.trust.calls.at(-1), ["restore", FP, 2]);
   assert.equal(deps.trust.calls.some((c) => c[0] === "remove"), false);
 });
+
+test("forget leaves a CA alone that was already trusted before pairing", async () => {
+  const { svc, deps } = service({ trust: fakeTrust({ ok: true, code: "already_trusted" }) });
+  const { record } = await svc.pair(svc.prepare(FORM));
+  assert.equal(record.caPreexisting, true);
+  await svc.forget();
+  assert.equal(deps.trust.calls.some((c) => c[0] === "remove" || c[0] === "restore"), false);
+  assert.deepEqual(deps.permissions.removed, [{ origins: ["https://192.168.4.1/*"] }]);
+});

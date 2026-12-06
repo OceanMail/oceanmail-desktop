@@ -53,6 +53,9 @@ export function createPairingService({ storage, idb, permissions, trust, fetchIm
     if (trustResult.code === "trusted" && Number.isInteger(trustResult.previousTrust)) {
       record.caPreviousTrust = trustResult.previousTrust;
     }
+    // A CA that already verified before pairing was left untouched: forgetting
+    // this Station must leave it untouched too.
+    if (trustResult.code === "already_trusted") record.caPreexisting = true;
     await saveKeyPair(idb, keyPair);
     await savePairing(storage, record);
     return { record: await loadPairing(storage), client: clientFor(record, keyPair) };
@@ -90,7 +93,7 @@ export function createPairingService({ storage, idb, permissions, trust, fetchIm
     await deleteKeyPair(idb);
     await clearPairing(storage);
     if (record) {
-      await undoTrust(record.caSha256, record.caPreviousTrust);
+      if (!record.caPreexisting) await undoTrust(record.caSha256, record.caPreviousTrust);
       await permissions.remove({ origins: [record.permissionPattern] });
     }
   }

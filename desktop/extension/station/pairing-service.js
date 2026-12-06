@@ -39,8 +39,26 @@ export function createPairingService({ storage, idb, permissions, trust, fetchIm
     return Object.freeze({ station, code: normalizedCode, caSha256, label: label.trim() });
   }
 
+  // Whether each prepared attempt's host permission was already granted
+  // before this attempt asked, so a failed attempt removes only a grant it
+  // obtained itself.
+  const hadPermission = new WeakMap();
+
   function requestHostPermission(prepared) {
-    return permissions.request({ origins: [prepared.station.permissionPattern] });
+    const origins = { origins: [prepared.station.permissionPattern] };
+    // contains() is started before request() so it sees the state before
+    // the prompt; request() still runs synchronously in the user's gesture.
+    const before = typeof permissions.contains === "function"
+      ? Promise.resolve(permissions.contains(origins)).catch(() => true)
+      : Promise.resolve(true);
+    hadPermission.set(prepared, before);
+    return permissions.request(origins);
+  }
+
+  async function dropNewPermission(prepared) {
+    const before = hadPermission.get(prepared);
+    if (!before || (await before)) return;
+    await permissions.remove({ origins: [prepared.station.permissionPattern] }).catch(() => {});
   }
 
   function pair(prepared) {
@@ -55,10 +73,20 @@ export function createPairingService({ storage, idb, permissions, trust, fetchIm
     // One pairing per profile: a form left open in another page must not
     // overwrite a pairing made since. Forget that Station first.
     if (await loadPairing(storage)) throw failure("already_paired");
-    // Everything that can fail without touching the profile happens first.
-    const keyPair = await generateDeviceKeyPair(subtle);
-    const trustResult = await trust.trustStationCa(station.host, station.port, caSha256);
+    // From here on, a failed attempt also gives back a host permission it
+    // was granted (one that existed before is kept).
+    let keyPair;
+    let trustResult;
+    try {
+      // Everything that can fail without touching the profile happens first.
+      keyPair = await generateDeviceKeyPair(subtle);
+      trustResult = await trust.trustStationCa(station.host, station.port, caSha256);
+    } catch (err) {
+      await dropNewPermission(prepared);
+      throw err;
+    }
     if (!trustResult || !trustResult.ok) {
+      await dropNewPermission(prepared);
       const error = failure(trustResult ? trustResult.code : "connection_failed");
       if (trustResult && trustResult.detail) error.detail = trustResult.detail;
       throw error;
@@ -93,6 +121,7 @@ export function createPairingService({ storage, idb, permissions, trust, fetchIm
         // restore or forget retries it.
         await retryCaCleanup().catch(() => {});
       }
+      await dropNewPermission(prepared);
       throw err;
     }
     // The pairing record now owns the CA cleanup. If releasing fails, the

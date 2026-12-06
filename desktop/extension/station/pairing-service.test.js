@@ -72,7 +72,9 @@ function fakeFetch({ pairStatus = 201 } = {}) {
 function service(overrides = {}) {
   const deps = { storage: fakeStorage(), idb: fakeIdb(), trust: fakeTrust(), ...fakeFetch(),
     permissions: { requested: [], removed: [],
-      request: async (p) => { deps.permissions.requested.push(p); return true; },
+      granted: new Set(),
+      contains: async (p) => deps.permissions.granted.has(p.origins[0]),
+      request: async (p) => { deps.permissions.requested.push(p); deps.permissions.granted.add(p.origins[0]); return true; },
       remove: async (p) => { deps.permissions.removed.push(p); return true; } },
     nowUnix: () => 1234, ...overrides };
   return { deps, svc: createPairingService(deps) };
@@ -309,4 +311,32 @@ test("a journal entry owned by the saved pairing is released, not undone", async
   assert.equal(restored.problem, null);
   assert.equal(deps.trust.calls.some((c) => c[0] === "remove"), false);
   assert.equal(deps.trust.journal.size, 0);
+});
+
+test("a failed attempt gives back a host permission it was granted", async () => {
+  const { svc, deps } = service(fakeFetch({ pairStatus: 403 }));
+  const prepared = svc.prepare(FORM);
+  await svc.requestHostPermission(prepared);
+  await assert.rejects(svc.pair(prepared), { code: "pairing_rejected" });
+  assert.deepEqual(deps.permissions.removed, [{ origins: ["https://192.168.4.1/*"] }]);
+});
+
+test("a failed attempt keeps a host permission that existed before", async () => {
+  const { svc, deps } = service({ trust: fakeTrust({ ok: false, code: "ca_mismatch" }) });
+  deps.permissions.granted.add("https://192.168.4.1/*");
+  const prepared = svc.prepare(FORM);
+  await svc.requestHostPermission(prepared);
+  await assert.rejects(svc.pair(prepared), { code: "ca_mismatch" });
+  assert.deepEqual(deps.permissions.removed, []);
+});
+
+test("refusing over an existing pairing never removes its host permission", async () => {
+  const { svc, deps } = service();
+  const first = svc.prepare(FORM);
+  await svc.requestHostPermission(first);
+  await svc.pair(first);
+  const again = svc.prepare(FORM);
+  await svc.requestHostPermission(again);
+  await assert.rejects(svc.pair(again), { code: "already_paired" });
+  assert.deepEqual(deps.permissions.removed, []);
 });

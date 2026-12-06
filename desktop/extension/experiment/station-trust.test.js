@@ -72,7 +72,7 @@ const failedWith = (...certs) => ({ ok: false, securityInfo: { failedCertChain: 
 
 test("trusts the presented CA whose fingerprint matches, then verifies", async () => {
   const { api, db, remaining } = load([failedWith(cert(FP_SERVER, { selfSigned: false }), cert(FP_CA)),
-    { ok: true, securityInfo: { succeededCertChain: [] } }]);
+    { ok: true, securityInfo: { succeededCertChain: [cert(FP_SERVER, { selfSigned: false }), cert(FP_CA)] } }]);
   assert.deepEqual({ ...(await api.trustStationCa("192.168.4.1", 8443, FP_CA)) }, { ok: true, code: "trusted" });
   assert.deepEqual(db.added, [{ der: "der-aaaa", trust: "C,," }]);
   assert.equal(remaining.length, 0);
@@ -143,7 +143,7 @@ test("a CA already in the store is re-trusted, not re-added, kept on failure wit
 });
 
 test("re-trusting an existing CA reports its prior trust and can restore it", async () => {
-  const { api, db } = load([failedWith(cert(FP_CA)), { ok: true, securityInfo: {} }]);
+  const { api, db } = load([failedWith(cert(FP_CA)), { ok: true, securityInfo: { succeededCertChain: [cert(FP_CA)] } }]);
   db.certs.push(cert(FP_CA));
   db.priorBits = 2;
   const result = await api.trustStationCa("192.168.4.1", 8443, FP_CA);
@@ -160,7 +160,7 @@ const plain = (v) => JSON.parse(JSON.stringify(v));
 
 test("a trust change is journaled and saved to disk before it is made, until released", async () => {
   let journalAtImport;
-  const { api, db } = load([failedWith(cert(FP_CA)), { ok: true, securityInfo: {} }]);
+  const { api, db } = load([failedWith(cert(FP_CA)), { ok: true, securityInfo: { succeededCertChain: [cert(FP_CA)] } }]);
   const certDb = db;
   const origPush = certDb.added.push.bind(certDb.added);
   certDb.added.push = (entry) => { journalAtImport = db.prefs[JOURNAL]; return origPush(entry); };
@@ -174,7 +174,7 @@ test("a trust change is journaled and saved to disk before it is made, until rel
 });
 
 test("an existing CA's prior trust is journaled; restore and failed attempts clear it", async () => {
-  const { api, db } = load([failedWith(cert(FP_CA)), { ok: true, securityInfo: {} }]);
+  const { api, db } = load([failedWith(cert(FP_CA)), { ok: true, securityInfo: { succeededCertChain: [cert(FP_CA)] } }]);
   db.certs.push(cert(FP_CA));
   db.priorBits = 2;
   await api.trustStationCa("192.168.4.1", 8443, FP_CA);
@@ -189,7 +189,7 @@ test("an existing CA's prior trust is journaled; restore and failed attempts cle
 });
 
 test("an unfinished earlier change keeps its original undo when trust is retried", async () => {
-  const { api, db } = load([failedWith(cert(FP_CA)), { ok: true, securityInfo: {} }]);
+  const { api, db } = load([failedWith(cert(FP_CA)), { ok: true, securityInfo: { succeededCertChain: [cert(FP_CA)] } }]);
   db.prefs[JOURNAL] = JSON.stringify({ [FP_CA]: null });
   db.certs.push(cert(FP_CA)); // imported by the unfinished attempt
   const result = await api.trustStationCa("192.168.4.1", 8443, FP_CA);
@@ -205,4 +205,13 @@ test("a malformed journal pref is ignored", async () => {
   assert.deepEqual(plain(await api.pendingStationCaChanges()), [{ caSha256: FP_OTHER, previousTrust: 1 }]);
   db.prefs[JOURNAL] = "{";
   assert.deepEqual(plain(await api.pendingStationCaChanges()), []);
+});
+
+test("the fresh connection must verify through the expected CA, else the change is undone", async () => {
+  const { api, db } = load([failedWith(cert(FP_CA)),
+    { ok: true, securityInfo: { succeededCertChain: [cert(FP_SERVER), cert(FP_OTHER)] } }]);
+  assert.equal((await api.trustStationCa("192.168.4.1", 8443, FP_CA)).code, "ca_mismatch");
+  assert.equal(db.added.length, 1);
+  assert.equal(db.certs.length, 0, "imported CA removed again");
+  assert.equal(JOURNAL in db.prefs, false);
 });

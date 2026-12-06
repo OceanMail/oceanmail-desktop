@@ -186,7 +186,11 @@ var oceanmailStationTrust = class extends ExtensionAPI {
             certDb().addCertFromBase64(ca.getBase64DERString(), "C,,");
           }
           const second = await probe(host, port);
-          if (second.ok) {
+          // The fresh connection must verify through this very CA, not
+          // through some other CA the profile already trusts.
+          const verifiedThroughCa = second.ok && chainOf(second.securityInfo, "succeededCertChain")
+            .some((cert) => fingerprint(cert) === caSha256);
+          if (verifiedThroughCa) {
             // previousTrust tells the caller this certificate was already in
             // the profile, and which trust to put back if pairing later fails
             // or the Station is forgotten (restoreStationCaTrust).
@@ -201,6 +205,7 @@ var oceanmailStationTrust = class extends ExtensionAPI {
             certDb().setCertTrust(findCert(caSha256) || existing, Ci.nsIX509Cert.CA_CERT, original);
           }
           journalDelete(caSha256);
+          if (second.ok) return { ok: false, code: "ca_mismatch" };
           const detail = second.securityInfo && second.securityInfo.errorCodeString;
           return detail
             ? { ok: false, code: "verification_failed", detail: String(detail) }

@@ -111,7 +111,15 @@ export async function mountStationPairing(container, { service, onClient, defaul
     checkBtn.addEventListener("click", check);
     forgetBtn.addEventListener("click", async () => {
       forgetBtn.disabled = true;
-      await service.forget();
+      try {
+        await service.forget();
+      } catch {
+        // The pairing record is kept on failure (pairing-service.js), so the
+        // user can try again; the paired client stays in use until then.
+        status.textContent = "Could not remove this Station's certificate or permission. Nothing was forgotten; try again.";
+        forgetBtn.disabled = false;
+        return;
+      }
       onClient(null);
       showForm();
     });

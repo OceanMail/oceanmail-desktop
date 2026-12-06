@@ -189,3 +189,36 @@ test("a failed CA cleanup keeps the record so forget can be retried", async () =
   assert.deepEqual(deps.trust.calls.at(-1), ["remove", FP]);
   assert.equal(await svc.restore(), null);
 });
+
+test("a failed rollback keeps a cleanup record; the next attempt undoes it first", async () => {
+  const { svc, deps } = service(fakeFetch({ pairStatus: 403 }));
+  const remove = deps.trust.removeStationCa;
+  deps.trust.removeStationCa = async () => { throw new Error("cert store busy"); };
+  await assert.rejects(svc.pair(svc.prepare(FORM)), { code: "pairing_rejected" });
+  assert.ok(deps.storage.data.oceanmailStationCaCleanup, "cleanup record kept");
+  assert.equal(await svc.restore(), null);
+  deps.trust.removeStationCa = remove;
+  await assert.rejects(svc.pair(svc.prepare(FORM)), { code: "pairing_rejected" });
+  const kinds = deps.trust.calls.map((c) => c[0]);
+  assert.deepEqual(kinds, ["trust", "remove", "trust", "remove"]);
+  assert.equal(deps.storage.data.oceanmailStationCaCleanup, undefined);
+});
+
+test("restore finishes a pending CA cleanup", async () => {
+  const { svc, deps } = service({ trust: fakeTrust({ ok: true, code: "trusted", previousTrust: 2 }),
+    ...fakeFetch({ pairStatus: 403 }) });
+  const restoreTrust = deps.trust.restoreStationCaTrust;
+  deps.trust.restoreStationCaTrust = async () => { throw new Error("cert store busy"); };
+  await assert.rejects(svc.pair(svc.prepare(FORM)), { code: "pairing_rejected" });
+  deps.trust.restoreStationCaTrust = restoreTrust;
+  assert.equal(await svc.restore(), null);
+  assert.deepEqual(deps.trust.calls.at(-1), ["restore", FP, 2]);
+  assert.equal(deps.storage.data.oceanmailStationCaCleanup, undefined);
+});
+
+test("a successful pairing leaves no cleanup record behind", async () => {
+  const { svc, deps } = service();
+  await svc.pair(svc.prepare(FORM));
+  assert.equal(deps.storage.data.oceanmailStationCaCleanup, undefined);
+  assert.ok(deps.storage.data.oceanmailStationPairing);
+});

@@ -8,7 +8,8 @@ import {
   normalizePairingCode, pairDevice, parseStationAddress, validDeviceLabel
 } from "./device-pairing.js";
 import {
-  clearPairing, deleteKeyPair, loadKeyPair, loadPairing, saveKeyPair, savePairing
+  clearCaCleanup, clearPairing, deleteKeyPair, loadCaCleanup, loadKeyPair, loadPairing,
+  saveCaCleanup, saveKeyPair, savePairing
 } from "./device-store.js";
 
 export function createPairingService({ storage, idb, permissions, trust, fetchImpl, subtle,
@@ -30,6 +31,9 @@ export function createPairingService({ storage, idb, permissions, trust, fetchIm
 
   async function pair(prepared) {
     const { station, code, caSha256, label } = prepared;
+    // Finish undoing an earlier attempt's CA trust first. Otherwise this
+    // attempt would see that CA as already trusted and never clean it up.
+    await retryCaCleanup();
     // Everything that can fail without touching the profile happens first.
     const keyPair = await generateDeviceKeyPair(subtle);
     const trustResult = await trust.trustStationCa(station.host, station.port, caSha256);
@@ -38,13 +42,25 @@ export function createPairingService({ storage, idb, permissions, trust, fetchIm
       if (trustResult && trustResult.detail) error.detail = trustResult.detail;
       throw error;
     }
+    // Record what to undo before anything else can fail, and keep it until
+    // the undo succeeds or the pairing record (which carries the same
+    // ownership) is saved.
+    if (trustResult.code === "trusted") {
+      try {
+        await saveCaCleanup(storage, caSha256, trustResult.previousTrust);
+      } catch (err) {
+        await undoTrust(caSha256, trustResult.previousTrust);
+        throw err;
+      }
+    }
     // From here on, any failure undoes this attempt completely: local state
     // is cleared and the CA goes back to how it was (removed if this attempt
     // imported it, prior trust restored if it was already in the profile),
     // so a retry starts clean and keeps cleanup ownership.
+    let record;
     try {
       const paired = await pairDevice({ origin: station.origin, code, label, keyPair, fetchImpl, subtle });
-      const record = { origin: station.origin, stationId: paired.stationId, deviceId: paired.deviceId,
+      record = { origin: station.origin, stationId: paired.stationId, deviceId: paired.deviceId,
         caSha256, label, pairedAtUnix: nowUnix() };
       // Remember a pre-existing CA's prior trust so forgetting the Station
       // restores it instead of deleting a certificate this app did not add.
@@ -56,13 +72,31 @@ export function createPairingService({ storage, idb, permissions, trust, fetchIm
       if (trustResult.code === "already_trusted") record.caPreexisting = true;
       await saveKeyPair(idb, keyPair);
       await savePairing(storage, record);
-      return { record: await loadPairing(storage), client: clientFor(record, keyPair) };
     } catch (err) {
       await deleteKeyPair(idb).catch(() => {});
       await clearPairing(storage).catch(() => {});
-      if (trustResult.code === "trusted") await undoTrust(caSha256, trustResult.previousTrust);
+      if (trustResult.code === "trusted") {
+        // If the undo fails the cleanup record stays, and the next pair,
+        // restore or forget retries it.
+        await retryCaCleanup().catch(() => {});
+      }
       throw err;
     }
+    // The pairing record now owns the CA cleanup.
+    await clearCaCleanup(storage).catch(() => {});
+    return { record: await loadPairing(storage), client: clientFor(record, keyPair) };
+  }
+
+  // Undoes a recorded CA trust change that no pairing record owns, then
+  // drops the cleanup record. Throws, keeping the record, if the undo fails.
+  async function retryCaCleanup() {
+    const pending = await loadCaCleanup(storage);
+    if (!pending) return;
+    const record = await loadPairing(storage);
+    if (!record || record.caSha256 !== pending.caSha256) {
+      await undoTrust(pending.caSha256, pending.previousTrust);
+    }
+    await clearCaCleanup(storage);
   }
 
   async function undoTrust(caSha256, previousTrust) {
@@ -81,6 +115,7 @@ export function createPairingService({ storage, idb, permissions, trust, fetchIm
   // Restores a saved pairing on page load. Returns null when there is none
   // or it is incomplete (for example the key store was cleared).
   async function restore() {
+    await retryCaCleanup().catch(() => {});
     const record = await loadPairing(storage);
     if (!record) return null;
     const keyPair = await loadKeyPair(idb);
@@ -93,6 +128,7 @@ export function createPairingService({ storage, idb, permissions, trust, fetchIm
   // Forgets the Station on this computer only. The Station keeps the device
   // record until an admin revokes it there.
   async function forget() {
+    await retryCaCleanup();
     const record = await loadPairing(storage);
     // Undo CA trust and the host permission first: if either fails the
     // record stays, so a later forget() can retry with the fingerprint and

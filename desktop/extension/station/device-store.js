@@ -10,6 +10,7 @@
 import { parseStoredPairing } from "./device-pairing.js";
 
 const PAIRING_KEY = "oceanmailStationPairing";
+const CA_CLEANUP_KEY = "oceanmailStationCaCleanup";
 const DB_NAME = "oceanmail-station-device";
 const STORE = "keys";
 const KEY_ID = "device";
@@ -26,6 +27,33 @@ export async function savePairing(storage, record) {
 
 export async function clearPairing(storage) {
   await storage.remove(PAIRING_KEY);
+}
+
+// A CA trust change that a pairing attempt made and has not undone yet:
+// the fingerprint plus the trust bits to restore (null means the attempt
+// imported the CA and undoing it removes it). Kept until the undo succeeds,
+// so a failed rollback can be retried instead of orphaning profile trust.
+function parseCaCleanup(value) {
+  if (!value || typeof value !== "object") return null;
+  if (typeof value.caSha256 !== "string" || !/^[0-9a-f]{64}$/.test(value.caSha256)) return null;
+  if (value.previousTrust !== null && !Number.isInteger(value.previousTrust)) return null;
+  return { caSha256: value.caSha256, previousTrust: value.previousTrust };
+}
+
+export async function loadCaCleanup(storage) {
+  const stored = await storage.get(CA_CLEANUP_KEY);
+  return parseCaCleanup(stored ? stored[CA_CLEANUP_KEY] : null);
+}
+
+export async function saveCaCleanup(storage, caSha256, previousTrust) {
+  const value = parseCaCleanup({ caSha256,
+    previousTrust: Number.isInteger(previousTrust) ? previousTrust : null });
+  if (!value) throw new Error("refusing to store an invalid CA cleanup record");
+  await storage.set({ [CA_CLEANUP_KEY]: value });
+}
+
+export async function clearCaCleanup(storage) {
+  await storage.remove(CA_CLEANUP_KEY);
 }
 
 function openDb(idb) {

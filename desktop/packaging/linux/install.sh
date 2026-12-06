@@ -29,8 +29,17 @@ mv "$APP_DIR.new" "$APP_DIR"
 
 mkdir -p "$BIN_DIR" "$APPS_DIR"
 ln -sf "$APP_DIR/oceanmail-desktop" "$BIN_DIR/oceanmail-desktop"
-sed "s|^Exec=oceanmail-desktop|Exec=$APP_DIR/oceanmail-desktop|" \
-    "$APP_DIR/oceanmail-desktop.desktop" > "$APPS_DIR/oceanmail-desktop.desktop"
+# Exec path quoted per the Desktop Entry spec, so a prefix with spaces
+# still launches: inside quotes \ " ` $ are backslash-escaped, the file's
+# own string escaping doubles each backslash, and % becomes %%.
+EXEC_PATH=$(printf '%s' "$APP_DIR/oceanmail-desktop" |
+    sed -e 's/\\/\\\\\\\\/g' -e 's/["`$]/\\\\&/g' -e 's/%/%%/g')
+while IFS= read -r line || [ -n "$line" ]; do
+    case $line in
+        Exec=oceanmail-desktop*) printf 'Exec="%s" %%u\n' "$EXEC_PATH" ;;
+        *) printf '%s\n' "$line" ;;
+    esac
+done < "$APP_DIR/oceanmail-desktop.desktop" > "$APPS_DIR/oceanmail-desktop.desktop"
 for png in "$APP_DIR"/icons/oceanmail-*.png; do
     size=$(basename "$png" .png | sed 's/oceanmail-//')
     mkdir -p "$ICON_BASE/${size}x${size}/apps"

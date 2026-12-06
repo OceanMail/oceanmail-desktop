@@ -94,12 +94,15 @@ export function createPairingService({ storage, idb, permissions, trust, fetchIm
   // record until an admin revokes it there.
   async function forget() {
     const record = await loadPairing(storage);
-    await deleteKeyPair(idb);
-    await clearPairing(storage);
+    // Undo CA trust and the host permission first: if either fails the
+    // record stays, so a later forget() can retry with the fingerprint and
+    // ownership it needs.
     if (record) {
       if (!record.caPreexisting) await undoTrust(record.caSha256, record.caPreviousTrust);
       await permissions.remove({ origins: [record.permissionPattern] });
     }
+    await deleteKeyPair(idb);
+    await clearPairing(storage);
   }
 
   return Object.freeze({ prepare, requestHostPermission, pair, restore, forget });

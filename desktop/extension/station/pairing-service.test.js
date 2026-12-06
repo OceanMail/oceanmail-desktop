@@ -176,3 +176,16 @@ test("a failed device-key generation changes no CA trust", async () => {
   await assert.rejects(svc.pair(svc.prepare(FORM)), /no webcrypto/);
   assert.deepEqual(deps.trust.calls, []);
 });
+
+test("a failed CA cleanup keeps the record so forget can be retried", async () => {
+  const { svc, deps } = service();
+  await svc.pair(svc.prepare(FORM));
+  const remove = deps.trust.removeStationCa;
+  deps.trust.removeStationCa = async () => { throw new Error("cert store busy"); };
+  await assert.rejects(svc.forget(), /cert store busy/);
+  assert.ok((await svc.restore()).record, "record kept after failed cleanup");
+  deps.trust.removeStationCa = remove;
+  await svc.forget();
+  assert.deepEqual(deps.trust.calls.at(-1), ["remove", FP]);
+  assert.equal(await svc.restore(), null);
+});

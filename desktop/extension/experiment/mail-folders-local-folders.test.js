@@ -8,34 +8,53 @@ import { runInNewContext } from "node:vm";
 const source = readFileSync(new URL("./mail-folders.js", import.meta.url), "utf8");
 const helper = source.match(/function ensureLocalFoldersHidden\([^)]*\)\s*{[\s\S]*?\n}/)?.[0];
 assert.ok(helper, "ensureLocalFoldersHidden function not found");
+const restoreHelper = source.match(/function restoreLocalFoldersVisibility\([^)]*\)\s*{[\s\S]*?\n}/)?.[0];
+assert.ok(restoreHelper, "restoreLocalFoldersVisibility function not found");
+const absent = source.match(/const LOCAL_FOLDERS_ABSENT = "([^"]+)";/)?.[1];
+assert.ok(absent, "LOCAL_FOLDERS_ABSENT not found");
 
 function profile(initialValue) {
-  let value = initialValue;
+  // One profile's XULStore: the Local Folders entry plus OceanMail's own
+  // record of the value it replaced.
+  const store = new Map();
+  if (initialValue !== undefined) {
+    store.set("folderPaneLocalFolders|hidden", initialValue);
+  }
   let writes = 0;
-  const checkKey = (uri, id, attribute) => {
+  const keyOf = (uri, id, attribute) => {
     assert.equal(uri, "chrome://messenger/content/messenger.xhtml");
-    assert.equal(id, "folderPaneLocalFolders");
-    assert.equal(attribute, "hidden");
+    assert.ok(
+      (id === "folderPaneLocalFolders" && attribute === "hidden") ||
+        (id === "oceanmailLocalFolders" && attribute === "originalHidden"),
+      `unexpected XULStore key ${id}/${attribute}`
+    );
+    return `${id}|${attribute}`;
   };
   const xulStore = {
     hasValue(...key) {
-      checkKey(...key);
-      return value !== undefined;
+      return store.has(keyOf(...key));
     },
     getValue(...key) {
-      checkKey(...key);
-      return value;
+      return store.get(keyOf(...key)) ?? "";
     },
     setValue(uri, id, attribute, next) {
-      checkKey(uri, id, attribute);
-      assert.equal(next, "true");
-      value = next;
-      writes++;
+      const key = keyOf(uri, id, attribute);
+      if (key === "folderPaneLocalFolders|hidden") {
+        writes++;
+      }
+      store.set(key, next);
+    },
+    removeValue(...key) {
+      store.delete(keyOf(...key));
     }
   };
+  const context = { Services: { xulStore }, LOCAL_FOLDERS_ABSENT: absent };
   return {
-    ensure: runInNewContext(`(${helper})`, { Services: { xulStore } }),
-    get value() { return value; },
+    ensure: runInNewContext(`(${helper})`, context),
+    restore: runInNewContext(`(${restoreHelper})`, context),
+    get value() { return store.get("folderPaneLocalFolders|hidden"); },
+    get hasValue() { return store.has("folderPaneLocalFolders|hidden"); },
+    get recorded() { return store.has("oceanmailLocalFolders|originalHidden"); },
     get writes() { return writes; }
   };
 }
@@ -98,4 +117,56 @@ test("Local Folders persistence survives a failing live setter", () => {
   assert.equal(current.ensure({ folderPane }), true);
   assert.equal(current.value, "true");
   assert.equal(current.writes, 1);
+});
+
+test("disabling OceanMail restores Local Folders to the profile's original state", () => {
+  for (const initialValue of [undefined, "false"]) {
+    const current = profile(initialValue);
+    assert.equal(current.ensure(), true);
+    assert.equal(current.ensure(), false, "a second pass keeps the first record");
+    assert.equal(current.value, "true");
+    assert.equal(current.recorded, true);
+    const folderPane = {};
+    assert.equal(current.restore([{ folderPane }, null, {}]), true);
+    assert.equal(folderPane.hideLocalFolders, false, "the open pane shows Local Folders again");
+    assert.equal(current.hasValue, initialValue !== undefined);
+    assert.equal(current.value, initialValue);
+    assert.equal(current.recorded, false);
+    assert.equal(current.restore([{ folderPane }]), false, "nothing left to restore");
+  }
+});
+
+test("a user's own hidden Local Folders stays hidden after disable", () => {
+  for (const initialValue of ["true", ""]) {
+    const current = profile(initialValue);
+    assert.equal(current.ensure(), false);
+    assert.equal(current.recorded, false);
+    const folderPane = { hideLocalFolders: true };
+    assert.equal(current.restore([{ folderPane }]), false);
+    assert.equal(current.value, initialValue);
+    assert.equal(folderPane.hideLocalFolders, true);
+  }
+});
+
+test("re-enabling after a restore records the original value again", () => {
+  const current = profile("false");
+  current.ensure();
+  current.restore([]);
+  assert.equal(current.value, "false");
+  assert.equal(current.ensure(), true);
+  assert.equal(current.value, "true");
+  current.restore([]);
+  assert.equal(current.value, "false");
+});
+
+test("restore survives a failing live setter", () => {
+  const current = profile();
+  current.ensure();
+  const folderPane = {
+    set hideLocalFolders(_hidden) {
+      throw new Error("pane unavailable");
+    }
+  };
+  assert.equal(current.restore([{ folderPane }]), true);
+  assert.equal(current.hasValue, false);
 });

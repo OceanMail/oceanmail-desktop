@@ -113,7 +113,7 @@ def main():
             'user_pref("mail.accounthub.enabled", false);\n'
             'user_pref("mail.provider.suppress_dialog_on_startup", true);\n'
             'user_pref("mail.shell.checkDefaultClient", false);\n')
-        tb = subprocess.Popen([tb_bin, "--headless", "--marionette", "-no-remote", "-profile", str(profile)],
+        tb = subprocess.Popen([tb_bin, "--headless", "--marionette", "-remote-allow-system-access", "-no-remote", "-profile", str(profile)],
                               env={**os.environ, "MOZ_CRASHREPORTER_DISABLE": "1"},
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         wait_port(mn_port, tb)

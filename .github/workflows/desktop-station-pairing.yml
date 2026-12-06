@@ -2,19 +2,25 @@ name: Desktop Station pairing integration
 
 # INTEGRATION: runs Desktop's ADR-013 pairing client against a real Station
 # built from OceanMail/oceanmail-station main, over its TLS LAN listener on
-# 127.0.0.1. No vessel network, radio or Thunderbird GUI involved.
+# 127.0.0.1, then runs the CA-trust Experiment source inside the pinned
+# Thunderbird (headless, via Marionette) against the same Station. No vessel
+# network, radio or Thunderbird GUI involved.
 
 on:
   push:
     branches: [main, "claude/**"]
     paths:
       - "desktop/extension/station/**"
+      - "desktop/extension/experiment/station-trust*"
       - "desktop/scripts/station-pairing-integration.mjs"
+      - "desktop/scripts/station-trust-live.py"
       - ".github/workflows/desktop-station-pairing.yml"
   pull_request:
     paths:
       - "desktop/extension/station/**"
+      - "desktop/extension/experiment/station-trust*"
       - "desktop/scripts/station-pairing-integration.mjs"
+      - "desktop/scripts/station-trust-live.py"
       - ".github/workflows/desktop-station-pairing.yml"
   workflow_dispatch:
 
@@ -53,3 +59,13 @@ jobs:
           OCEANMAIL_STATION_BINARY: ${{ github.workspace }}/station/target/release/oceanmail-station
           OCEANMAIL_DEVICE_PAIRING_BINARY: ${{ github.workspace }}/station/target/release/oceanmail-device-pairing
         run: node scripts/station-pairing-integration.mjs
+      - name: CA-trust Experiment inside pinned Thunderbird (Marionette)
+        working-directory: desktop
+        env:
+          OCEANMAIL_STATION_BINARY: ${{ github.workspace }}/station/target/release/oceanmail-station
+          OCEANMAIL_DEVICE_PAIRING_BINARY: ${{ github.workspace }}/station/target/release/oceanmail-device-pairing
+          OCEANMAIL_THUNDERBIRD_BIN: ${{ github.workspace }}/desktop/.vendor/thunderbird-140.14.0esr/thunderbird/thunderbird
+        run: |
+          scripts/fetch-thunderbird.sh
+          python3 -m pip install --user marionette_driver
+          python3 scripts/station-trust-live.py

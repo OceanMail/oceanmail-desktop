@@ -42,7 +42,7 @@ jobs:
         run: |
           sudo apt-get install -y ./dist/oceanmail-desktop_*_amd64.deb
           test -x /usr/bin/oceanmail-desktop
-          timeout 90 oceanmail-desktop --headless || test $? -eq 124
+          timeout -k 15 90 oceanmail-desktop --headless || test $? -eq 124
           node packaging/smoke-check.mjs "$HOME/.local/share/oceanmail-desktop/profile"
           if [ -e "$HOME/.thunderbird" ]; then
             echo "::warning::stock Thunderbird directory ~/.thunderbird was created"; find "$HOME/.thunderbird" | head -20
@@ -58,7 +58,7 @@ jobs:
           /tmp/om/oceanmail-desktop-*/install.sh
           test -x "$HOME/.local/bin/oceanmail-desktop"
           test -f "$HOME/.local/share/applications/oceanmail-desktop.desktop"
-          timeout 90 "$HOME/.local/bin/oceanmail-desktop" --headless || test $? -eq 124
+          timeout -k 15 90 "$HOME/.local/bin/oceanmail-desktop" --headless || test $? -eq 124
           node packaging/smoke-check.mjs "$HOME/.local/share/oceanmail-desktop/profile"
           "$HOME/.local/lib/oceanmail-desktop/uninstall.sh"
           test ! -e "$HOME/.local/lib/oceanmail-desktop"

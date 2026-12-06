@@ -205,11 +205,46 @@ let initializeOceanMailPromise = null;
 // ensureSavedFolders, syncMailFolders) is independently idempotent too, so
 // a legitimate second full run (e.g. after this promise resolves and
 // something calls it again) is also harmless.
+// Packaged OceanMail Desktop ships an OceanMail theme add-on beside this
+// extension (desktop/packaging/theme). Thunderbird installs a sideloaded
+// theme disabled, so enable it once, the first time this profile starts;
+// afterwards the user's own theme choice stands. Does nothing in a
+// development profile without the theme.
+const OCEANMAIL_THEME_ID = "oceanmail-theme@oceanmail.dev";
+const THEME_DEFAULT_KEY = "oceanmailThemeDefaultApplied";
+
+export async function ensureOceanMailThemeDefault() {
+  if (!browser.management || !browser.storage || !browser.storage.local) {
+    return "unavailable";
+  }
+  const stored = await browser.storage.local.get(THEME_DEFAULT_KEY);
+  if (stored && stored[THEME_DEFAULT_KEY]) {
+    return "already_applied";
+  }
+  let theme;
+  try {
+    theme = await browser.management.get(OCEANMAIL_THEME_ID);
+  } catch {
+    return "not_installed";
+  }
+  if (!theme.enabled) {
+    await browser.management.setEnabled(OCEANMAIL_THEME_ID, true);
+  }
+  await browser.storage.local.set({ [THEME_DEFAULT_KEY]: true });
+  return "applied";
+}
+
 export function initializeOceanMail() {
   if (initializeOceanMailPromise) {
     return initializeOceanMailPromise;
   }
   initializeOceanMailPromise = (async () => {
+    try {
+      console.log("[OceanMail] theme default:", await ensureOceanMailThemeDefault());
+    } catch (err) {
+      console.error("[OceanMail] failed to apply the OceanMail theme:", err);
+    }
+
     try {
       console.log("[OceanMail] spaces ready:", await ensureOceanMailSpaces());
     } catch (err) {

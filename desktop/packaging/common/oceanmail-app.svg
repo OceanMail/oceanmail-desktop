@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- OceanMail Desktop application icon (CC-BY-SA-4.0, OceanMail). -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3d8bef"/>
+      <stop offset="1" stop-color="#0f57ad"/>
+    </linearGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0f57ad"/>
+      <stop offset="1" stop-color="#083a78"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#sky)"/>
+  <!-- envelope -->
+  <rect x="62" y="62" width="132" height="92" rx="12" fill="#ffffff"/>
+  <path d="M66 70l62 46 62-46" fill="none" stroke="#1c6fd6" stroke-width="10" stroke-linejoin="round" stroke-linecap="round"/>
+  <!-- sea -->
+  <path d="M8 176c20 0 30-14 50-14s30 14 50 14 30-14 50-14 30 14 50 14 30-14 40-14v34a52 52 0 0 1-52 52H60A52 52 0 0 1 8 196z" fill="url(#sea)"/>
+  <path d="M24 186c14 0 22-10 36-10s22 10 36 10 22-10 36-10 22 10 36 10 22-10 36-10 16 6 28 9" fill="none" stroke="#eaf3ff" stroke-width="8" stroke-linecap="round" opacity="0.9"/>
+</svg>

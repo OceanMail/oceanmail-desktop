@@ -1,0 +1,32 @@
+#!/bin/sh
+# OceanMail Desktop launcher (Linux).
+#
+# Starts OceanMail's own bundled, pinned Thunderbird copy against an
+# OceanMail-only profile. Never uses a system Thunderbird and never touches
+# ~/.thunderbird profiles (Decision 0005: coexistence with stock
+# Thunderbird).
+set -eu
+
+APP_DIR=$(dirname "$(readlink -f "$0")")
+DATA_HOME=${XDG_DATA_HOME:-"$HOME/.local/share"}
+PROFILE_DIR=${OCEANMAIL_PROFILE:-"$DATA_HOME/oceanmail-desktop/profile"}
+EXTENSION_ID="oceanmail@oceanmail.dev"
+THEME_ID="oceanmail-theme@oceanmail.dev"
+
+mkdir -p "$PROFILE_DIR/extensions"
+cp "$APP_DIR/oceanmail-user.js" "$PROFILE_DIR/user.js"
+# Extension proxy files: Thunderbird loads the extension and theme from the
+# install directory, so upgrading the package upgrades them. The extension
+# enables the theme once on a new profile (background.js).
+printf '%s' "$APP_DIR/extension" > "$PROFILE_DIR/extensions/$EXTENSION_ID"
+printf '%s' "$APP_DIR/theme" > "$PROFILE_DIR/extensions/$THEME_ID"
+
+# Crash reports from an OceanMail build must not go to Mozilla, and the
+# crash reporter's submission prompt is pointless offline. (Gecko still
+# writes small crash-report/ping markers into ~/.thunderbird; see
+# docs/THUNDERBIRD_BASELINE.md, "Isolation gap", and packaging/README.md.)
+MOZ_CRASHREPORTER_DISABLE=1
+export MOZ_CRASHREPORTER_DISABLE
+
+exec "$APP_DIR/thunderbird/thunderbird" --name oceanmail-desktop --class OceanMail \
+    -no-remote -profile "$PROFILE_DIR" "$@"

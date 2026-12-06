@@ -234,3 +234,41 @@ test("oceanMailAccountIds extracts exactly the accountId field ensureAccount() r
   ];
   assert.deepEqual(mod.oceanMailAccountIds(results), ["acct-a", "acct-b"]);
 });
+
+function addThemeMocks({ installed = true, enabled = false } = {}) {
+  const store = {};
+  const setEnabled = [];
+  globalThis.browser.storage = { local: {
+    async get(key) { return key in store ? { [key]: store[key] } : {}; },
+    async set(obj) { Object.assign(store, obj); }
+  } };
+  globalThis.browser.management = {
+    async get(id) {
+      if (!installed) throw new Error("not found");
+      return { id, type: "theme", enabled };
+    },
+    async setEnabled(id, value) { setEnabled.push([id, value]); enabled = value; }
+  };
+  return { store, setEnabled, disableByUser: () => { enabled = false; } };
+}
+
+test("packaged OceanMail theme is enabled once on a new profile, then the user's choice stands", async () => {
+  installBrowserMock({ existingAccounts: [] });
+  const theme = addThemeMocks();
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+  assert.deepEqual(theme.setEnabled, [["oceanmail-theme@oceanmail.dev", true]]);
+  theme.disableByUser();
+  assert.equal(await mod.ensureOceanMailThemeDefault(), "already_applied");
+  assert.equal(theme.setEnabled.length, 1, "a later start never re-enables it over the user's choice");
+});
+
+test("development profile without the theme: nothing enabled, nothing remembered", async () => {
+  installBrowserMock({ existingAccounts: [] });
+  const theme = addThemeMocks({ installed: false });
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+  assert.equal(await mod.ensureOceanMailThemeDefault(), "not_installed");
+  assert.deepEqual(theme.setEnabled, []);
+  assert.deepEqual(theme.store, {});
+});

@@ -96,7 +96,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
-      - run: sudo apt-get update && sudo apt-get install -y p7zip-full gcc-mingw-w64-x86-64 nsis librsvg2-bin icoutils
+      - run: sudo apt-get update && sudo apt-get install -y p7zip-full gcc-mingw-w64-x86-64 nsis librsvg2-bin icoutils imagemagick
       - name: Show Mozilla's published checksum for the pinned Windows base
         run: curl -fsSL https://ftp.mozilla.org/pub/thunderbird/releases/140.14.0esr/SHA256SUMS | grep -F "win64/en-US/Thunderbird Setup 140.14.0esr.exe"
       - run: packaging/build-windows.sh

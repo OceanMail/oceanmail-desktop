@@ -30,44 +30,39 @@ export function createPairingService({ storage, idb, permissions, trust, fetchIm
 
   async function pair(prepared) {
     const { station, code, caSha256, label } = prepared;
+    // Everything that can fail without touching the profile happens first.
+    const keyPair = await generateDeviceKeyPair(subtle);
     const trustResult = await trust.trustStationCa(station.host, station.port, caSha256);
     if (!trustResult || !trustResult.ok) {
       const error = failure(trustResult ? trustResult.code : "connection_failed");
       if (trustResult && trustResult.detail) error.detail = trustResult.detail;
       throw error;
     }
-    const keyPair = await generateDeviceKeyPair(subtle);
-    let paired;
+    // From here on, any failure undoes this attempt completely: local state
+    // is cleared and the CA goes back to how it was (removed if this attempt
+    // imported it, prior trust restored if it was already in the profile),
+    // so a retry starts clean and keeps cleanup ownership.
     try {
-      paired = await pairDevice({ origin: station.origin, code, label, keyPair, fetchImpl, subtle });
-    } catch (err) {
-      // Undo what this attempt did to the CA: remove one it imported, or
-      // put back the prior trust of one that was already in the profile.
-      if (trustResult.code === "trusted") await undoTrust(caSha256, trustResult.previousTrust);
-      throw err;
-    }
-    const record = { origin: station.origin, stationId: paired.stationId, deviceId: paired.deviceId,
-      caSha256, label, pairedAtUnix: nowUnix() };
-    // Remember a pre-existing CA's prior trust so forgetting the Station
-    // restores it instead of deleting a certificate this app did not add.
-    if (trustResult.code === "trusted" && Number.isInteger(trustResult.previousTrust)) {
-      record.caPreviousTrust = trustResult.previousTrust;
-    }
-    // A CA that already verified before pairing was left untouched: forgetting
-    // this Station must leave it untouched too.
-    if (trustResult.code === "already_trusted") record.caPreexisting = true;
-    try {
+      const paired = await pairDevice({ origin: station.origin, code, label, keyPair, fetchImpl, subtle });
+      const record = { origin: station.origin, stationId: paired.stationId, deviceId: paired.deviceId,
+        caSha256, label, pairedAtUnix: nowUnix() };
+      // Remember a pre-existing CA's prior trust so forgetting the Station
+      // restores it instead of deleting a certificate this app did not add.
+      if (trustResult.code === "trusted" && Number.isInteger(trustResult.previousTrust)) {
+        record.caPreviousTrust = trustResult.previousTrust;
+      }
+      // A CA that already verified before pairing was left untouched:
+      // forgetting this Station must leave it untouched too.
+      if (trustResult.code === "already_trusted") record.caPreexisting = true;
       await saveKeyPair(idb, keyPair);
       await savePairing(storage, record);
+      return { record: await loadPairing(storage), client: clientFor(record, keyPair) };
     } catch (err) {
-      // Nothing half-saved: drop local state and undo this attempt's CA
-      // change, so a retry starts clean and keeps cleanup ownership.
       await deleteKeyPair(idb).catch(() => {});
       await clearPairing(storage).catch(() => {});
       if (trustResult.code === "trusted") await undoTrust(caSha256, trustResult.previousTrust);
       throw err;
     }
-    return { record: await loadPairing(storage), client: clientFor(record, keyPair) };
   }
 
   async function undoTrust(caSha256, previousTrust) {

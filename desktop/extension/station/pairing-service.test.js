@@ -170,3 +170,9 @@ test("a failed save undoes the CA trust and leaves no partial pairing", async ()
   assert.deepEqual(deps.trust.calls.at(-1), ["remove", FP]);
   assert.equal(deps.idb.rows.size, 0);
 });
+
+test("a failed device-key generation changes no CA trust", async () => {
+  const { svc, deps } = service({ subtle: { generateKey: async () => { throw new Error("no webcrypto"); } } });
+  await assert.rejects(svc.pair(svc.prepare(FORM)), /no webcrypto/);
+  assert.deepEqual(deps.trust.calls, []);
+});

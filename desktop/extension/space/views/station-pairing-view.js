@@ -19,6 +19,7 @@ const ERROR_TEXT = {
   connection_failed: "Could not reach a Station TLS listener at that address.",
   ca_mismatch: "The Station presented a different certificate authority than the fingerprint you entered. Nothing was trusted. Check the address and fingerprint.",
   verification_failed: "The Station's certificate does not match this address. Use the name or IP address the Station was configured with.",
+  already_paired: "This profile was paired with a Station in another window. Reload this page to see it.",
   pairing_rejected: "The Station refused the code. Codes are single use and expire after 5 minutes; ask for a new one.",
   invalid_request: "The Station refused the request as invalid.",
   rate_limited: "Too many attempts. Wait a few minutes and ask for a new code.",

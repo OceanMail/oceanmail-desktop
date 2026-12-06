@@ -12,8 +12,23 @@ import {
   saveCaCleanup, saveKeyPair, savePairing
 } from "./device-store.js";
 
+const LOCK_NAME = "oceanmail-station-pairing";
+
 export function createPairingService({ storage, idb, permissions, trust, fetchImpl, subtle,
+  locks = globalThis.navigator && globalThis.navigator.locks,
   nowUnix = () => Math.floor(Date.now() / 1000) }) {
+  // Pairing and forgetting change profile-wide state (one device key, one
+  // record, CA trust), so they run one at a time across every page of this
+  // extension. Without the Web Locks API they still run one at a time per
+  // page.
+  let localQueue = Promise.resolve();
+  function exclusive(fn) {
+    if (locks && typeof locks.request === "function") return locks.request(LOCK_NAME, fn);
+    const run = localQueue.then(fn, fn);
+    localQueue = run.catch(() => {});
+    return run;
+  }
+
   // Validates the form synchronously, so the caller can request the host
   // permission inside the click handler (WebExtension permission prompts
   // need the user's gesture) before anything asynchronous happens.
@@ -29,11 +44,18 @@ export function createPairingService({ storage, idb, permissions, trust, fetchIm
     return permissions.request({ origins: [prepared.station.permissionPattern] });
   }
 
-  async function pair(prepared) {
+  function pair(prepared) {
+    return exclusive(() => pairExclusive(prepared));
+  }
+
+  async function pairExclusive(prepared) {
     const { station, code, caSha256, label } = prepared;
     // Finish undoing an earlier attempt's CA trust first. Otherwise this
     // attempt would see that CA as already trusted and never clean it up.
     await retryCaCleanup();
+    // One pairing per profile: a form left open in another page must not
+    // overwrite a pairing made since. Forget that Station first.
+    if (await loadPairing(storage)) throw failure("already_paired");
     // Everything that can fail without touching the profile happens first.
     const keyPair = await generateDeviceKeyPair(subtle);
     const trustResult = await trust.trustStationCa(station.host, station.port, caSha256);
@@ -127,7 +149,11 @@ export function createPairingService({ storage, idb, permissions, trust, fetchIm
 
   // Forgets the Station on this computer only. The Station keeps the device
   // record until an admin revokes it there.
-  async function forget() {
+  function forget() {
+    return exclusive(forgetExclusive);
+  }
+
+  async function forgetExclusive() {
     await retryCaCleanup();
     const record = await loadPairing(storage);
     // Undo CA trust and the host permission first: if either fails the

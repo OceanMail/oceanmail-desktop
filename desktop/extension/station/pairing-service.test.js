@@ -222,3 +222,28 @@ test("a successful pairing leaves no cleanup record behind", async () => {
   assert.equal(deps.storage.data.oceanmailStationCaCleanup, undefined);
   assert.ok(deps.storage.data.oceanmailStationPairing);
 });
+
+test("a stale form cannot pair over an existing pairing", async () => {
+  const shared = service();
+  const other = createPairingService({ ...shared.deps });
+  await shared.svc.pair(shared.svc.prepare(FORM));
+  const trustCalls = shared.deps.trust.calls.length;
+  await assert.rejects(other.pair(other.prepare({ ...FORM, address: "192.168.4.2:8443" })),
+    { code: "already_paired" });
+  assert.equal(shared.deps.trust.calls.length, trustCalls, "no CA trust change");
+  assert.equal(shared.deps.storage.data.oceanmailStationPairing.origin, "https://192.168.4.1:8443");
+});
+
+test("concurrent pair calls on one lock run one at a time", async () => {
+  const held = [];
+  let tail = Promise.resolve();
+  const locks = { request: (name, fn) => { const run = tail.then(() => { held.push(name); return fn(); });
+    tail = run.catch(() => {}); return run; } };
+  const { svc, deps } = service({ locks });
+  const results = await Promise.allSettled([svc.pair(svc.prepare(FORM)),
+    svc.pair(svc.prepare({ ...FORM, address: "192.168.4.2:8443" }))]);
+  assert.equal(results[0].status, "fulfilled");
+  assert.equal(results[1].reason.code, "already_paired");
+  assert.deepEqual(held, ["oceanmail-station-pairing", "oceanmail-station-pairing"]);
+  assert.equal(deps.trust.calls.filter((c) => c[0] === "trust").length, 1);
+});

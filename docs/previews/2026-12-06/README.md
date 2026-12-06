@@ -31,12 +31,7 @@ First run in CI (lab accounts, no mail):
 
 ## Merge record
 
-#28 and #30 were merged on 2026-12-06 at 10:06 and 10:59 UTC through GitHub by the `Gordonfive` account, which the owner and every Claude session share, so the merge event alone does not say who clicked merge. The overnight worker sessions were told not to merge. What GitHub does show:
-
-- All three of #28, #30 and oceanmail-station #47 were marked ready for review by that account within 3 seconds at 10:05 UTC.
-- At 10:15 UTC a Claude session that is not one of the overnight worker sessions (`session_01NfR3zCSUWCwzBM9dC15aQY`, in the trailer of commit `144f3af`) pushed a fix to #30 and answered the Codex review there. The worker sessions were paused by a usage limit from about 10:07 to 12:50 UTC.
-
-So #30 was most likely merged by that other session or by the owner, and #28 probably too. Primary or the owner should confirm.
+#28 and #30 were merged on 2026-12-06 at 10:06 and 10:59 UTC by the shared `Gordonfive` account. **Resolved:** the owner reported on 2026-12-06 that auto-merge was turned on for several OceanMail repositories, which merged them once they were ready and green. The owner has since turned auto-merge off. No worker session merged them. (A separate Claude session, `session_01NfR3zCSUWCwzBM9dC15aQY`, also pushed a fix to #30 at 10:15 UTC before it merged.)
 
 ## Open items for Primary
 

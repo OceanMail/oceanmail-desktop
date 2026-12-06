@@ -120,7 +120,9 @@ var oceanmailStationTrust = class extends ExtensionAPI {
           // failed attempt can put them back instead of leaving new trust.
           const priorTrust = existing ? trustBits(existing) : 0;
           if (existing) {
-            certDb().setCertTrustFromString(existing, "C,,");
+            // Add TLS-server trust to whatever the CA already had (e.g.
+            // e-mail trust for S/MIME), never replace it.
+            certDb().setCertTrust(existing, Ci.nsIX509Cert.CA_CERT, priorTrust | Ci.nsIX509CertDB.TRUSTED_SSL);
           } else {
             certDb().addCertFromBase64(ca.getBase64DERString(), "C,,");
           }

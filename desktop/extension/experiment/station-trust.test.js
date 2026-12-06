@@ -127,11 +127,11 @@ test("a CA already in the store is re-trusted, not re-added, kept on failure wit
   db.priorBits = 2; // trusted for e-mail only, not as a TLS-server CA
   assert.equal((await api.trustStationCa("localhost", 8443, FP_CA)).code, "verification_failed");
   assert.equal(db.added.length, 0);
-  assert.equal(db.retrusted.length, 1);
   assert.equal(db.deleted.length, 0);
-  // the TLS-server trust granted by this failed attempt is taken back
-  assert.equal(db.restored.length, 1);
-  assert.equal(db.restored[0].bits, 2);
+  // TLS trust was added on top of the e-mail trust, then taken back
+  assert.equal(db.restored.length, 2);
+  assert.equal(db.restored[0].bits, 3);
+  assert.equal(db.restored[1].bits, 2);
 });
 
 test("re-trusting an existing CA reports its prior trust and can restore it", async () => {

@@ -56,7 +56,14 @@ function load(probes) {
               const next = remaining.shift();
               assert.ok(next, "unexpected extra network probe");
               const channel = { loadFlags: 0, cancel() {}, securityInfo: next.securityInfo,
-                asyncOpen(listener) { listener.onStopRequest(channel, next.ok ? 0 : 0x805a1ff3); } };
+                asyncOpen(listener) {
+                  if (next.deferred) {
+                    next.deferred.then((r) => { channel.securityInfo = r.securityInfo;
+                      listener.onStopRequest(channel, r.ok ? 0 : 0x805a1ff3); });
+                  } else {
+                    listener.onStopRequest(channel, next.ok ? 0 : 0x805a1ff3);
+                  }
+                } };
               return channel;
             }
           } }
@@ -214,4 +221,20 @@ test("the fresh connection must verify through the expected CA, else the change 
   assert.equal(db.added.length, 1);
   assert.equal(db.certs.length, 0, "imported CA removed again");
   assert.equal(JOURNAL in db.prefs, false);
+});
+
+test("an abandoned attempt finishes, rollback included, before later cleanup runs", async () => {
+  let finishSecond;
+  const secondProbe = new Promise((r) => { finishSecond = r; });
+  const { api, db } = load([failedWith(cert(FP_CA)), { deferred: secondProbe }]);
+  const order = [];
+  const attempt = api.trustStationCa("192.168.4.1", 8443, FP_CA).then((r) => { order.push(`attempt:${r.code}`); });
+  await new Promise((r) => setTimeout(r, 0));
+  const pending = api.pendingStationCaChanges().then((p) => { order.push(`pending:${plain(p).length}`); });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(order, [], "cleanup waits for the running attempt");
+  finishSecond({ ok: false, securityInfo: { failedCertChain: [cert(FP_CA)] } });
+  await Promise.all([attempt, pending]);
+  assert.deepEqual(order, ["attempt:verification_failed", "pending:0"]);
+  assert.equal(db.certs.length, 0);
 });

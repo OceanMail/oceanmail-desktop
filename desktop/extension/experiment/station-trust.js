@@ -145,10 +145,21 @@ function chainOf(securityInfo, which) {
   return Array.isArray(chain) ? chain : [];
 }
 
+// Every operation runs one at a time, across all extension pages (this
+// script runs once, in the parent process). A trustStationCa whose page
+// was closed keeps running to its end, including its own rollback, before
+// any later cleanup or pairing attempt can look at the journal or the
+// certificate store, so an abandoned attempt can never undo a newer one.
+let queue = Promise.resolve();
+function serial(fn) {
+  const run = queue.then(fn, fn);
+  queue = run.catch(() => {});
+  return run;
+}
+
 var oceanmailStationTrust = class extends ExtensionAPI {
   getAPI() {
-    return {
-      oceanmailStationTrust: {
+    const api = {
         async trustStationCa(host, port, caSha256) {
           if (!HOST.test(host) || !HEX64.test(caSha256)) {
             return { ok: false, code: "invalid_argument" };
@@ -252,7 +263,11 @@ var oceanmailStationTrust = class extends ExtensionAPI {
         async releaseStationCaChange(caSha256) {
           return HEX64.test(caSha256) ? journalDelete(caSha256) : false;
         }
-      }
     };
+    const serialized = {};
+    for (const [name, fn] of Object.entries(api)) {
+      serialized[name] = (...args) => serial(() => fn(...args));
+    }
+    return { oceanmailStationTrust: serialized };
   }
 };

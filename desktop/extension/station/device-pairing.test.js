@@ -101,6 +101,12 @@ test("Station address must be HTTPS with an explicit port and nothing else", () 
   assert.equal(parseStationAddress("https://oceanmail-station.boat:8443/").origin,
     "https://oceanmail-station.boat:8443");
   assert.equal(parseStationAddress("[fd00::1]:8443").host, "fd00::1");
+  // an explicit default HTTPS port is accepted (the URL parser drops it)
+  for (const ok of ["station.boat:443", "https://station.boat:443", "https://station.boat:443/", "[fd00::1]:443"]) {
+    assert.equal(parseStationAddress(ok).port, 443, ok);
+  }
+  assert.throws(() => parseStationAddress("https://station.boat"), { code: "invalid_address" });
+  assert.throws(() => parseStationAddress("https://station.boat:4430x"), { code: "invalid_address" });
   for (const bad of ["http://192.168.4.1:8443", "192.168.4.1", "https://u:p@h:8443",
     "https://h:8443/api", "https://h:8443/?x=1", "https://h:8443/#f", "", "ftp://h:21"]) {
     assert.throws(() => parseStationAddress(bad), { code: "invalid_address" }, bad);
@@ -212,6 +218,8 @@ test("stored pairing records are validated before use", () => {
     label: "Nav laptop", pairedAtUnix: 1000 };
   assert.equal(parseStoredPairing(good).host, "192.168.4.1");
   assert.equal(parseStoredPairing({ ...good, origin: "http://192.168.4.1:8443" }), null);
+  // a Station on 443 is stored as an origin without the port and restores
+  assert.equal(parseStoredPairing({ ...good, origin: "https://station.boat" }).port, 443);
   assert.equal(parseStoredPairing({ ...good, caSha256: FP.toUpperCase() }), null);
   assert.equal(parseStoredPairing({ ...good, deviceId: "" }), null);
   assert.equal(parseStoredPairing(null), null);

@@ -116,7 +116,7 @@ async function mountStationPage(root) {
   `;
   // ADR-013 device client, set by the pairing card once paired/restored.
   let deviceClient = null;
-  mountStationView(root.querySelector("#station-section"), { statusClient: () => deviceClient });
+  const stationView = mountStationView(root.querySelector("#station-section"), { statusClient: () => deviceClient });
   if (typeof browser !== "undefined" && browser.oceanmailStationTrust && browser.permissions) {
     const service = createPairingService({
       storage: browser.storage.local,
@@ -128,7 +128,12 @@ async function mountStationPage(root) {
     });
     await mountStationPairing(root.querySelector("#station-pairing-section"), {
       service,
-      onClient: (client) => { deviceClient = client; }
+      onClient: (client) => {
+        if (client === deviceClient) return;
+        deviceClient = client;
+        // Results shown so far belong to the previous Station (or to none).
+        stationView.resetLinkPanels();
+      }
     });
   }
   await renderStationDashboardSection();

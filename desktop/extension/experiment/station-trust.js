@@ -42,6 +42,16 @@ function findCert(caSha256) {
   return null;
 }
 
+function trustBits(cert) {
+  const db = certDb();
+  let bits = 0;
+  for (const bit of [Ci.nsIX509CertDB.TRUSTED_SSL, Ci.nsIX509CertDB.TRUSTED_EMAIL,
+    Ci.nsIX509CertDB.TRUSTED_OBJSIGN]) {
+    if (db.isCertTrusted(cert, Ci.nsIX509Cert.CA_CERT, bit)) bits |= bit;
+  }
+  return bits;
+}
+
 function probe(host, port) {
   const { NetUtil } = ChromeUtils.importESModule("resource://gre/modules/NetUtil.sys.mjs");
   const { setTimeout, clearTimeout } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
@@ -100,6 +110,9 @@ var oceanmailStationTrust = class extends ExtensionAPI {
           }
           const existing = findCert(caSha256);
           const alreadyPresent = existing !== null;
+          // Trust bits the existing certificate had before this attempt, so a
+          // failed attempt can put them back instead of leaving new trust.
+          const priorTrust = existing ? trustBits(existing) : 0;
           if (existing) {
             certDb().setCertTrustFromString(existing, "C,,");
           } else {
@@ -112,6 +125,8 @@ var oceanmailStationTrust = class extends ExtensionAPI {
           if (!alreadyPresent) {
             const added = findCert(caSha256);
             if (added) certDb().deleteCertificate(added);
+          } else {
+            certDb().setCertTrust(existing, Ci.nsIX509Cert.CA_CERT, priorTrust);
           }
           const detail = second.securityInfo && second.securityInfo.errorCodeString;
           return detail

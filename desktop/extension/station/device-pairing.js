@@ -62,20 +62,26 @@ export function normalizeCaFingerprint(input) {
 // The Station's TLS LAN listener address, e.g. "192.168.4.1:8443" or
 // "https://oceanmail-station.boat:8443". HTTPS only, explicit port, no
 // path, credentials, query or fragment.
-export function parseStationAddress(input) {
+// The URL parser drops the default HTTPS port, so an explicit ":443" is
+// detected in the text itself. A stored origin (`url.origin`) never carries
+// ":443"; parseStoredPairing passes { storedOrigin: true } to accept that.
+const EXPLICIT_443 = /^https:\/\/(?:\[[^\]/]*\]|[^/?#@:\[\]]+):443(?:[/?#]|$)/i;
+
+export function parseStationAddress(input, { storedOrigin = false } = {}) {
   if (typeof input !== "string" || !input.trim()) throw failure("invalid_address");
   let text = input.trim();
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) text = `https://${text}`;
   let url;
   try { url = new URL(text); } catch { throw failure("invalid_address"); }
-  if (url.protocol !== "https:" || !url.hostname || !url.port ||
+  const port443 = url.port === "" && (EXPLICIT_443.test(text) || storedOrigin);
+  if (url.protocol !== "https:" || !url.hostname || (!url.port && !port443) ||
       url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
     throw failure("invalid_address");
   }
   return Object.freeze({
     origin: url.origin,
     host: url.hostname.replace(/^\[|\]$/g, ""),
-    port: Number(url.port),
+    port: port443 ? 443 : Number(url.port),
     // WebExtension match patterns carry no port.
     permissionPattern: `https://${url.hostname}/*`
   });
@@ -301,7 +307,7 @@ export function createDeviceClient({ origin, stationId, deviceId, privateKey,
 export function parseStoredPairing(value) {
   if (!value || typeof value !== "object") return null;
   try {
-    const address = parseStationAddress(value.origin);
+    const address = parseStationAddress(value.origin, { storedOrigin: true });
     if (address.origin !== value.origin || !ID.test(value.stationId ?? "") ||
         !ID.test(value.deviceId ?? "") || normalizeCaFingerprint(value.caSha256) !== value.caSha256 ||
         !validDeviceLabel(value.label) || !Number.isSafeInteger(value.pairedAtUnix)) {

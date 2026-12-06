@@ -50,7 +50,7 @@ export function mountStationView(container, { statusClient } = {}) {
     </div>
     <pre id="station-evidence-result" class="station-result">Not checked yet.</pre>
   `;
-  mountLinkPanels(container, statusClient);
+  const resetLinkPanels = mountLinkPanels(container, statusClient);
 
   const checkBtn = container.querySelector("#station-check-btn");
   const resultEl = container.querySelector("#station-result");
@@ -85,6 +85,10 @@ export function mountStationView(container, { statusClient } = {}) {
       resultEl.textContent = `Failed: ${err.message}\n\nIs oceanmail-station running and bound to loopback at this address?`;
     }
   });
+  // Call when the paired Station client changes (paired, forgotten or
+  // replaced): clears results that belong to the previous Station and drops
+  // its pending reads.
+  return { resetLinkPanels };
 }
 
 const NO_AUTH_MESSAGE =
@@ -139,4 +143,11 @@ function mountLinkPanels(container, statusClientOrGetter) {
       if (generation === evidenceGeneration) evidenceEl.textContent = errorText(err);
     }
   });
+
+  return () => {
+    linkGeneration++;
+    evidenceGeneration++;
+    linkEl.textContent = "Not checked yet.";
+    evidenceEl.textContent = "Not checked yet.";
+  };
 }

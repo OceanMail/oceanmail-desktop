@@ -22,7 +22,7 @@ const cert = (hex, { selfSigned = true } = {}) => ({
 });
 
 function load(probes) {
-  const db = { certs: [], added: [], deleted: [], retrusted: [] };
+  const db = { certs: [], added: [], deleted: [], retrusted: [], restored: [], priorBits: 7 };
   const remaining = [...probes];
   const sandbox = {
     Cc: { "@mozilla.org/security/x509certdb;1": { getService: () => ({
@@ -30,9 +30,10 @@ function load(probes) {
       addCertFromBase64: (der, trust) => { db.added.push({ der, trust }); db.certs.push(cert(FP_CA)); },
       setCertTrustFromString: (c, trust) => { db.retrusted.push({ c, trust }); },
       deleteCertificate: (c) => { db.deleted.push(c); db.certs = db.certs.filter((x) => x !== c); },
-      isCertTrusted: () => true
+      setCertTrust: (c, type, bits) => { db.restored.push({ c, type, bits }); },
+      isCertTrusted: (c, type, bit) => Boolean(db.priorBits & bit)
     }) } },
-    Ci: { nsIX509CertDB: {}, nsIX509Cert: {}, nsIRequest: { LOAD_BYPASS_CACHE: 1, INHIBIT_CACHING: 2, LOAD_ANONYMOUS: 4 } },
+    Ci: { nsIX509CertDB: { TRUSTED_SSL: 1, TRUSTED_EMAIL: 2, TRUSTED_OBJSIGN: 4 }, nsIX509Cert: { CA_CERT: 1 }, nsIRequest: { LOAD_BYPASS_CACHE: 1, INHIBIT_CACHING: 2, LOAD_ANONYMOUS: 4 } },
     ChromeUtils: {
       generateQI: () => () => {},
       importESModule: (url) => url.includes("Timer")
@@ -115,12 +116,16 @@ test("remove and query operate only on the exact fingerprint", async () => {
   assert.deepEqual(db.certs.map((c) => c.sha256Fingerprint), [colon(FP_OTHER)]);
 });
 
-test("a CA already in the store is re-trusted, not re-added, and kept on failure", async () => {
+test("a CA already in the store is re-trusted, not re-added, kept on failure with its prior trust restored", async () => {
   const { api, db } = load([failedWith(cert(FP_CA)),
     { ok: false, securityInfo: { failedCertChain: [cert(FP_CA)], errorCodeString: "SSL_ERROR_BAD_CERT_DOMAIN" } }]);
   db.certs.push(cert(FP_CA));
+  db.priorBits = 2; // trusted for e-mail only, not as a TLS-server CA
   assert.equal((await api.trustStationCa("localhost", 8443, FP_CA)).code, "verification_failed");
   assert.equal(db.added.length, 0);
   assert.equal(db.retrusted.length, 1);
   assert.equal(db.deleted.length, 0);
+  // the TLS-server trust granted by this failed attempt is taken back
+  assert.equal(db.restored.length, 1);
+  assert.equal(db.restored[0].bits, 2);
 });

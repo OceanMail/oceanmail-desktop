@@ -196,6 +196,12 @@ jobs:
           $size = (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\OceanMailDesktop").EstimatedSize
           if (-not ($size -gt 100000)) { throw "EstimatedSize not set: $size" }
           Write-Output "PASS installed size $size KB"
+          $want = [regex]::Match($setup.Name, '\d+\.\d+\.\d+\.\d+').Value
+          $shown = (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\OceanMailDesktop").DisplayVersion
+          if (-not $want -or $shown -ne $want) { throw "DisplayVersion '$shown' does not match package version '$want'" }
+          $exeVer = (Get-Item "$inst\OceanMail.exe").VersionInfo.FileVersion
+          if ($exeVer -ne $want) { throw "OceanMail.exe FileVersion '$exeVer' does not match '$want'" }
+          Write-Output "PASS four-part version $want in Settings > Apps and on OceanMail.exe"
           $tbBefore = Test-Path "$env:APPDATA\Thunderbird"
           Start-Process -FilePath "$inst\OceanMail.exe" -ArgumentList "--headless"
           Start-Sleep -Seconds 75

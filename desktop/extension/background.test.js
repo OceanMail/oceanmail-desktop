@@ -273,6 +273,30 @@ test("development profile without the theme: nothing enabled, nothing remembered
   assert.deepEqual(theme.store, {});
 });
 
+test("welcome page opens once per profile, then never again", async () => {
+  installBrowserMock({ existingAccounts: [] });
+  const stored = {};
+  const opened = [];
+  globalThis.browser.storage = { local: {
+    async get(key) { return key in stored ? { [key]: stored[key] } : {}; },
+    async set(values) { Object.assign(stored, values); }
+  } };
+  globalThis.browser.runtime.getURL = (path) => `moz-extension://test/${path}`;
+  globalThis.browser.tabs = { async create(props) { opened.push(props.url); return { id: 1 }; } };
+  const { ensureWelcomeShown } = await freshImport();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  // The import's own startup run already opened it.
+  assert.deepEqual(opened, ["moz-extension://test/space/index.html?page=welcome"]);
+  assert.equal(await ensureWelcomeShown(), "already_shown");
+  assert.equal(opened.length, 1);
+});
+
+test("welcome page is skipped where tabs or storage are unavailable", async () => {
+  installBrowserMock({ existingAccounts: [] });
+  const { ensureWelcomeShown } = await freshImport();
+  assert.equal(await ensureWelcomeShown(), "unavailable");
+});
+
 // Compose-time Important toggle (issue #21): the composeAction listener and
 // the compose-state listener are invoked directly, against a compose window
 // whose native priority the mock keeps per tab.

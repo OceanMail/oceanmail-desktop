@@ -3,7 +3,7 @@
 #   dist/OceanMail-Desktop-<version>-windows-x64-setup.exe  (per-user installer)
 #   dist/OceanMail-Desktop-<version>-windows-x64.zip        (portable folder)
 # Needs: curl, 7z (p7zip-full), x86_64-w64-mingw32-gcc/windres
-# (gcc-mingw-w64-x86-64), makensis (nsis), rsvg-convert, icotool (icoutils).
+# (gcc-mingw-w64-x86-64), makensis (nsis), rsvg-convert, icotool (icoutils), convert (imagemagick).
 set -euo pipefail
 
 PKG_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -70,6 +70,13 @@ x86_64-w64-mingw32-gcc -municode -mwindows -O2 -Wall -Wextra -Werror \
 (cd "$WORK" && rm -f "$DIST/$NAME.zip" && 7z a -tzip -mx=9 "$DIST/$NAME.zip" "$NAME" > /dev/null)
 echo "Built $DIST/$NAME.zip"
 
-makensis -V2 -DVERSION="$VERSION" -DSTAGE="$STAGE" -DOUTFILE="$DIST/$NAME-setup.exe" \
+# Installer artwork: SVG -> 24-bit BMP, the format NSIS Modern UI needs.
+mkdir -p "$WORK/art"
+for art in sidebar header; do
+    rsvg-convert "$PKG_DIR/windows/art/installer-$art.svg" -o "$WORK/art/$art.png"
+    convert "$WORK/art/$art.png" -background white -alpha remove -type TrueColor "BMP3:$WORK/art/$art.bmp"
+done
+
+makensis -V2 -DVERSION="$VERSION" -DSTAGE="$STAGE" -DART="$WORK/art" -DOUTFILE="$DIST/$NAME-setup.exe" \
     "$PKG_DIR/windows/installer.nsi"
 echo "Built $DIST/$NAME-setup.exe"

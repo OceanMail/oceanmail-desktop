@@ -37,6 +37,7 @@ cp "$PKG_DIR/linux/oceanmail-desktop" "$PKG_DIR/linux/oceanmail-desktop.desktop"
 cp "$PKG_DIR/common/README-package.txt" "$APP/README.txt"
 cp "$DESKTOP_DIR/../LICENSE" "$APP/LICENSE-OceanMail-AGPL-3.0.txt"
 "$PKG_DIR/common/icons.sh" "$APP/icons"
+cp "$PKG_DIR/common/oceanmail-app.svg" "$APP/icons/oceanmail-desktop.svg"
 
 tar -C "$WORK" -czf "$DIST/$NAME.tar.gz" "$NAME"
 echo "Built $DIST/$NAME.tar.gz"
@@ -53,6 +54,9 @@ for png in "$APP"/icons/oceanmail-*.png; do
     mkdir -p "$DEB/usr/share/icons/hicolor/${size}x${size}/apps"
     cp "$png" "$DEB/usr/share/icons/hicolor/${size}x${size}/apps/oceanmail-desktop.png"
 done
+mkdir -p "$DEB/usr/share/icons/hicolor/scalable/apps" "$DEB/usr/share/metainfo"
+cp "$PKG_DIR/common/oceanmail-app.svg" "$DEB/usr/share/icons/hicolor/scalable/apps/oceanmail-desktop.svg"
+cp "$PKG_DIR/linux/oceanmail-desktop.metainfo.xml" "$DEB/usr/share/metainfo/oceanmail-desktop.metainfo.xml"
 INSTALLED_KB=$(du -sk "$DEB" --exclude=DEBIAN | cut -f1)
 cat > "$DEB/DEBIAN/control" <<CONTROL
 Package: oceanmail-desktop

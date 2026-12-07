@@ -24,9 +24,11 @@
 
 import { execFile } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
+const WEB_EXT_BIN = fileURLToPath(new URL("../node_modules/web-ext/bin/web-ext.js", import.meta.url));
 
 const TOLERATED_ERROR = {
   code: "MANIFEST_FIELD_PRIVILEGED",
@@ -35,9 +37,11 @@ const TOLERATED_ERROR = {
 
 let stdout;
 try {
+  // Run web-ext's own entry point with this Node rather than `npx`: on
+  // Windows `npx` is a .cmd shim that execFile cannot start without a shell.
   ({ stdout } = await execFileAsync(
-    "npx",
-    ["web-ext", "lint", "--source-dir=extension", "--ignore-files=**/*.test.js", "--output=json"],
+    process.execPath,
+    [WEB_EXT_BIN, "lint", "--source-dir=extension", "--ignore-files=**/*.test.js", "--output=json"],
     { cwd: new URL("..", import.meta.url), maxBuffer: 10 * 1024 * 1024 }
   ));
 } catch (err) {

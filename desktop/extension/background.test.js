@@ -272,3 +272,92 @@ test("development profile without the theme: nothing enabled, nothing remembered
   assert.deepEqual(theme.setEnabled, []);
   assert.deepEqual(theme.store, {});
 });
+
+test("welcome page opens once per profile, then never again", async () => {
+  installBrowserMock({ existingAccounts: [] });
+  const stored = {};
+  const opened = [];
+  globalThis.browser.storage = { local: {
+    async get(key) { return key in stored ? { [key]: stored[key] } : {}; },
+    async set(values) { Object.assign(stored, values); }
+  } };
+  globalThis.browser.runtime.getURL = (path) => `moz-extension://test/${path}`;
+  globalThis.browser.tabs = { async create(props) { opened.push(props.url); return { id: 1 }; } };
+  const { ensureWelcomeShown } = await freshImport();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  // The import's own startup run already opened it.
+  assert.deepEqual(opened, ["moz-extension://test/space/index.html?page=welcome"]);
+  assert.equal(await ensureWelcomeShown(), "already_shown");
+  assert.equal(opened.length, 1);
+});
+
+test("welcome page is skipped where tabs or storage are unavailable", async () => {
+  installBrowserMock({ existingAccounts: [] });
+  const { ensureWelcomeShown } = await freshImport();
+  assert.equal(await ensureWelcomeShown(), "unavailable");
+});
+
+// Compose-time Important toggle (issue #21): the composeAction listener and
+// the compose-state listener are invoked directly, against a compose window
+// whose native priority the mock keeps per tab.
+function installComposeMock(initialPriority) {
+  installBrowserMock({ existingAccounts: [] });
+  const state = { priority: { 7: initialPriority }, set: [], icons: [], titles: [], listeners: {} };
+  globalThis.browser.compose = {
+    async getComposeDetails(tabId) {
+      if (!(tabId in state.priority)) throw new Error("no such tab");
+      return { priority: state.priority[tabId] };
+    },
+    async setComposeDetails(tabId, details) {
+      state.set.push({ tabId, ...details });
+      state.priority[tabId] = details.priority;
+    },
+    onComposeStateChanged: { addListener(fn) { state.listeners.stateChanged = fn; } }
+  };
+  globalThis.browser.composeAction = {
+    onClicked: { addListener(fn) { state.listeners.clicked = fn; } },
+    async setIcon(arg) { state.icons.push(arg); },
+    async setTitle(arg) { state.titles.push(arg); }
+  };
+  return state;
+}
+
+test("Important toggle: click sets native priority high, then normal, and updates icon and title", async () => {
+  const state = installComposeMock("normal");
+  await freshImport();
+  assert.equal(typeof state.listeners.clicked, "function");
+
+  await state.listeners.clicked({ id: 7 });
+  assert.deepEqual(state.set, [{ tabId: 7, priority: "high" }]);
+  assert.deepEqual(state.icons.at(-1), { tabId: 7, path: "icons/important-on.svg" });
+  assert.deepEqual(state.titles.at(-1), { tabId: 7, title: "Important (click to unmark)" });
+
+  await state.listeners.clicked({ id: 7 });
+  assert.deepEqual(state.set.at(-1), { tabId: 7, priority: "normal" });
+  assert.deepEqual(state.icons.at(-1), { tabId: 7, path: "icons/important-off.svg" });
+  assert.deepEqual(state.titles.at(-1), { tabId: 7, title: "Mark Important" });
+});
+
+test("Important toggle: a resumed high-priority draft shows as Important and a click unmarks it", async () => {
+  const state = installComposeMock("highest");
+  await freshImport();
+  await state.listeners.stateChanged({ id: 7 });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(state.icons.at(-1), { tabId: 7, path: "icons/important-on.svg" });
+  await state.listeners.clicked({ id: 7 });
+  assert.deepEqual(state.set, [{ tabId: 7, priority: "normal" }]);
+});
+
+test("Important toggle: a closed compose tab changes nothing and does not throw", async () => {
+  const state = installComposeMock("normal");
+  await freshImport();
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    await state.listeners.clicked({ id: 99 });
+  } finally {
+    console.error = quiet;
+  }
+  assert.deepEqual(state.set, []);
+  assert.deepEqual(state.icons, []);
+});

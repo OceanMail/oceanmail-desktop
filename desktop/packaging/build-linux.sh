@@ -10,7 +10,7 @@ set -euo pipefail
 PKG_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DESKTOP_DIR="$(cd "$PKG_DIR/.." && pwd)"
 VERSION="$(node -p "require('$DESKTOP_DIR/extension/manifest.json').version")"
-TB_VERSION="140.14.0esr"
+TB_VERSION="153.8.0esr"
 DIST="$DESKTOP_DIR/dist"
 WORK="$DESKTOP_DIR/.build/linux"
 NAME="oceanmail-desktop-$VERSION-linux-x86_64"

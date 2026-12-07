@@ -9,7 +9,7 @@ set -euo pipefail
 PKG_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DESKTOP_DIR="$(cd "$PKG_DIR/.." && pwd)"
 VERSION="$(node -p "require('$DESKTOP_DIR/extension/manifest.json').version")"
-TB_VERSION="140.14.0esr"
+TB_VERSION="153.8.0esr"
 TB_FILE="Thunderbird Setup $TB_VERSION.exe"
 TB_URL="https://ftp.mozilla.org/pub/thunderbird/releases/$TB_VERSION/win64/en-US/Thunderbird%20Setup%20$TB_VERSION.exe"
 # sha256 of the official win64 en-US installer, from Mozilla's SHA256SUMS

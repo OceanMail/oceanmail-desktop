@@ -9,14 +9,8 @@ set -euo pipefail
 
 PKG_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DESKTOP_DIR="$(cd "$PKG_DIR/.." && pwd)"
-BASE_VERSION="$(node -p "require('$DESKTOP_DIR/extension/manifest.json').version")"
-# Each build gets a fourth version part, the CI run number (OCEANMAIL_BUILD;
-# 0 for a local build), so two builds of the same release can be told apart
-# and a newer build installs as an upgrade.
-BUILD="${OCEANMAIL_BUILD:-0}"
-[[ "$BUILD" =~ ^[0-9]+$ ]] || { echo "OCEANMAIL_BUILD must be a number" >&2; exit 1; }
-VERSION="$BASE_VERSION.$BUILD"
-TB_VERSION="140.14.0esr"
+VERSION="$(node -p "require('$DESKTOP_DIR/extension/manifest.json').version")"
+TB_VERSION="153.8.0esr"
 DIST="$DESKTOP_DIR/dist"
 WORK="$DESKTOP_DIR/.build/linux"
 NAME="oceanmail-desktop-$VERSION-linux-x86_64"

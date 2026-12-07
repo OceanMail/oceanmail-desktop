@@ -2,15 +2,30 @@
 
 ## Pinned version
 
-`140.14.0esr` (Linux x86_64, en-US), fetched from Mozilla's official release
-mirror and verified against Mozilla's published `SHA256SUMS`:
+`153.8.0esr` (Linux x86_64, en-US; Windows win64 en-US), fetched from
+Mozilla's official release mirror and verified against Mozilla's published
+`SHA256SUMS`:
 
 ```text
-39ccac67e6ebe762afff412ca30f6087c0a01324a1e1f69d912f4b399f83bb5f  thunderbird-140.14.0esr.tar.xz
+1c3031bdbe4c2f48cfdbeb4827fb5d65f8dfc4d53a1f68ddc02d235df2209cb7  thunderbird-153.8.0esr.tar.xz
 ```
 
-Fetched by `scripts/fetch-thunderbird.sh` into `desktop/.vendor/thunderbird-140.14.0esr/`
+Fetched by `scripts/fetch-thunderbird.sh` into `desktop/.vendor/thunderbird-153.8.0esr/`
 (gitignored — not committed; the script re-downloads and re-verifies on demand).
+
+### 2026-12 move from 140 ESR to 153 ESR
+
+The previous pin, `140.14.0esr`, fell behind the 140 line and the 140 ESR
+line itself is past its overlap with 153 ESR (current ESR: 153.8.0esr,
+2026-11-24). The move is security-driven. ESR-only is a hard requirement:
+the extension uses an Experiment API, and Thunderbird is disabling
+Experiment add-ons on the monthly Release channel while ESR keeps them.
+
+Comments in the code and docs that say a preference, module or value was
+"confirmed in the pinned 140.14.0esr build" record verification done
+against 140. They are not yet re-verified against 153.8.0esr; re-verify
+each (omni.ja grep plus a live run) before relying on it, and update the
+comment when done.
 
 ## Why this exact version, and why vendored rather than system-installed
 
@@ -22,7 +37,7 @@ any mistake in OceanMail-side tooling risks that real install. See Decision
 0005, "OceanMail Desktop must coexist with stock Thunderbird" — this is a
 hard requirement, not polish.
 
-`desktop/scripts/fetch-thunderbird.sh` downloads the same `140.14.0esr`
+`desktop/scripts/fetch-thunderbird.sh` downloads the pinned ESR
 version directly from `ftp.mozilla.org` into a project-local vendor
 directory, checksum-verified. `desktop/scripts/dev-launch.sh` only launches
 that vendored binary and refuses to fall back to any binary found on `PATH`.

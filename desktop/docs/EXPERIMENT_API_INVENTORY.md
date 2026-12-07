@@ -7,7 +7,7 @@ the checklist for that adjustment.
 
 ## Why this matters
 
-The extension declares two Experiment APIs. Experiments run with full,
+The extension declares three Experiment APIs. Experiments run with full,
 unrestricted access, use Thunderbird internals that can change in any
 release, and Thunderbird is disabling Experiment add-ons on the monthly
 Release channel (planned for 153, reportedly moved to summer 2027). ESR
@@ -23,6 +23,7 @@ ESR-only and every ESR move needs a live re-check of these internals.
 | same: Saved row position | Moves the real Saved folder row directly after Available | `#folderTree` DOM | None: no folder ordering API | Keep, or accept Thunderbird's native order if it breaks |
 | same: Local Folders hiding | Hides Local Folders while OceanMail is active | `folderPane.hideLocalFolders`, XULStore `folderPaneLocalFolders` | None | Use a `user.js` pref if the pinned build has one (check); otherwise keep |
 | same: "OceanMail Status" Sent column | Adds a native message-list column with Station-derived evidence, only in OceanMail Sent folders | `ThreadPaneColumns.addCustomColumn`, `about3Pane.js` column-state restore | None stable. Upstream bug 1615801 (columns API) is open; Thunderbird added the internal column hook (bug 1817682) and lets add-ons use it through Experiments | Keep; switch to Thunderbird's public columns API if one ships (bug 1615801) |
+| `oceanmailStationTrust` (`experiment/station-trust.js`) | Trusts or restores the pinned Station CA during pairing. Checks the profile trust store and journals pending trust changes until released or rolled back. | `nsIX509CertDB`, `nsIX509Cert`, TLS certificate chains and `NetUtil` channels, profile preferences | No MailExtension API for managing the profile certificate database | Keep. Run `scripts/station-pairing-integration.mjs` on the new ESR and verify fingerprint and hostname rejection, successful pairing, and trust restoration or removal. |
 
 ## Next steps
 

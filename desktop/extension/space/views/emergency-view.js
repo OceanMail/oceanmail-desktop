@@ -75,16 +75,14 @@ export function mountEmergencyView(container) {
         danger, use your vessel's official distress equipment now.
       </div>
 
-      <p class="placeholder-copy">
-        This is a <strong>non-transmitting alpha design surface</strong>.
-        oceanmail-station does not yet have an accepted Emergency submission
-        API (<code>docs/STATION_API_CONTRACT_GAPS.md</code>), so OceanMail
-        does not send anything from this screen. Choosing a situation below
-        only builds a local draft preview you can read and copy — it does not
-        open a send-capable compose window under the Emergency label, because
-        the actual send path today would be ordinary SMTP with no real
-        Emergency priority/queue evidence behind it.
-      </p>
+      <div class="notice notice-warning" role="note">
+        <span class="badge badge-warning">Does not transmit</span>
+        <span>This is a <strong>non-transmitting</strong> preview. The Station
+        has no Emergency sending path yet, so nothing is sent from this
+        screen. Choosing a situation only builds a draft you can read and
+        copy. It never opens a send-ready Emergency message, because sending
+        today would be ordinary email with no Emergency priority behind it.</span>
+      </div>
 
       <h2>1. Choose a situation</h2>
       <div class="emergency-templates" id="emergency-templates"></div>
@@ -92,7 +90,7 @@ export function mountEmergencyView(container) {
       <h2>2. Local draft preview</h2>
       <p class="placeholder-copy" id="emergency-draft-hint">Choose a situation above to see a local draft preview.</p>
       <textarea id="emergency-draft-text" class="station-result" style="width:100%;min-height:10em;" readonly hidden></textarea>
-      <button id="emergency-select-btn" class="btn btn-sm" type="button" hidden>Select all text to copy</button>
+      <button id="emergency-select-btn" class="btn btn-sm emergency-copy-btn" type="button" hidden>Select all text to copy</button>
 
       <h2>3. Ordinary email fallback (not Emergency OMail)</h2>
       <p class="placeholder-copy">

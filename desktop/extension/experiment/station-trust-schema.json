@@ -1,0 +1,75 @@
+[
+  {
+    "namespace": "oceanmailStationTrust",
+    "description": "Narrow bridge for project ADR-013 §1: trust one boat Station's local certificate authority in this OceanMail profile's own certificate store only (never machine-wide), after checking it against the SHA-256 fingerprint the Station showed with the pairing code. Not a general certificate-management API.",
+    "types": [
+      {
+        "id": "TrustResult",
+        "type": "object",
+        "properties": {
+          "ok": { "type": "boolean" },
+          "code": { "type": "string", "description": "trusted | already_trusted | invalid_argument | connection_failed | ca_mismatch | verification_failed" },
+          "detail": { "type": "string", "optional": true, "description": "NSS error name when verification failed, e.g. SSL_ERROR_BAD_CERT_DOMAIN." },
+          "previousTrust": { "type": "integer", "optional": true, "description": "Set with code 'trusted' when the CA was already in the profile: the trust bits it had before, for restoreStationCaTrust." }
+        }
+      }
+    ],
+    "functions": [
+      {
+        "name": "trustStationCa",
+        "type": "function",
+        "async": true,
+        "description": "Connect to the Station's TLS LAN listener, find the CA certificate whose SHA-256 equals caSha256 in the chain it presents, add it to this profile's certificate store as a TLS server CA, and confirm a fresh connection now verifies. Undoes the import if it does not.",
+        "parameters": [
+          { "name": "host", "type": "string" },
+          { "name": "port", "type": "integer", "minimum": 1, "maximum": 65535 },
+          { "name": "caSha256", "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        ]
+      },
+      {
+        "name": "isStationCaTrusted",
+        "type": "function",
+        "async": true,
+        "description": "Whether a CA with this SHA-256 is trusted for TLS servers in this profile.",
+        "parameters": [
+          { "name": "caSha256", "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        ]
+      },
+      {
+        "name": "restoreStationCaTrust",
+        "type": "function",
+        "async": true,
+        "description": "Put back the trust bits a CA that was already in this profile had before trustStationCa changed it (TLS server and e-mail only). Used instead of removeStationCa for such a CA. Returns whether it was restored.",
+        "parameters": [
+          { "name": "caSha256", "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          { "name": "previousTrust", "type": "integer", "minimum": 0, "maximum": 3 }
+        ]
+      },
+      {
+        "name": "pendingStationCaChanges",
+        "type": "function",
+        "async": true,
+        "description": "Trust changes trustStationCa made that were neither released nor undone, e.g. because the pairing page closed mid-attempt. Each entry has caSha256, and previousTrust when the CA was already in the profile.",
+        "parameters": []
+      },
+      {
+        "name": "releaseStationCaChange",
+        "type": "function",
+        "async": true,
+        "description": "Drop the journal entry for a trust change the caller now owns through its saved pairing record. Changes nothing in the certificate store. Returns whether an entry was dropped.",
+        "parameters": [
+          { "name": "caSha256", "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        ]
+      },
+      {
+        "name": "removeStationCa",
+        "type": "function",
+        "async": true,
+        "description": "Remove the CA with this SHA-256 from this profile's certificate store (unpairing). Returns whether one was removed.",
+        "parameters": [
+          { "name": "caSha256", "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        ]
+      }
+    ]
+  }
+]

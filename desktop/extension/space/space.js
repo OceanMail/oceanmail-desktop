@@ -28,6 +28,7 @@ import { mountDashboardView } from "./views/dashboard-view.js";
 import { mountEmergencyView } from "./views/emergency-view.js";
 import { mountWatchView } from "./views/watch-view.js";
 import { mountStationView } from "./views/station-view.js";
+import { mountWelcomeView } from "./views/welcome-view.js";
 import { mountStationPairing } from "./views/station-pairing-view.js";
 import { createPairingService } from "../station/pairing-service.js";
 
@@ -35,7 +36,8 @@ const PAGE_TITLES = {
   available: "Available",
   sent: "Sent status",
   station: "Station",
-  emergency: "Emergency"
+  emergency: "Emergency",
+  welcome: "Welcome"
 };
 
 const storageArea =
@@ -90,11 +92,27 @@ async function mountPage() {
     mountAvailableView(root, requireAccount());
   } else if (page === "sent") {
     await mountSentStatusView(root, requireAccount());
+  } else if (page === "welcome") {
+    mountWelcomeView(root, { closePage: closeThisTab });
   } else if (page === "emergency") {
     mountEmergencyView(root);
   } else {
     await mountStationPage(root);
   }
+}
+
+// Closes the tab this page is in (the first-run welcome tab).
+async function closeThisTab() {
+  try {
+    const tab = typeof browser !== "undefined" && browser.tabs ? await browser.tabs.getCurrent() : null;
+    if (tab) {
+      await browser.tabs.remove(tab.id);
+      return;
+    }
+  } catch {
+    // fall through to window.close()
+  }
+  window.close();
 }
 
 function requireAccount() {
@@ -263,7 +281,7 @@ async function refreshStatusPill() {
   const internetLabel = document.getElementById("status-label-internet");
   const online = typeof navigator !== "undefined" ? navigator.onLine : true;
   internetDot.className = `status-dot ${online ? "is-neutral" : "is-down"}`;
-  internetLabel.textContent = online ? "INTERNET • unverified" : "INTERNET • offline";
+  internetLabel.textContent = online ? "Internet: unverified" : "Internet: offline";
 
   const stationDot = document.getElementById("status-dot-station");
   const stationLabel = document.getElementById("status-label-station");
@@ -272,18 +290,18 @@ async function refreshStatusPill() {
 
   // GRID/link freshness has no Station API yet — always an explicit gap,
   // regardless of Station reachability or queue-observer freshness.
-  gridLabel.textContent = "GRID • unavailable";
+  gridLabel.textContent = "Grid: not reported";
 
   try {
     const [, outboundQueue] = await Promise.all([Implemented.health(), Implemented.outboundQueue()]);
     stationDot.className = "status-dot is-ok";
-    stationLabel.textContent = "STATION";
+    stationLabel.textContent = "Station: reachable";
     const now = Math.floor(Date.now() / 1000);
     const entryCount = (outboundQueue.entries || []).length;
-    queueLabel.textContent = `${entryCount} in Postfix (${formatFreshness(now, outboundQueue.observed_at_unix)})`;
+    queueLabel.textContent = `Queue: ${entryCount} in Postfix (${formatFreshness(now, outboundQueue.observed_at_unix)})`;
   } catch {
     stationDot.className = "status-dot is-down";
-    stationLabel.textContent = "STATION UNREACHABLE";
-    queueLabel.textContent = "— observed";
+    stationLabel.textContent = "Station: unreachable";
+    queueLabel.textContent = "Queue: not observed";
   }
 }

@@ -188,6 +188,25 @@ if not prefs_css:
     fail("no messenger preferences.css in omni.ja")
 for name in prefs_css:
     edit(name, lambda t: t + PREFS_CSS)
+
+
+def hide_update_section(t):
+    # Belt and braces with PREFS_CSS: an inline display:none on the update
+    # category header and the update group themselves.
+    for ident in ("updateApp", "updatesCategory"):
+        tag = re.search(rf'<[a-z:]+\b[^>]*\bid="{ident}"[^>]*>', t)
+        if tag and "style=" in tag.group(0):
+            fail(f"#{ident} in preferences.xhtml already has a style attribute")
+    t = sub_once(t, r'(<[a-z:]+\b[^>]*\bid="updateApp")', r'\1 style="display: none !important;"',
+                 "preferences.xhtml")
+    return re.sub(r'(<[a-z:]+\b[^>]*\bid="updatesCategory")', r'\1 style="display: none !important;"', t)
+
+
+PREFS_XHTML = "chrome/messenger/content/messenger/preferences/preferences.xhtml"
+if PREFS_XHTML not in names:
+    fail(f"{PREFS_XHTML} not found in omni.ja")
+edit(PREFS_XHTML, hide_update_section)
+print("rebrand.py: settings stylesheets: " + ", ".join(prefs_css))
 menu_files = [n for n in names if n.endswith(".xhtml") and n.startswith("chrome/messenger/content/")]
 hidden_count = 0
 for name in menu_files:

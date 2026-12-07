@@ -64,7 +64,7 @@ jobs:
         env:
           OCEANMAIL_STATION_BINARY: ${{ github.workspace }}/station/target/release/oceanmail-station
           OCEANMAIL_DEVICE_PAIRING_BINARY: ${{ github.workspace }}/station/target/release/oceanmail-device-pairing
-          OCEANMAIL_THUNDERBIRD_BIN: ${{ github.workspace }}/desktop/.vendor/thunderbird-140.14.0esr/thunderbird/thunderbird
+          OCEANMAIL_THUNDERBIRD_BIN: ${{ github.workspace }}/desktop/.vendor/thunderbird-153.8.0esr/thunderbird/thunderbird
         run: |
           scripts/fetch-thunderbird.sh
           python3 -m pip install --user marionette_driver

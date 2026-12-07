@@ -2,7 +2,7 @@
 """LIVE-engine check of experiment/station-trust.js inside the pinned Thunderbird.
 
 Runs the real Experiment source in a system-principal sandbox of a real,
-headless Thunderbird 140.14.0esr (driven over Marionette), against a real
+headless pinned Thunderbird ESR (driven over Marionette), against a real
 Station TLS listener on 127.0.0.1. This exercises the actual Gecko channel,
 securityInfo chain and NSS certificate store code paths the Experiment uses.
 It does not load the extension or click the UI.

@@ -235,7 +235,7 @@ async function refreshStatusPill() {
   const internetLabel = document.getElementById("status-label-internet");
   const online = typeof navigator !== "undefined" ? navigator.onLine : true;
   internetDot.className = `status-dot ${online ? "is-neutral" : "is-down"}`;
-  internetLabel.textContent = online ? "INTERNET • unverified" : "INTERNET • offline";
+  internetLabel.textContent = online ? "Internet: unverified" : "Internet: offline";
 
   const stationDot = document.getElementById("status-dot-station");
   const stationLabel = document.getElementById("status-label-station");
@@ -244,18 +244,18 @@ async function refreshStatusPill() {
 
   // GRID/link freshness has no Station API yet — always an explicit gap,
   // regardless of Station reachability or queue-observer freshness.
-  gridLabel.textContent = "GRID • unavailable";
+  gridLabel.textContent = "Grid: not reported";
 
   try {
     const [, outboundQueue] = await Promise.all([Implemented.health(), Implemented.outboundQueue()]);
     stationDot.className = "status-dot is-ok";
-    stationLabel.textContent = "STATION";
+    stationLabel.textContent = "Station: reachable";
     const now = Math.floor(Date.now() / 1000);
     const entryCount = (outboundQueue.entries || []).length;
-    queueLabel.textContent = `${entryCount} in Postfix (${formatFreshness(now, outboundQueue.observed_at_unix)})`;
+    queueLabel.textContent = `Queue: ${entryCount} in Postfix (${formatFreshness(now, outboundQueue.observed_at_unix)})`;
   } catch {
     stationDot.className = "status-dot is-down";
-    stationLabel.textContent = "STATION UNREACHABLE";
-    queueLabel.textContent = "— observed";
+    stationLabel.textContent = "Station: unreachable";
+    queueLabel.textContent = "Queue: not observed";
   }
 }

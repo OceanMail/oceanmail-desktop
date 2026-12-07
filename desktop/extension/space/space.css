@@ -37,7 +37,7 @@
   /* Status colors — always paired with text/icon, never color-only */
   --success: #1f8a52;
   --success-soft: #e2f5ea;
-  --warning: #a86400;
+  --warning: #965900;
   --warning-soft: #fdf1dc;
   --danger: #c62828;
   --danger-soft: #fbe6e6;
@@ -178,6 +178,10 @@ button {
 }
 
 h1, h2, h3 { color: var(--text); margin-top: 0; }
+
+/* A class that sets display (e.g. .btn) must not undo the hidden
+   attribute: hidden controls stay hidden. */
+[hidden] { display: none !important; }
 h1 { font-size: 1.35rem; }
 h2 { font-size: 1.1rem; }
 h3 { font-size: 0.95rem; }
@@ -300,7 +304,7 @@ a { color: var(--brand); }
 }
 
 .content-inner {
-  max-width: 920px;
+  max-width: 1040px;
 }
 
 .section-divider {
@@ -317,6 +321,34 @@ a { color: var(--brand); }
   max-width: 60ch;
   line-height: 1.6;
 }
+
+/* One or two plain sentences under a page title: what this page is for. */
+.page-lead {
+  color: var(--text-muted);
+  max-width: 72ch;
+  line-height: 1.6;
+  margin: 0 0 14px;
+}
+
+/* A boxed note about what the page cannot do yet (demo data, no sending).
+   The badge says the kind of limit; the text says it in one or two lines. */
+.notice {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  max-width: 72ch;
+  margin: 0 0 18px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-left-width: 4px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text-muted);
+  line-height: 1.55;
+}
+.notice .badge { white-space: nowrap; }
+.notice-fixture { border-left-color: var(--fixture); }
+.notice-warning { border-left-color: var(--warning); }
 
 /* ==========================================================================
    Badges / indicators (never color-only)
@@ -459,6 +491,11 @@ table.data-table {
   border-bottom: 1px solid var(--border);
   vertical-align: top;
 }
+
+.data-table th { white-space: nowrap; }
+.data-table tbody tr:hover td { background: var(--bg-elevated); }
+.data-table td.is-nowrap { white-space: nowrap; }
+.emergency-copy-btn { margin: 8px 0 4px; }
 
 .data-table tr.is-blocked { opacity: 0.6; }
 .data-table tr.is-fixture-row td:first-child { border-left: 3px solid var(--fixture); }

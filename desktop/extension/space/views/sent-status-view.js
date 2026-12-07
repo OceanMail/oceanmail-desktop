@@ -90,23 +90,21 @@ export async function mountSentStatusView(container, account) {
 
   container.innerHTML = `
     <h1>Sent status — ${escapeHtml(account.name)}</h1>
-    <p class="placeholder-copy">
-      Account: <strong>${escapeHtml(account.email)}</strong>.
-      This augments this account's native Sent folder — it does not replace
-      it. Submitting a message hands it to Station essentially immediately;
-      local acceptance is not remote delivery.
-      <span class="badge badge-warning">Real delivery evidence unavailable</span>
-      Station's real outbound-queue history has no per-account filter or
-      correlation today — showing it here would leak every other account's
-      traffic. Until Station exposes secure per-account evidence, this view
-      shows only <span class="badge badge-fixture">demo data</span> scoped to
-      this account, standing in for that real per-account view. Vessel-wide
-      Station evidence is available only from the Station-wide operational
-      surface, never from an individual account's Sent view. Authenticated
-      and permission-scoped Station API access is not yet implemented — the
-      current Station API is loopback-only with no account boundary at all
-      (see <code>docs/STATION_API_CONTRACT_GAPS.md</code>).
+    <p class="page-lead">
+      What happened to mail sent from <strong>${escapeHtml(account.email)}</strong>
+      after it left this computer. Your Sent folder stays exactly as it is;
+      this adds delivery status next to it. Handing a message to the Station
+      happens almost at once, but local acceptance is not remote delivery:
+      a message is delivered only when the evidence says so.
     </p>
+    <div class="notice notice-warning" role="note">
+      <span class="badge badge-warning">Real delivery evidence unavailable</span>
+      <span>The Station cannot yet show delivery evidence for one account
+      without showing everyone's mail, so this view shows only
+      <span class="badge badge-fixture">demo data</span> for this account.
+      Evidence for the whole vessel stays on the Station page, never in one
+      person's Sent view.</span>
+    </div>
 
     <table class="data-table">
       <thead>
@@ -180,7 +178,7 @@ function buildRow(row) {
   stateCell.appendChild(stateBadge);
   tr.appendChild(stateCell);
 
-  tr.appendChild(textCell(`${formatBytes(row.bytesTransferred)} / ${formatBytes(row.bytesTotal)}`));
+  tr.appendChild(textCell(`${formatBytes(row.bytesTransferred)} / ${formatBytes(row.bytesTotal)}`, true));
 
   const progressCell = document.createElement("td");
   if (row.bytesTotal && row.bytesTransferred != null) {
@@ -222,7 +220,7 @@ function buildRow(row) {
       btn.type = "button";
       btn.textContent = ACTION_LABEL[action] || action;
       btn.disabled = true;
-      btn.title = "Station does not yet expose queue mutation (see docs/STATION_API_CONTRACT_GAPS.md)";
+      btn.title = "The Station cannot cancel queued mail yet.";
       actionCell.appendChild(btn);
     }
   }
@@ -231,8 +229,9 @@ function buildRow(row) {
   return tr;
 }
 
-function textCell(text) {
+function textCell(text, nowrap = false) {
   const td = document.createElement("td");
+  if (nowrap) td.className = "is-nowrap";
   td.textContent = text;
   return td;
 }

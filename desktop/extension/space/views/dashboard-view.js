@@ -54,10 +54,10 @@ export async function mountDashboardView(container, isCurrent = () => true) {
 
   container.innerHTML = `
     <h1>Dashboard</h1>
-    <p class="placeholder-copy">
-      Deep diagnostics remain Station's responsibility. This summarizes real
-      Station API state where reachable; unavailable concepts are shown as
-      gaps, never invented values.
+    <p class="page-lead">
+      A summary of what the Station reports. Anything the Station does not
+      report is shown as not available, never as a made-up value. Detailed
+      diagnostics stay on the Station itself.
     </p>
 
     ${
@@ -75,7 +75,7 @@ export async function mountDashboardView(container, isCurrent = () => true) {
 
     <div class="dashboard-grid">
       <div class="card">
-        <div class="card-title-row"><h3>Station connectivity</h3></div>
+        <div class="card-title-row"><h2>Station connectivity</h2></div>
         ${
           model.stationConnectivity.reachable
             ? `<div class="field-grid">
@@ -88,20 +88,19 @@ export async function mountDashboardView(container, isCurrent = () => true) {
       </div>
 
       <div class="card">
-        <div class="card-title-row"><h3>Internet (this device, unverified)</h3></div>
+        <div class="card-title-row"><h2>Internet (this device, unverified)</h2></div>
         <span class="badge ${model.internet.online ? "badge-neutral" : "badge-warning"}">
           ${model.internet.online ? "Unverified — device reports network available" : "Offline"}
         </span>
         <p class="gap-note" style="margin-top:8px;">
-          This is <code>navigator.onLine</code>: this device's own OS/browser
-          network-availability signal, not a Station-reported path and not
-          confirmed Internet reachability. It can read "available" on a LAN
-          with no real upstream connectivity.
+          This computer says it is connected to a network. That does not
+          prove the Internet is reachable (a boat network can be up with no
+          Internet behind it), and it is not the Station's view.
         </p>
       </div>
 
       <div class="card">
-        <div class="card-title-row"><h3>Queue / progress</h3></div>
+        <div class="card-title-row"><h2>Queue / progress</h2></div>
         ${
           model.queue
             ? `<div class="field-grid">
@@ -122,17 +121,17 @@ export async function mountDashboardView(container, isCurrent = () => true) {
       </div>
 
       <div class="card">
-        <div class="card-title-row"><h3>Grid freshness</h3></div>
-        <span class="gap-note">Not yet available — oceanmail-station does not expose Grid/link state yet (docs/STATION_API_CONTRACT_GAPS.md).</span>
+        <div class="card-title-row"><h2>Grid freshness</h2></div>
+        <span class="gap-note">Not available yet: the Station does not report Grid or link state.</span>
       </div>
 
       <div class="card">
-        <div class="card-title-row"><h3>Send/receive budgets</h3></div>
-        <span class="gap-note">Not yet available — no Station budget API yet (docs/STATION_API_CONTRACT_GAPS.md). See the Available view for a fixture-based preview of the intended UI.</span>
+        <div class="card-title-row"><h2>Send/receive budgets</h2></div>
+        <span class="gap-note">Not available yet: the Station does not report budgets. Available shows a preview with sample data.</span>
       </div>
 
       <div class="card">
-        <div class="card-title-row"><h3>Storage security</h3></div>
+        <div class="card-title-row"><h2>Storage security</h2></div>
         ${
           model.security
             ? `<div class="field-grid">
@@ -147,8 +146,8 @@ export async function mountDashboardView(container, isCurrent = () => true) {
       </div>
 
       <div class="card">
-        <div class="card-title-row"><h3>Regional/operational data version</h3></div>
-        <span class="gap-note">Placeholder only — no Station registry/version API yet.</span>
+        <div class="card-title-row"><h2>Regional/operational data version</h2></div>
+        <span class="gap-note">Not available yet: the Station does not report it.</span>
       </div>
     </div>
   `;

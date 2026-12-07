@@ -44,7 +44,6 @@ jobs:
           test -x /usr/bin/oceanmail-desktop
           timeout -k 15 90 oceanmail-desktop --headless || test $? -eq 124
           node packaging/smoke-check.mjs "$HOME/.local/share/oceanmail-desktop/profile"
-          ls -d "$HOME"/.oceanmail-desktop 2>/dev/null && echo "INFO Gecko per-user folder is ~/.oceanmail-desktop"
           if [ -e "$HOME/.thunderbird" ]; then
             echo "::warning::stock Thunderbird directory ~/.thunderbird was created"; find "$HOME/.thunderbird" | head -20
           else
@@ -59,7 +58,7 @@ jobs:
           xvfb-run -a -s "-screen 0 1280x800x24" sh -c '
             oceanmail-desktop -chrome chrome://messenger/content/aboutDialog.xhtml & sleep 30
             import -window root /tmp/oceanmail-about.png; pkill -f oceanmail-desktop/thunderbird; sleep 3
-            oceanmail-desktop -options & sleep 35
+            oceanmail-desktop -chrome chrome://messenger/content/preferences/preferences.xhtml & sleep 35
             import -window root /tmp/oceanmail-settings.png; pkill -f oceanmail-desktop/thunderbird || true' || true
           for shot in about settings; do
             if [ -f /tmp/oceanmail-$shot.png ]; then

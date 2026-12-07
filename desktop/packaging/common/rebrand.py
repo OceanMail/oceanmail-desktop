@@ -26,9 +26,7 @@ What it changes:
   Ideas and Feedback" items are hidden.
 - Window and taskbar icons: chrome/icons/default holds OceanMail icons
   (PNG for Linux, .ico for Windows).
-- application.ini: Profile is OceanMail-Desktop, so Gecko's own small
-  per-user folders are ~/.oceanmail-desktop and %APPDATA%\\OceanMail-Desktop
-  instead of Thunderbird's. BuildID is the build time, so an upgrade over an
+- application.ini: BuildID is the build time, so an upgrade over an
   older OceanMail build discards cached copies of the old files.
 """
 import re
@@ -93,6 +91,9 @@ def brand_properties(t):
 
 
 def about_ftl(t):
+    for ident in ("aboutDialog-version", "aboutDialog-version-nightly",
+                  "aboutdialog-version-arch", "aboutdialog-version-arch-nightly"):
+        t = sub_once(t, rf"(?m)^({re.escape(ident)} = )", r"\1Based on Mozilla Thunderbird ", "aboutDialog.ftl")
     # The stock line says the product "is designed by Mozilla", which is not
     # true of OceanMail Desktop. Keep both links Thunderbird's markup expects.
     return sub_once(
@@ -122,8 +123,15 @@ ABOUT_CSS = """
 #rightBox {
   background-size: 220px auto;
 }
+/* OceanMail's own name and version first, the Thunderbird base below. */
 #distribution {
+  order: -1;
   font-weight: 600;
+  font-size: 1.1em;
+  margin-top: 8px;
+}
+#releasenotes {
+  display: none !important;
 }
 """
 
@@ -233,7 +241,6 @@ if ico.exists():
 # ------------------------------------------------------ application.ini
 ini_path = TB / "application.ini"
 ini = ini_path.read_text()
-ini = sub_once(ini, r"(?m)^Profile=.*$", "Profile=OceanMail-Desktop", "application.ini")
 # A new numeric BuildID per build (UTC build time) makes Gecko discard its
 # startup cache when a newer OceanMail build is installed over an older one.
 ini = sub_once(ini, r"(?m)^BuildID=.*$", "BuildID=" + time.strftime("%Y%m%d%H%M%S", time.gmtime()), "application.ini")
@@ -247,6 +254,6 @@ dist.mkdir(exist_ok=True)
     "[Global]\n"
     "id=oceanmail-desktop\n"
     f"version={VERSION}\n"
-    f"about={PRODUCT} {VERSION}, based on Mozilla Thunderbird\n"
+    f"about={PRODUCT} {VERSION}\n"
 )
 print("rebrand.py: done")

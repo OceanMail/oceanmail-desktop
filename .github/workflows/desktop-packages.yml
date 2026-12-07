@@ -30,10 +30,10 @@ jobs:
       run:
         working-directory: desktop
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
       - run: sudo apt-get update && sudo apt-get install -y librsvg2-bin xvfb imagemagick
@@ -82,12 +82,12 @@ jobs:
           test -d "$HOME/.local/share/oceanmail-desktop/profile"
           /tmp/om/oceanmail-desktop-*/uninstall.sh --purge
           test ! -e "$HOME/.local/share/oceanmail-desktop"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: screenshot-linux
           path: /tmp/oceanmail-linux.png
           if-no-files-found: warn
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: oceanmail-desktop-linux-x86_64
           path: |
@@ -102,10 +102,10 @@ jobs:
       run:
         working-directory: desktop
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
       - run: sudo apt-get update && sudo apt-get install -y p7zip-full gcc-mingw-w64-x86-64 nsis librsvg2-bin icoutils imagemagick
@@ -114,7 +114,7 @@ jobs:
       - run: packaging/build-windows.sh
         env:
           OCEANMAIL_BUILD: ${{ github.run_number }}
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: oceanmail-desktop-windows-x64
           path: |
@@ -127,13 +127,13 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: oceanmail-desktop-windows-x64
           path: dist
@@ -211,7 +211,7 @@ jobs:
           if (-not (Test-Path (Join-Path $env:LOCALAPPDATA "OceanMail\Desktop\Profile"))) { throw "uninstall removed the profile (mail data)" }
           if (Test-Path ([Environment]::GetFolderPath("Desktop") + "\OceanMail Desktop.lnk")) { throw "uninstall left the desktop shortcut" }
           Write-Output "PASS install / launch / uninstall"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: screenshot-windows

@@ -35,20 +35,19 @@ export function mountAvailableView(container, account) {
 
     container.innerHTML = `
       <h1>Available — ${escapeHtml(account.name)}</h1>
-      <p class="placeholder-copy">
-        Account: <strong>${escapeHtml(account.email)}</strong>. Available is a
-        Station retrieval manifest for <em>this account only</em>, not an
-        IMAP folder — message bodies are never shown here. Selecting a row
-        adds its text body to this account's local retrieval plan (no
-        Station queue submission exists yet); attachments are chosen
-        separately. Ordinary constrained-link OMail always requires this
-        explicit selection, regardless of size.
-        <span class="badge badge-fixture">Demo data</span>
-        oceanmail-station does not yet expose a real, account-scoped
-        Available/manifest endpoint (see
-        <code>docs/STATION_API_CONTRACT_GAPS.md</code>) — every row below is
-        development fixture data for this account, not a Station observation.
+      <p class="page-lead">
+        Mail waiting for <strong>${escapeHtml(account.email)}</strong> that
+        has not been downloaded over the radio link. Nothing comes down until
+        you choose it: tick a message to add its text to this account's
+        retrieval plan, and pick attachments separately. Message bodies are
+        never shown here, and this list is for this account only.
       </p>
+      <div class="notice notice-fixture" role="note">
+        <span class="badge badge-fixture">Demo data</span>
+        <span>The Station cannot list waiting mail yet, so every row below is
+        sample data for this account, not a real message. Choices are kept
+        on this computer only; nothing is sent to the Station.</span>
+      </div>
 
       <div class="card">
         <div class="card-title-row"><h2>Retrieval plan</h2></div>
@@ -214,7 +213,7 @@ export function mountAvailableView(container, account) {
     tr.appendChild(importantCell);
 
     tr.appendChild(subjectCell(row));
-    tr.appendChild(textCell(`${formatBytes(row.bodyBytes)} · ~${formatDuration(row.bodySeconds)}`));
+    tr.appendChild(textCell(`${formatBytes(row.bodyBytes)} · ${formatDuration(row.bodySeconds)}`, true));
 
     const attachmentCell = document.createElement("td");
     if (row.attachment) {
@@ -224,7 +223,7 @@ export function mountAvailableView(container, account) {
     }
     tr.appendChild(attachmentCell);
 
-    tr.appendChild(textCell(formatTimestamp(row.freshnessUnix)));
+    tr.appendChild(textCell(formatTimestamp(row.freshnessUnix), true));
 
     const actionCell = document.createElement("td");
     if (row.effectiveBlockedReason) {
@@ -261,7 +260,7 @@ export function mountAvailableView(container, account) {
     for (const rep of row.attachment.representations) {
       const option = document.createElement("option");
       option.value = rep.id;
-      option.textContent = `${rep.label} — ${formatBytes(rep.bytes)} (~${formatDuration(rep.seconds)})`;
+      option.textContent = `${rep.label} — ${formatBytes(rep.bytes)} (${formatDuration(rep.seconds)})`;
       option.selected = row.attachmentRepresentationId === rep.id;
       select.appendChild(option);
     }
@@ -278,8 +277,9 @@ export function mountAvailableView(container, account) {
     return wrap;
   }
 
-  function textCell(text) {
+  function textCell(text, nowrap = false) {
     const td = document.createElement("td");
+    if (nowrap) td.className = "is-nowrap";
     td.textContent = text;
     return td;
   }

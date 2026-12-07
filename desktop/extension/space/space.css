@@ -671,3 +671,10 @@ table.data-table {
   max-width: 100%;
   overflow-x: auto;
 }
+
+/* ==========================================================================
+   Station pairing card (ADR-013)
+   ========================================================================== */
+
+.pairing-form input.is-mono { font-family: var(--font-mono); min-width: 360px; }
+.pairing-status:empty { display: none; }

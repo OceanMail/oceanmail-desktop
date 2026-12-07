@@ -2,5 +2,6 @@
 .vendor/
 web-ext-artifacts/
 node_modules/
+__pycache__/
 .build/
 dist/

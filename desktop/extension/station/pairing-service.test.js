@@ -1,0 +1,342 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createPairingService } from "./pairing-service.js";
+
+// STATIC / UNIT: pairing sequence and cleanup with fake storage, IndexedDB,
+// permissions, CA-trust bridge and Station. No Thunderbird, NSS or network.
+
+const FP = "ab".repeat(32);
+const FORM = { address: "192.168.4.1:8443", code: "7k3qz-9mxr2", fingerprint: FP, label: "Nav laptop" };
+
+function fakeStorage() {
+  const data = {};
+  return { data, get: async (k) => (k in data ? { [k]: data[k] } : {}),
+    set: async (o) => Object.assign(data, o), remove: async (k) => { delete data[k]; } };
+}
+
+function fakeIdb() {
+  const rows = new Map();
+  const req = (fn) => { const r = {}; queueMicrotask(() => { r.result = fn(); }); return r; };
+  return { rows, open: () => {
+    const request = {};
+    queueMicrotask(() => {
+      request.result = { close() {}, createObjectStore() {}, transaction() {
+        const tx = {};
+        const store = { put: (v, k) => req(() => rows.set(k, v)), get: (k) => req(() => rows.get(k)),
+          delete: (k) => req(() => rows.delete(k)) };
+        setTimeout(() => tx.oncomplete && tx.oncomplete(), 0);
+        return Object.assign(tx, { objectStore: () => store });
+      } };
+      request.onsuccess && request.onsuccess();
+    });
+    return request;
+  } };
+}
+
+function fakeTrust(result = { ok: true, code: "trusted" }) {
+  const calls = [];
+  const trusted = new Set();
+  // Mirrors the Experiment's journal: a "trusted" change stays pending
+  // until released or undone.
+  const journal = new Map();
+  return { calls, trusted, journal,
+    trustStationCa: async (...args) => {
+      calls.push(["trust", ...args]);
+      if (result.ok) trusted.add(args[2]);
+      if (result.code === "trusted") {
+        journal.set(args[2], Number.isInteger(result.previousTrust) ? result.previousTrust : null);
+      }
+      return result;
+    },
+    isStationCaTrusted: async (fp) => trusted.has(fp),
+    restoreStationCaTrust: async (fp, bits) => { calls.push(["restore", fp, bits]); trusted.delete(fp); journal.delete(fp); return true; },
+    removeStationCa: async (fp) => { calls.push(["remove", fp]); journal.delete(fp); return trusted.delete(fp); },
+    pendingStationCaChanges: async () => [...journal].map(([caSha256, bits]) =>
+      (bits === null ? { caSha256 } : { caSha256, previousTrust: bits })),
+    releaseStationCaChange: async (fp) => { calls.push(["release", fp]); return journal.delete(fp); } };
+}
+
+function fakeFetch({ pairStatus = 201 } = {}) {
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push(new URL(url).pathname);
+    if (url.endsWith("/api/v1/devices/pair")) {
+      return { status: pairStatus, ok: pairStatus === 201,
+        json: async () => ({ device_id: "dev-1", station_id: "station-1", permissions: [] }) };
+    }
+    return { status: 404, ok: false, json: async () => ({}) };
+  };
+  return { calls, fetchImpl };
+}
+
+function service(overrides = {}) {
+  const deps = { storage: fakeStorage(), idb: fakeIdb(), trust: fakeTrust(), ...fakeFetch(),
+    permissions: { requested: [], removed: [],
+      granted: new Set(),
+      contains: async (p) => deps.permissions.granted.has(p.origins[0]),
+      request: async (p) => { deps.permissions.requested.push(p); deps.permissions.granted.add(p.origins[0]); return true; },
+      remove: async (p) => { deps.permissions.removed.push(p); return true; } },
+    nowUnix: () => 1234, ...overrides };
+  return { deps, svc: createPairingService(deps) };
+}
+
+test("prepare validates the whole form before any prompt or network", () => {
+  const { svc } = service();
+  const prepared = svc.prepare(FORM);
+  assert.equal(prepared.station.origin, "https://192.168.4.1:8443");
+  assert.equal(prepared.code, "7K3QZ9MXR2");
+  for (const [field, value, code] of [["address", "192.168.4.1", "invalid_address"],
+    ["code", "nope", "invalid_code"], ["fingerprint", "12", "invalid_fingerprint"], ["label", " ", "invalid_label"]]) {
+    assert.throws(() => svc.prepare({ ...FORM, [field]: value }), { code });
+  }
+});
+
+test("host permission is requested for the Station host only", async () => {
+  const { svc, deps } = service();
+  await svc.requestHostPermission(svc.prepare(FORM));
+  assert.deepEqual(deps.permissions.requested, [{ origins: ["https://192.168.4.1/*"] }]);
+});
+
+test("pair trusts the CA first, then pairs, then persists record and key", async () => {
+  const { svc, deps } = service();
+  const { record, client } = await svc.pair(svc.prepare(FORM));
+  assert.deepEqual(deps.trust.calls[0], ["trust", "192.168.4.1", 8443, FP]);
+  assert.deepEqual(deps.calls, ["/api/v1/devices/pair"]);
+  assert.equal(record.deviceId, "dev-1");
+  assert.equal(record.pairedAtUnix, 1234);
+  assert.ok(client && typeof client.link === "function");
+  assert.equal(deps.idb.rows.get("device").privateKey.extractable, false);
+  const restored = await svc.restore();
+  assert.equal(restored.problem, null);
+  assert.equal(restored.record.stationId, "station-1");
+});
+
+test("CA mismatch stops before any pairing request", async () => {
+  const { svc, deps } = service({ trust: fakeTrust({ ok: false, code: "ca_mismatch" }) });
+  await assert.rejects(svc.pair(svc.prepare(FORM)), { code: "ca_mismatch" });
+  assert.deepEqual(deps.calls, []);
+  assert.equal(await svc.restore(), null);
+});
+
+test("rejected code removes the CA this attempt trusted and stores nothing", async () => {
+  const { svc, deps } = service(fakeFetch({ pairStatus: 403 }));
+  await assert.rejects(svc.pair(svc.prepare(FORM)), { code: "pairing_rejected" });
+  assert.deepEqual(deps.trust.calls.at(-1), ["remove", FP]);
+  assert.equal(deps.idb.rows.size, 0);
+  assert.equal(await svc.restore(), null);
+});
+
+test("a CA that was already trusted is kept when pairing fails", async () => {
+  const { svc, deps } = service({ trust: fakeTrust({ ok: true, code: "already_trusted" }), ...fakeFetch({ pairStatus: 403 }) });
+  await assert.rejects(svc.pair(svc.prepare(FORM)), { code: "pairing_rejected" });
+  assert.equal(deps.trust.calls.some((c) => c[0] === "remove"), false);
+});
+
+test("restore reports a missing key or an untrusted CA instead of a client", async () => {
+  const { svc, deps } = service();
+  await svc.pair(svc.prepare(FORM));
+  deps.trust.trusted.clear();
+  assert.equal((await svc.restore()).problem, "ca_not_trusted");
+  deps.idb.rows.clear();
+  assert.equal((await svc.restore()).problem, "missing_device_key");
+});
+
+test("forget removes key, record, CA and host permission on this computer", async () => {
+  const { svc, deps } = service();
+  await svc.pair(svc.prepare(FORM));
+  await svc.forget();
+  assert.equal(deps.idb.rows.size, 0);
+  assert.deepEqual(deps.storage.data, {});
+  assert.deepEqual(deps.trust.calls.at(-1), ["remove", FP]);
+  assert.deepEqual(deps.permissions.removed, [{ origins: ["https://192.168.4.1/*"] }]);
+  assert.equal(await svc.restore(), null);
+});
+
+test("a CA already in the profile gets its prior trust back, never deleted, when pairing fails", async () => {
+  const { svc, deps } = service({ trust: fakeTrust({ ok: true, code: "trusted", previousTrust: 2 }),
+    ...fakeFetch({ pairStatus: 403 }) });
+  await assert.rejects(svc.pair(svc.prepare(FORM)), { code: "pairing_rejected" });
+  assert.deepEqual(deps.trust.calls.at(-1), ["restore", FP, 2]);
+  assert.equal(deps.trust.calls.some((c) => c[0] === "remove"), false);
+});
+
+test("forget restores a pre-existing CA's prior trust instead of deleting it", async () => {
+  const { svc, deps } = service({ trust: fakeTrust({ ok: true, code: "trusted", previousTrust: 2 }) });
+  const { record } = await svc.pair(svc.prepare(FORM));
+  assert.equal(record.caPreviousTrust, 2);
+  await svc.forget();
+  assert.deepEqual(deps.trust.calls.at(-1), ["restore", FP, 2]);
+  assert.equal(deps.trust.calls.some((c) => c[0] === "remove"), false);
+});
+
+test("forget leaves a CA alone that was already trusted before pairing", async () => {
+  const { svc, deps } = service({ trust: fakeTrust({ ok: true, code: "already_trusted" }) });
+  const { record } = await svc.pair(svc.prepare(FORM));
+  assert.equal(record.caPreexisting, true);
+  await svc.forget();
+  assert.equal(deps.trust.calls.some((c) => c[0] === "remove" || c[0] === "restore"), false);
+  assert.deepEqual(deps.permissions.removed, [{ origins: ["https://192.168.4.1/*"] }]);
+});
+
+test("a failed save undoes the CA trust and leaves no partial pairing", async () => {
+  const { svc, deps } = service();
+  deps.storage.set = async () => { throw new Error("quota"); };
+  await assert.rejects(svc.pair(svc.prepare(FORM)), /quota/);
+  assert.deepEqual(deps.trust.calls.at(-1), ["remove", FP]);
+  assert.equal(deps.idb.rows.size, 0);
+});
+
+test("a failed device-key generation changes no CA trust", async () => {
+  const { svc, deps } = service({ subtle: { generateKey: async () => { throw new Error("no webcrypto"); } } });
+  await assert.rejects(svc.pair(svc.prepare(FORM)), /no webcrypto/);
+  assert.deepEqual(deps.trust.calls, []);
+});
+
+test("a failed CA cleanup keeps the record so forget can be retried", async () => {
+  const { svc, deps } = service();
+  await svc.pair(svc.prepare(FORM));
+  const remove = deps.trust.removeStationCa;
+  deps.trust.removeStationCa = async () => { throw new Error("cert store busy"); };
+  await assert.rejects(svc.forget(), /cert store busy/);
+  assert.ok((await svc.restore()).record, "record kept after failed cleanup");
+  deps.trust.removeStationCa = remove;
+  await svc.forget();
+  assert.deepEqual(deps.trust.calls.at(-1), ["remove", FP]);
+  assert.equal(await svc.restore(), null);
+});
+
+test("a failed rollback keeps a cleanup record; the next attempt undoes it first", async () => {
+  const { svc, deps } = service(fakeFetch({ pairStatus: 403 }));
+  const remove = deps.trust.removeStationCa;
+  deps.trust.removeStationCa = async () => { throw new Error("cert store busy"); };
+  await assert.rejects(svc.pair(svc.prepare(FORM)), { code: "pairing_rejected" });
+  assert.ok(deps.trust.journal.has(FP), "journal entry kept");
+  assert.equal(await svc.restore(), null);
+  deps.trust.removeStationCa = remove;
+  await assert.rejects(svc.pair(svc.prepare(FORM)), { code: "pairing_rejected" });
+  const kinds = deps.trust.calls.map((c) => c[0]);
+  assert.deepEqual(kinds, ["trust", "remove", "trust", "remove"]);
+  assert.equal(deps.trust.journal.size, 0);
+});
+
+test("restore finishes a pending CA cleanup", async () => {
+  const { svc, deps } = service({ trust: fakeTrust({ ok: true, code: "trusted", previousTrust: 2 }),
+    ...fakeFetch({ pairStatus: 403 }) });
+  const restoreTrust = deps.trust.restoreStationCaTrust;
+  deps.trust.restoreStationCaTrust = async () => { throw new Error("cert store busy"); };
+  await assert.rejects(svc.pair(svc.prepare(FORM)), { code: "pairing_rejected" });
+  deps.trust.restoreStationCaTrust = restoreTrust;
+  assert.equal(await svc.restore(), null);
+  assert.deepEqual(deps.trust.calls.at(-1), ["restore", FP, 2]);
+  assert.equal(deps.trust.journal.size, 0);
+});
+
+test("a successful pairing releases the journal entry to the pairing record", async () => {
+  const { svc, deps } = service();
+  await svc.pair(svc.prepare(FORM));
+  assert.equal(deps.trust.journal.size, 0);
+  assert.ok(deps.storage.data.oceanmailStationPairing);
+});
+
+test("a stale form cannot pair over an existing pairing", async () => {
+  const shared = service();
+  const other = createPairingService({ ...shared.deps });
+  await shared.svc.pair(shared.svc.prepare(FORM));
+  const trustCalls = shared.deps.trust.calls.length;
+  await assert.rejects(other.pair(other.prepare({ ...FORM, address: "192.168.4.2:8443" })),
+    { code: "already_paired" });
+  assert.equal(shared.deps.trust.calls.length, trustCalls, "no CA trust change");
+  assert.equal(shared.deps.storage.data.oceanmailStationPairing.origin, "https://192.168.4.1:8443");
+});
+
+test("concurrent pair calls on one lock run one at a time", async () => {
+  const held = [];
+  let tail = Promise.resolve();
+  const locks = { request: (name, fn) => { const run = tail.then(() => { held.push(name); return fn(); });
+    tail = run.catch(() => {}); return run; } };
+  const { svc, deps } = service({ locks });
+  const results = await Promise.allSettled([svc.pair(svc.prepare(FORM)),
+    svc.pair(svc.prepare({ ...FORM, address: "192.168.4.2:8443" }))]);
+  assert.equal(results[0].status, "fulfilled");
+  assert.equal(results[1].reason.code, "already_paired");
+  assert.deepEqual(held, ["oceanmail-station-pairing", "oceanmail-station-pairing"]);
+  assert.equal(deps.trust.calls.filter((c) => c[0] === "trust").length, 1);
+});
+
+test("restore from another page waits for an active pairing attempt", async () => {
+  let tail = Promise.resolve();
+  const locks = { request: (name, fn) => { const run = tail.then(fn); tail = run.catch(() => {}); return run; } };
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const base = fakeFetch();
+  const fetchImpl = async (url, init) => { if (url.endsWith("/pair")) await gate; return base.fetchImpl(url, init); };
+  const { svc, deps } = service({ locks, fetchImpl });
+  const other = createPairingService({ ...deps });
+  const pairing = svc.pair(svc.prepare(FORM));
+  await new Promise((r) => setTimeout(r, 10));
+  const restoring = other.restore();
+  release();
+  await pairing;
+  const restored = await restoring;
+  assert.equal(restored.problem, null);
+  assert.equal(deps.trust.calls.some((c) => c[0] === "remove"), false);
+});
+
+test("forget from a stale page never removes a newer pairing", async () => {
+  const { svc, deps } = service();
+  const other = createPairingService({ ...deps });
+  const { record: a } = await svc.pair(svc.prepare(FORM));
+  await other.forget({ origin: a.origin, deviceId: a.deviceId });
+  await other.pair(other.prepare({ ...FORM, address: "192.168.4.2:8443" }));
+  const calls = deps.trust.calls.length;
+  await assert.rejects(svc.forget({ origin: a.origin, deviceId: a.deviceId }), { code: "pairing_changed" });
+  assert.equal(deps.trust.calls.length, calls);
+  assert.equal(deps.storage.data.oceanmailStationPairing.origin, "https://192.168.4.2:8443");
+});
+
+test("a trust change left by a closed page is undone by the next restore", async () => {
+  const { svc, deps } = service();
+  deps.trust.journal.set(FP, null); // the page closed after trustStationCa
+  deps.trust.trusted.add(FP);
+  assert.equal(await svc.restore(), null);
+  assert.deepEqual(deps.trust.calls.at(-1), ["remove", FP]);
+  assert.equal(deps.trust.journal.size, 0);
+});
+
+test("a journal entry owned by the saved pairing is released, not undone", async () => {
+  const { svc, deps } = service();
+  await svc.pair(svc.prepare(FORM));
+  deps.trust.journal.set(FP, null); // release failed earlier
+  const restored = await svc.restore();
+  assert.equal(restored.problem, null);
+  assert.equal(deps.trust.calls.some((c) => c[0] === "remove"), false);
+  assert.equal(deps.trust.journal.size, 0);
+});
+
+test("a failed attempt gives back a host permission it was granted", async () => {
+  const { svc, deps } = service(fakeFetch({ pairStatus: 403 }));
+  const prepared = svc.prepare(FORM);
+  await svc.requestHostPermission(prepared);
+  await assert.rejects(svc.pair(prepared), { code: "pairing_rejected" });
+  assert.deepEqual(deps.permissions.removed, [{ origins: ["https://192.168.4.1/*"] }]);
+});
+
+test("a failed attempt keeps a host permission that existed before", async () => {
+  const { svc, deps } = service({ trust: fakeTrust({ ok: false, code: "ca_mismatch" }) });
+  deps.permissions.granted.add("https://192.168.4.1/*");
+  const prepared = svc.prepare(FORM);
+  await svc.requestHostPermission(prepared);
+  await assert.rejects(svc.pair(prepared), { code: "ca_mismatch" });
+  assert.deepEqual(deps.permissions.removed, []);
+});
+
+test("refusing over an existing pairing never removes its host permission", async () => {
+  const { svc, deps } = service();
+  const first = svc.prepare(FORM);
+  await svc.requestHostPermission(first);
+  await svc.pair(first);
+  const again = svc.prepare(FORM);
+  await svc.requestHostPermission(again);
+  await assert.rejects(svc.pair(again), { code: "already_paired" });
+  assert.deepEqual(deps.permissions.removed, []);
+});

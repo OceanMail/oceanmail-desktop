@@ -59,10 +59,9 @@ sed 's/$/\r/' "$DESKTOP_DIR/../LICENSE" > "$STAGE/LICENSE-OceanMail-AGPL-3.0.txt
 "$PKG_DIR/common/icons.sh" "$WORK/icons"
 icotool -c -o "$STAGE/oceanmail.ico" "$WORK"/icons/oceanmail-{16,24,32,48,64,128,256}.png
 
-# Rename the bundled Thunderbird to OceanMail Desktop (names, About window,
-# no update UI, window and taskbar icons). See common/rebrand.py.
-cp "$STAGE/oceanmail.ico" "$PKG_DIR/common/oceanmail-emblem.svg" "$PKG_DIR/common/oceanmail-wordmark.svg" "$WORK/icons/"
-python3 "$PKG_DIR/common/rebrand.py" "$STAGE/thunderbird" "$WORK/icons" "$VERSION"
+# About-window line only; Mozilla's files stay untouched so Mozilla's
+# partial updates apply. See common/distribution.py.
+python3 "$PKG_DIR/common/distribution.py" "$STAGE/thunderbird" "$VERSION"
 
 IFS=. read -r V1 V2 V3 <<< "$VERSION"
 cp "$PKG_DIR/windows/launcher.c" "$STAGE/oceanmail.ico" "$WORK/"

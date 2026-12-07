@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="150" height="57" viewBox="0 0 150 57">
+  <!-- OceanMail Desktop installer page header (CC-BY-SA-4.0, OceanMail). -->
+  <rect width="150" height="57" fill="#ffffff"/>
+  <g transform="translate(100 6) scale(0.176)">
+    <rect x="8" y="8" width="240" height="240" rx="52" fill="#1c6fd6"/>
+    <rect x="62" y="62" width="132" height="92" rx="12" fill="#ffffff"/>
+    <path d="M66 70l62 46 62-46" fill="none" stroke="#1c6fd6" stroke-width="10" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M8 176c20 0 30-14 50-14s30 14 50 14 30-14 50-14 30 14 50 14 30-14 40-14v34a52 52 0 0 1-52 52H60A52 52 0 0 1 8 196z" fill="#0b4a96"/>
+  </g>
+</svg>

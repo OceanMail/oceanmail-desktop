@@ -127,6 +127,10 @@ function requireAccount() {
 
 async function mountStationPage(root) {
   root.innerHTML = `
+    <h1>Station</h1>
+    <p class="page-lead">Your boat's OceanMail Station carries mail over the
+      radio link. Pair this computer with it once; then this page shows the
+      link and, for operators, what happened to a message.</p>
     <div id="station-pairing-section"></div>
     <div id="station-section"></div>
     <hr class="section-divider" />

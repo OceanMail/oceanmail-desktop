@@ -785,3 +785,7 @@ table.data-table {
 
 .pairing-form input.is-mono { font-family: var(--font-mono); min-width: 360px; }
 .pairing-status:empty { display: none; }
+
+/* Development-only tools, collapsed by default. */
+.dev-details { margin-top: 24px; color: var(--text-muted); }
+.dev-details > summary { cursor: pointer; font-size: 0.9rem; margin-bottom: 8px; }

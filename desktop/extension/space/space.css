@@ -755,6 +755,32 @@ table.data-table {
 .freshness-dot.is-stale { background: var(--danger); }
 .freshness-dot.is-none { background: var(--text); }
 
+/* Dashboard sample preview and filled readings. Values only show in the
+   preview (Demo data) until the Station reports them. */
+.dashboard-heading { align-items: center; justify-content: space-between; }
+.dashboard-heading h1 { margin: 0; }
+.meter-row.has-value .meter-value,
+.freshness-count.has-value,
+.meter-value.has-value { color: var(--text); }
+.meter-row.has-value { grid-template-columns: 1fr auto; row-gap: 4px; }
+.meter-row.has-value .progress-track { grid-column: 1 / -1; order: 3; }
+.meter-value { white-space: nowrap; }
+.progress-fill { display: block; border-radius: inherit; }
+.progress-fill.is-warn { background: var(--warning); }
+.progress-fill.is-high { background: var(--danger); }
+.transfer-progress { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+.transfer-progress-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 600; }
+.transfer-progress-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.8rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.compact-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.compact-table th,
+.compact-table td { padding: 4px 0; text-align: left; border-bottom: 1px solid var(--border); }
+.compact-table th { font-weight: 500; color: var(--text-muted); }
+.compact-table thead th { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; }
+.compact-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.compact-table tr:last-child th,
+.compact-table tr:last-child td { border-bottom: none; }
+.card-title-row .badge-fixture { margin-left: auto; flex: none; white-space: nowrap; }
+
 /* ==========================================================================
    First-run welcome page
    ========================================================================== */

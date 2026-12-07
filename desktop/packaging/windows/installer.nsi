@@ -8,7 +8,7 @@
 ; profile (%LOCALAPPDATA%\OceanMail\Desktop\Profile) holds mail and is kept
 ; on uninstall.
 ;
-; makensis -DVERSION=x.y.z -DSTAGE=<dir> -DART=<dir> -DOUTFILE=<exe> installer.nsi
+; makensis -DVERSION=x.y.z.build -DSTAGE=<dir> -DART=<dir> -DOUTFILE=<exe> installer.nsi
 ;
 ; ART holds the installer bitmaps build-windows.sh renders from
 ; windows/art/*.svg (sidebar.bmp 164x314, header.bmp 150x57). They are
@@ -58,7 +58,7 @@ BrandingText "OceanMail ${VERSION} (development preview)"
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 
-VIProductVersion "${VERSION}.0"
+VIProductVersion "${VERSION}"
 VIAddVersionKey "ProductName" "${APPNAME}"
 VIAddVersionKey "FileDescription" "${APPNAME} installer"
 VIAddVersionKey "FileVersion" "${VERSION}"

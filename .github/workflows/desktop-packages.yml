@@ -77,12 +77,13 @@ jobs:
           """))
           m.delete_session()
           PY
+          # The [o] keeps pkill from matching this shell's own command line.
           xvfb-run -a -s "-screen 0 1280x800x24" sh -c '
             oceanmail-desktop -chrome chrome://messenger/content/aboutDialog.xhtml & sleep 30
-            import -window root /tmp/oceanmail-about.png; pkill -f oceanmail-desktop/thunderbird; sleep 3
+            import -window root /tmp/oceanmail-about.png; pkill -f "[o]pt/oceanmail-desktop/thunderbird/"; sleep 3
             oceanmail-desktop --marionette & sleep 35
             python3 /tmp/settings.py
-            import -window root /tmp/oceanmail-settings.png; pkill -f oceanmail-desktop/thunderbird || true' || true
+            import -window root /tmp/oceanmail-settings.png; pkill -f "[o]pt/oceanmail-desktop/thunderbird/" || true' || true
           for shot in about settings; do
             if [ -f /tmp/oceanmail-$shot.png ]; then
               echo "SCREENSHOT-BASE64-BEGIN"; convert /tmp/oceanmail-$shot.png -resize 960x -quality 70 jpg:- | base64 -w0; echo; echo "SCREENSHOT-BASE64-END"

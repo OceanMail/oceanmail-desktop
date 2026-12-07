@@ -1,6 +1,6 @@
 /* ==========================================================================
    OceanMail Desktop — design tokens
-   Light-blue communications-client identity (docs/design/client-user-
+   OceanMail navy and teal identity, from the OceanMail emblem (docs/design/client-user-
    experience.md, "Visual direction and branding"). Dark/night mode is
    required, not optional. Tokens are shared CSS variables rather than
    duplicated per-component styles (Tranche 3 requirement #8).
@@ -16,22 +16,22 @@
   color-scheme: light dark;
 
   /* Surfaces */
-  --bg: #eef4fb;
-  --bg-elevated: #f7fafd;
+  --bg: #eef5f8;
+  --bg-elevated: #f7fbfc;
   --surface: #ffffff;
-  --surface-sunken: #e7eff8;
-  --border: #d3e0ee;
-  --border-strong: #b7c9dd;
+  --surface-sunken: #e6eff3;
+  --border: #d2e1ea;
+  --border-strong: #b4cad8;
 
   /* Text */
   --text: #10202f;
   --text-muted: #51677c;
   --text-faint: #7d90a3;
 
-  /* Brand (light blue, not radio-terminal green/black) */
-  --brand: #1c6fd6;
-  --brand-strong: #0f57ad;
-  --brand-soft: #e4f0fd;
+  /* Brand: emblem navy #01457f and teal #04b0bf (not radio-terminal green/black) */
+  --brand: #01457f;
+  --brand-strong: #00315c;
+  --brand-soft: #e0f1f5;
   --brand-contrast: #ffffff;
 
   /* Status colors — always paired with text/icon, never color-only */
@@ -41,8 +41,8 @@
   --warning-soft: #fdf1dc;
   --danger: #c62828;
   --danger-soft: #fbe6e6;
-  --info: #1c6fd6;
-  --info-soft: #e4f0fd;
+  --info: #01457f;
+  --info-soft: #e0f1f5;
 
   --emergency: #c62828;
   --emergency-strong: #9c1f1f;
@@ -77,9 +77,9 @@
     --text-muted: #a9bdd1;
     --text-faint: #7c8fa3;
 
-    --brand: #5b9fe8;
-    --brand-strong: #86bcf3;
-    --brand-soft: #16324f;
+    --brand: #2cc6d3;
+    --brand-strong: #7fdde5;
+    --brand-soft: #0e3440;
     --brand-contrast: #06111c;
 
     --success: #4fbd84;
@@ -88,8 +88,8 @@
     --warning-soft: #3a2c0d;
     --danger: #ef5350;
     --danger-soft: #3a1414;
-    --info: #5b9fe8;
-    --info-soft: #16324f;
+    --info: #2cc6d3;
+    --info-soft: #0e3440;
 
     --emergency: #ef5350;
     --emergency-strong: #ff7a77;
@@ -113,9 +113,9 @@
   --text-muted: #a9bdd1;
   --text-faint: #7c8fa3;
 
-  --brand: #5b9fe8;
-  --brand-strong: #86bcf3;
-  --brand-soft: #16324f;
+  --brand: #2cc6d3;
+  --brand-strong: #7fdde5;
+  --brand-soft: #0e3440;
   --brand-contrast: #06111c;
 
   --success: #4fbd84;
@@ -124,8 +124,8 @@
   --warning-soft: #3a2c0d;
   --danger: #ef5350;
   --danger-soft: #3a1414;
-  --info: #5b9fe8;
-  --info-soft: #16324f;
+  --info: #2cc6d3;
+  --info-soft: #0e3440;
 
   --emergency: #ef5350;
   --emergency-strong: #ff7a77;
@@ -136,18 +136,18 @@
 }
 
 :root[data-theme="light"] {
-  --bg: #eef4fb;
-  --bg-elevated: #f7fafd;
+  --bg: #eef5f8;
+  --bg-elevated: #f7fbfc;
   --surface: #ffffff;
-  --surface-sunken: #e7eff8;
-  --border: #d3e0ee;
-  --border-strong: #b7c9dd;
+  --surface-sunken: #e6eff3;
+  --border: #d2e1ea;
+  --border-strong: #b4cad8;
   --text: #10202f;
   --text-muted: #51677c;
   --text-faint: #7d90a3;
-  --brand: #1c6fd6;
-  --brand-strong: #0f57ad;
-  --brand-soft: #e4f0fd;
+  --brand: #01457f;
+  --brand-strong: #00315c;
+  --brand-soft: #e0f1f5;
   --brand-contrast: #ffffff;
 }
 

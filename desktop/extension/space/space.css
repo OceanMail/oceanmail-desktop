@@ -754,3 +754,10 @@ table.data-table {
 .freshness-dot.is-aging { background: #e0a000; }
 .freshness-dot.is-stale { background: var(--danger); }
 .freshness-dot.is-none { background: var(--text); }
+
+/* ==========================================================================
+   Station pairing card (ADR-013)
+   ========================================================================== */
+
+.pairing-form input.is-mono { font-family: var(--font-mono); min-width: 360px; }
+.pairing-status:empty { display: none; }

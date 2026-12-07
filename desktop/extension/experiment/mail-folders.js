@@ -299,6 +299,10 @@ function ensureAvailableRow(doc, serverRow, account, extensionBaseURL) {
   return { inserted: 1, row };
 }
 
+// Recorded in place of the original value when the profile had no
+// folderPaneLocalFolders "hidden" entry at all before OceanMail set one.
+const LOCAL_FOLDERS_ABSENT = "oceanmail:absent";
+
 /**
  * local verification workstation live-defect correction (PR #7): a fresh/restarted OceanMail
  * profile visibly showed native Thunderbird "Local Folders" (with its own
@@ -334,6 +338,7 @@ function ensureAvailableRow(doc, serverRow, account, extensionBaseURL) {
  *   live-update half of this; the XULStore write happens regardless.
  */
 function ensureLocalFoldersHidden(win) {
+  const MESSENGER = "chrome://messenger/content/messenger.xhtml";
   const alreadyHidden =
     Services.xulStore.hasValue(
       "chrome://messenger/content/messenger.xhtml",
@@ -348,6 +353,16 @@ function ensureLocalFoldersHidden(win) {
       )
     );
   if (!alreadyHidden) {
+    // Remember what the profile had before OceanMail changed it, so that
+    // disabling or removing the extension can put it back. Only the first
+    // change is recorded: a later pass must not overwrite the user's own
+    // original value with the value OceanMail wrote.
+    if (!Services.xulStore.hasValue(MESSENGER, "oceanmailLocalFolders", "originalHidden")) {
+      const original = Services.xulStore.hasValue(MESSENGER, "folderPaneLocalFolders", "hidden")
+        ? Services.xulStore.getValue(MESSENGER, "folderPaneLocalFolders", "hidden")
+        : LOCAL_FOLDERS_ABSENT;
+      Services.xulStore.setValue(MESSENGER, "oceanmailLocalFolders", "originalHidden", original);
+    }
     Services.xulStore.setValue(
       "chrome://messenger/content/messenger.xhtml",
       "folderPaneLocalFolders",
@@ -366,6 +381,41 @@ function ensureLocalFoldersHidden(win) {
     // still ensures Local Folders stays hidden from the next restart on.
   }
   return !alreadyHidden;
+}
+
+/**
+ * Undoes ensureLocalFoldersHidden() when the extension is disabled, removed
+ * or reloaded (issue #11). Only a value OceanMail itself changed is put
+ * back: if the user had already hidden Local Folders, nothing was recorded
+ * and nothing is restored, so their own choice stands.
+ *
+ * @param {Window[]} wins - live about:3pane windows to update now.
+ * @returns {boolean} whether a recorded value was restored.
+ */
+function restoreLocalFoldersVisibility(wins) {
+  const MESSENGER = "chrome://messenger/content/messenger.xhtml";
+  if (!Services.xulStore.hasValue(MESSENGER, "oceanmailLocalFolders", "originalHidden")) {
+    return false;
+  }
+  const original = Services.xulStore.getValue(MESSENGER, "oceanmailLocalFolders", "originalHidden");
+  if (original === LOCAL_FOLDERS_ABSENT) {
+    Services.xulStore.removeValue(MESSENGER, "folderPaneLocalFolders", "hidden");
+  } else {
+    Services.xulStore.setValue(MESSENGER, "folderPaneLocalFolders", "hidden", original);
+  }
+  Services.xulStore.removeValue(MESSENGER, "oceanmailLocalFolders", "originalHidden");
+  const hidden = ["true", ""].includes(original);
+  for (const win of wins || []) {
+    try {
+      if (win?.folderPane) {
+        win.folderPane.hideLocalFolders = hidden;
+      }
+    } catch {
+      // Best effort, as in ensureLocalFoldersHidden(): the stored value is
+      // already restored and applies from the next restart.
+    }
+  }
+  return true;
 }
 
 /**
@@ -839,6 +889,11 @@ var oceanmailMailFolders = class extends ExtensionAPI {
         doc.body?.classList.remove(PSEUDO_BODY_CLASS);
         unwireSelectListener(doc);
       });
+      // Give the profile back the Local Folders visibility it had before
+      // OceanMail hid it (issue #11).
+      const paneWindows = [];
+      forEach3PaneDocument((_doc, win) => paneWindows.push(win));
+      restoreLocalFoldersVisibility(paneWindows);
       // Remove this extension's own column-state entry from every OceanMail
       // account's Sent folder — a stock-Thunderbird uninstall/disable of
       // OceanMail must leave no residue in that folder's saved layout, not

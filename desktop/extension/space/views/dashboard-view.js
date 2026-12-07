@@ -60,6 +60,7 @@ export async function mountDashboardView(container, isCurrent = () => true) {
 // stations-in-range freshness strip. A tile the Station cannot fill yet is
 // drawn in its "not reported" state, never with sample numbers.
 const NOT_REPORTED = "Not reported by the Station yet";
+const NOT_REPORTED_LC = "not reported by the Station yet";
 
 function renderDashboard(model) {
   const station = model.stationConnectivity;
@@ -128,7 +129,7 @@ function renderDashboard(model) {
               </div>`
             : ""
         }
-        <p class="gap-note" style="margin-top:10px;">Transfer progress, rate and ETA: ${NOT_REPORTED.toLowerCase()}.</p>
+        <p class="gap-note" style="margin-top:10px;">Transfer progress, rate and ETA: ${NOT_REPORTED_LC}.</p>
       </div>
 
       <div class="card">
@@ -141,17 +142,17 @@ function renderDashboard(model) {
 
       <div class="card">
         <div class="card-title-row"><h2>Regional data</h2></div>
-        <p class="gap-note">Region revisions and last update: ${NOT_REPORTED.toLowerCase()}.</p>
+        <p class="gap-note">Region revisions and last update: ${NOT_REPORTED_LC}.</p>
       </div>
 
       <div class="card">
         <div class="card-title-row"><h2>Position</h2></div>
-        <p class="gap-note">GPS position, course, speed and fix age: ${NOT_REPORTED.toLowerCase()}.</p>
+        <p class="gap-note">GPS position, course, speed and fix age: ${NOT_REPORTED_LC}.</p>
       </div>
 
       <div class="card">
         <div class="card-title-row"><h2>Grid visibility</h2></div>
-        <p class="gap-note">Relays, known contacts and hops reachable: ${NOT_REPORTED.toLowerCase()}.</p>
+        <p class="gap-note">Relays, known contacts and hops reachable: ${NOT_REPORTED_LC}.</p>
       </div>
 
       <div class="card">
@@ -178,7 +179,7 @@ function renderDashboard(model) {
         ${freshnessBucket("stale", "Stale", "over 60 min")}
         ${freshnessBucket("none", "No confidence", "not heard")}
       </div>
-      <p class="gap-note" style="margin-top:10px;">Which stations were heard, and when: ${NOT_REPORTED.toLowerCase()}.</p>
+      <p class="gap-note" style="margin-top:10px;">Which stations were heard, and when: ${NOT_REPORTED_LC}.</p>
     </div>
   `;
 }

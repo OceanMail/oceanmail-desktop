@@ -1,0 +1,330 @@
+// Crew-device pairing and device-key access for the Station LAN API
+// (project ADR-013, accepted; Station docs/DEVICE_PAIRING.md).
+//
+// Flow, as the Station implements it:
+//   1. An admin starts pairing on the Station, which shows a one-time code
+//      (XXXXX-XXXXX, 5 minutes, single use) and the SHA-256 of the Station
+//      CA certificate.
+//   2. This device trusts that CA in the OceanMail profile only (see
+//      experiment/station-trust.js), generates an Ed25519 key pair whose
+//      private key never leaves the device, and POSTs the public key and
+//      the code to /api/v1/devices/pair over TLS.
+//   3. For access it asks for a challenge, signs
+//      "oceanmail-station-device-token-v1\0" || station_id || "\0" ||
+//      device_id || "\0" || challenge, and exchanges it for a 1-hour bearer
+//      token held only in memory here.
+//
+// A newly paired device has no permissions until an admin grants them; the
+// Station enforces that. Nothing here is authorization: client-side checks
+// only validate what the Station returns.
+
+import { parseAttempts, parseEvidenceTrail, parseLinkSummary } from "./status-parse.js";
+
+const CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+const CODE_LENGTH = 10;
+const TOKEN_DOMAIN = "oceanmail-station-device-token-v1\0";
+const REQUEST_TIMEOUT_MS = 5000;
+// Refresh a token this many seconds before the Station says it expires.
+const TOKEN_REFRESH_MARGIN_S = 60;
+const ID = /^[A-Za-z0-9_.:-]{1,128}$/;
+const HEX64 = /^[0-9a-f]{64}$/;
+
+export const KNOWN_STATION_PERMISSIONS = Object.freeze([
+  "auth_context_read", "station_status_read", "outbound_evidence_read", "station_admin"
+]);
+
+export function failure(code) {
+  const error = new Error(`Station pairing: ${code}`);
+  error.code = code;
+  return error;
+}
+
+// Mirrors Station devices.rs normalize_code(): drop "-" and spaces,
+// uppercase, exactly 10 symbols of the Crockford-style alphabet.
+export function normalizePairingCode(input) {
+  if (typeof input !== "string") throw failure("invalid_code");
+  const code = input.replace(/[- ]/g, "").toUpperCase();
+  if (code.length !== CODE_LENGTH || ![...code].every((c) => CODE_ALPHABET.includes(c))) {
+    throw failure("invalid_code");
+  }
+  return code;
+}
+
+// SHA-256 of the CA certificate DER as the Station prints it (64 hex). Also
+// accepts the colon-separated form certificate viewers use.
+export function normalizeCaFingerprint(input) {
+  if (typeof input !== "string") throw failure("invalid_fingerprint");
+  const value = input.replace(/[:\s]/g, "").toLowerCase();
+  if (!HEX64.test(value)) throw failure("invalid_fingerprint");
+  return value;
+}
+
+// The Station's TLS LAN listener address, e.g. "192.168.4.1:8443" or
+// "https://oceanmail-station.boat:8443". HTTPS only, explicit port, no
+// path, credentials, query or fragment.
+// The URL parser drops the default HTTPS port, so an explicit ":443" is
+// detected in the text itself. A stored origin (`url.origin`) never carries
+// ":443"; parseStoredPairing passes { storedOrigin: true } to accept that.
+const EXPLICIT_443 = /^https:\/\/(?:\[[^\]/]*\]|[^/?#@:\[\]]+):443(?:[/?#]|$)/i;
+
+export function parseStationAddress(input, { storedOrigin = false } = {}) {
+  if (typeof input !== "string" || !input.trim()) throw failure("invalid_address");
+  let text = input.trim();
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) text = `https://${text}`;
+  let url;
+  try { url = new URL(text); } catch { throw failure("invalid_address"); }
+  const port443 = url.port === "" && (EXPLICIT_443.test(text) || storedOrigin);
+  if (url.protocol !== "https:" || !url.hostname || (!url.port && !port443) ||
+      url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
+    throw failure("invalid_address");
+  }
+  return Object.freeze({
+    origin: url.origin,
+    host: url.hostname.replace(/^\[|\]$/g, ""),
+    port: port443 ? 443 : Number(url.port),
+    // WebExtension match patterns carry no port.
+    permissionPattern: `https://${url.hostname}/*`
+  });
+}
+
+export function validDeviceLabel(label) {
+  return typeof label === "string" && label.trim().length > 0 && label.length <= 64 &&
+    !/[\u0000-\u001f\u007f-\u009f]/.test(label);
+}
+
+function hex(bytes) {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function unhex(text) {
+  const out = new Uint8Array(text.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(text.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
+
+export function tokenMessage(stationId, deviceId, challenge) {
+  const encoder = new TextEncoder();
+  const parts = [encoder.encode(TOKEN_DOMAIN), encoder.encode(stationId), new Uint8Array([0]),
+    encoder.encode(deviceId), new Uint8Array([0]), challenge];
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let offset = 0;
+  for (const part of parts) { out.set(part, offset); offset += part.length; }
+  return out;
+}
+
+// The private key is created non-extractable: it can sign, but its bytes
+// can never be read back out, so it cannot be copied off this profile.
+export async function generateDeviceKeyPair(subtle = globalThis.crypto.subtle) {
+  return subtle.generateKey({ name: "Ed25519" }, false, ["sign", "verify"]);
+}
+
+export async function publicKeyHex(keyPair, subtle = globalThis.crypto.subtle) {
+  return hex(new Uint8Array(await subtle.exportKey("raw", keyPair.publicKey)));
+}
+
+async function request(fetchImpl, origin, path, { method = "GET", body, token } = {}) {
+  const headers = {};
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (token) headers.Authorization = `Bearer ${token}`;
+  let response;
+  try {
+    response = await fetchImpl(`${origin}${path}`, {
+      method, headers, body: body === undefined ? undefined : JSON.stringify(body),
+      cache: "no-store", credentials: "omit", redirect: "error",
+      referrerPolicy: "no-referrer", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    });
+  } catch {
+    // Raw network errors can embed URLs/headers. Never propagate them.
+    throw failure("connection_failed");
+  }
+  let value = null;
+  try { value = await response.json(); } catch { value = null; }
+  return { status: response.status, ok: response.ok, value };
+}
+
+function statusFailure(status) {
+  if (status === 401) return failure("unauthorized");
+  if (status === 403) return failure("forbidden");
+  if (status === 404) return failure("not_found");
+  if (status === 429) return failure("rate_limited");
+  return failure("unavailable");
+}
+
+function parsePermissions(value) {
+  if (!Array.isArray(value) || !value.every((p) => typeof p === "string")) {
+    throw failure("invalid_response");
+  }
+  // Unknown future permissions are kept out of the client's view rather than
+  // failing the whole pairing; the Station remains the authority.
+  return Object.freeze(value.filter((p) => KNOWN_STATION_PERMISSIONS.includes(p)));
+}
+
+// Registers this device with the Station. Returns the identifiers to keep.
+export async function pairDevice({ origin, code, label, keyPair, fetchImpl = globalThis.fetch,
+  subtle = globalThis.crypto.subtle } = {}) {
+  const normalized = normalizePairingCode(code);
+  if (!validDeviceLabel(label)) throw failure("invalid_label");
+  const response = await request(fetchImpl, origin, "/api/v1/devices/pair", {
+    method: "POST",
+    body: { code: normalized, public_key: await publicKeyHex(keyPair, subtle), label: label.trim() }
+  });
+  if (response.status === 403) throw failure("pairing_rejected");
+  if (response.status === 400) throw failure("invalid_request");
+  if (response.status !== 201) throw statusFailure(response.status);
+  const value = response.value;
+  if (!value || !ID.test(value.device_id ?? "") || !ID.test(value.station_id ?? "")) {
+    throw failure("invalid_response");
+  }
+  return Object.freeze({
+    deviceId: value.device_id,
+    stationId: value.station_id,
+    permissions: parsePermissions(value.permissions)
+  });
+}
+
+function parseDeviceContext(value, expected) {
+  if (!value || typeof value !== "object" ||
+      value.authentication !== "device_key_token" ||
+      value.station_id !== expected.stationId || value.device_id !== expected.deviceId ||
+      value.user_id !== `device:${expected.deviceId}` ||
+      !Number.isSafeInteger(value.expires_at_unix)) {
+    throw failure("invalid_context");
+  }
+  let permissions;
+  try { permissions = parsePermissions(value.permissions); } catch { throw failure("invalid_context"); }
+  return Object.freeze({
+    authentication: value.authentication,
+    station_id: value.station_id,
+    device_id: value.device_id,
+    user_id: value.user_id,
+    permissions,
+    expires_at_unix: value.expires_at_unix
+  });
+}
+
+// Authenticated Station client for a paired device. Exposes the same
+// read-only methods as the laboratory adapter (link, linkAttempts,
+// messageEvidenceByMessageId), so the Station view can use either.
+export function createDeviceClient({ origin, stationId, deviceId, privateKey,
+  fetchImpl = globalThis.fetch, subtle = globalThis.crypto.subtle,
+  nowUnix = () => Math.floor(Date.now() / 1000) } = {}) {
+  if (typeof origin !== "string" || !origin.startsWith("https://") ||
+      !ID.test(stationId ?? "") || !ID.test(deviceId ?? "") || !privateKey) {
+    throw failure("invalid_configuration");
+  }
+  const expected = { stationId, deviceId };
+  const devicePath = `/api/v1/devices/${encodeURIComponent(deviceId)}`;
+  let token = null;
+  let tokenExpires = 0;
+  let pendingToken = null;
+
+  async function obtainToken() {
+    const challengeResponse = await request(fetchImpl, origin, `${devicePath}/challenge`, { method: "POST" });
+    if (!challengeResponse.ok) throw statusFailure(challengeResponse.status);
+    const challengeHex = String(challengeResponse.value?.challenge ?? "").toLowerCase();
+    if (!HEX64.test(challengeHex)) throw failure("invalid_response");
+    const challenge = unhex(challengeHex);
+    const signature = new Uint8Array(
+      await subtle.sign({ name: "Ed25519" }, privateKey, tokenMessage(stationId, deviceId, challenge))
+    );
+    const tokenResponse = await request(fetchImpl, origin, `${devicePath}/token`, {
+      method: "POST", body: { challenge: challengeHex, signature: hex(signature) }
+    });
+    if (!tokenResponse.ok) throw statusFailure(tokenResponse.status);
+    const value = tokenResponse.value;
+    const accessToken = String(value?.access_token ?? "").toLowerCase();
+    if (!HEX64.test(accessToken) || value.token_type !== "Bearer" ||
+        !Number.isSafeInteger(value.expires_at_unix)) {
+      throw failure("invalid_response");
+    }
+    token = accessToken;
+    tokenExpires = value.expires_at_unix;
+  }
+
+  async function currentToken() {
+    if (token && tokenExpires - TOKEN_REFRESH_MARGIN_S > nowUnix()) return token;
+    // One login at a time: parallel reads share the same challenge round trip.
+    pendingToken ??= obtainToken().finally(() => { pendingToken = null; });
+    await pendingToken;
+    return token;
+  }
+
+  async function authedGet(path) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const response = await request(fetchImpl, origin, path, { token: await currentToken() });
+      // A Station restart drops all tokens; re-prove possession once.
+      if (response.status === 401 && attempt === 0) { token = null; continue; }
+      if (!response.ok) throw statusFailure(response.status);
+      if (response.value === null) throw failure("invalid_response");
+      return response.value;
+    }
+    throw failure("unauthorized");
+  }
+
+  async function readStatus(path, parse) {
+    const value = await authedGet(path);
+    try { return parse(value); } catch { throw failure("invalid_response"); }
+  }
+
+  return Object.freeze({
+    context: async () => parseDeviceContext(await authedGet("/api/v1/auth/context"), expected),
+    // Needs station_status_read.
+    link: () => readStatus("/api/v1/link", parseLinkSummary),
+    linkAttempts: ({ remoteSystem, limit } = {}) => {
+      const query = new URLSearchParams();
+      if (remoteSystem !== undefined) {
+        if (typeof remoteSystem !== "string" || !remoteSystem || remoteSystem.length > 512) {
+          return Promise.reject(failure("invalid_argument"));
+        }
+        query.set("remote_system", remoteSystem);
+      }
+      if (limit !== undefined) {
+        if (!Number.isSafeInteger(limit) || limit < 1 || limit > 500) {
+          return Promise.reject(failure("invalid_argument"));
+        }
+        query.set("limit", String(limit));
+      }
+      const suffix = query.toString() ? `?${query}` : "";
+      return readStatus(`/api/v1/link/attempts${suffix}`, parseAttempts);
+    },
+    // Needs outbound_evidence_read: VESSEL-WIDE. Operator/diagnostic only;
+    // never render inside one user's account-scoped Sent view (AGENTS.md).
+    messageEvidenceByMessageId: (messageId) => {
+      if (typeof messageId !== "string" || !messageId || messageId.length > 998 ||
+          /[\u0000-\u001f\u007f]/.test(messageId)) {
+        return Promise.reject(failure("invalid_argument"));
+      }
+      return readStatus(
+        `/api/v1/messages/evidence?message_id=${encodeURIComponent(messageId)}`,
+        parseEvidenceTrail
+      );
+    },
+    forgetToken: () => { token = null; tokenExpires = 0; }
+  });
+}
+
+// Validates a stored pairing record (browser.storage.local) before use.
+export function parseStoredPairing(value) {
+  if (!value || typeof value !== "object") return null;
+  try {
+    const address = parseStationAddress(value.origin, { storedOrigin: true });
+    if (address.origin !== value.origin || !ID.test(value.stationId ?? "") ||
+        !ID.test(value.deviceId ?? "") || normalizeCaFingerprint(value.caSha256) !== value.caSha256 ||
+        !validDeviceLabel(value.label) || !Number.isSafeInteger(value.pairedAtUnix) ||
+        (value.caPreviousTrust !== undefined &&
+          !(Number.isInteger(value.caPreviousTrust) && value.caPreviousTrust >= 0 && value.caPreviousTrust <= 3)) ||
+        (value.caPreexisting !== undefined && value.caPreexisting !== true)) {
+      return null;
+    }
+    return Object.freeze({
+      origin: value.origin, host: address.host, port: address.port,
+      permissionPattern: address.permissionPattern,
+      stationId: value.stationId, deviceId: value.deviceId, caSha256: value.caSha256,
+      label: value.label, pairedAtUnix: value.pairedAtUnix,
+      ...(value.caPreviousTrust !== undefined ? { caPreviousTrust: value.caPreviousTrust } : {}),
+      ...(value.caPreexisting === true ? { caPreexisting: true } : {})
+    });
+  } catch {
+    return null;
+  }
+}

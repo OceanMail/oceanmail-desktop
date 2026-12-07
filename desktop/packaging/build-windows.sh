@@ -9,7 +9,7 @@ set -euo pipefail
 PKG_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DESKTOP_DIR="$(cd "$PKG_DIR/.." && pwd)"
 VERSION="$(node -p "require('$DESKTOP_DIR/extension/manifest.json').version")"
-TB_VERSION="140.14.0esr"
+TB_VERSION="153.8.0esr"
 TB_FILE="Thunderbird Setup $TB_VERSION.exe"
 TB_URL="https://ftp.mozilla.org/pub/thunderbird/releases/$TB_VERSION/win64/en-US/Thunderbird%20Setup%20$TB_VERSION.exe"
 # sha256 of the official win64 en-US installer, from Mozilla's SHA256SUMS
@@ -59,10 +59,14 @@ sed 's/$/\r/' "$DESKTOP_DIR/../LICENSE" > "$STAGE/LICENSE-OceanMail-AGPL-3.0.txt
 "$PKG_DIR/common/icons.sh" "$WORK/icons"
 icotool -c -o "$STAGE/oceanmail.ico" "$WORK"/icons/oceanmail-{16,24,32,48,64,128,256}.png
 
-IFS=. read -r V1 V2 V3 <<< "$VERSION"
+# About-window line only; Mozilla's files stay untouched so Mozilla's
+# partial updates apply. See common/distribution.py.
+python3 "$PKG_DIR/common/distribution.py" "$STAGE/thunderbird" "$VERSION"
+
+IFS=. read -r V1 V2 V3 V4 <<< "$VERSION"
 cp "$PKG_DIR/windows/launcher.c" "$STAGE/oceanmail.ico" "$WORK/"
 x86_64-w64-mingw32-windres \
-    -DOM_VER_COMMA="$V1,$V2,$V3,0" -DOM_VER_STR="\\\"$VERSION\\\"" \
+    -DOM_VER_COMMA="$V1,$V2,$V3,$V4" -DOM_VER_STR="\\\"$VERSION\\\"" \
     -I "$WORK" "$PKG_DIR/windows/launcher.rc" -O coff -o "$WORK/res.o"
 x86_64-w64-mingw32-gcc -municode -mwindows -O2 -Wall -Wextra -Werror \
     "$WORK/launcher.c" "$WORK/res.o" -lshell32 -lole32 -luuid -o "$STAGE/OceanMail.exe"

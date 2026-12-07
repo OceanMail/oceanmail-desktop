@@ -12,10 +12,10 @@
 
 set -euo pipefail
 
-VERSION="140.14.0esr"
+VERSION="153.8.0esr"
 FILENAME="thunderbird-${VERSION}.tar.xz"
 URL="https://ftp.mozilla.org/pub/thunderbird/releases/${VERSION}/linux-x86_64/en-US/${FILENAME}"
-EXPECTED_SHA256="39ccac67e6ebe762afff412ca30f6087c0a01324a1e1f69d912f4b399f83bb5f"
+EXPECTED_SHA256="1c3031bdbe4c2f48cfdbeb4827fb5d65f8dfc4d53a1f68ddc02d235df2209cb7"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DESKTOP_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"

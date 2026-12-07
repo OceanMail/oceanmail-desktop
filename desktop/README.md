@@ -62,7 +62,7 @@ npm ci
 `npm ci` installs the pinned, exact-versioned `web-ext` from the committed
 `package-lock.json` — reproducible, not "whatever npx happens to resolve."
 
-`fetch-thunderbird.sh` downloads `140.14.0esr` into `desktop/.vendor/`
+`fetch-thunderbird.sh` downloads `153.8.0esr` into `desktop/.vendor/`
 (gitignored), verified against Mozilla's published SHA256 checksum. It needs
 network access once; re-running is a no-op if already fetched. It never uses
 any system-installed Thunderbird.

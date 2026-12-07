@@ -6,10 +6,10 @@ testing; it is not distress equipment.
 
 What is inside
 --------------
-- OceanMail's own copy of Mozilla Thunderbird 140.14.0esr (unmodified
+- OceanMail's own copy of Mozilla Thunderbird 153.8.0esr (unmodified
   Mozilla release binaries; self-updater removed, updates disabled).
   Thunderbird is licensed under the Mozilla Public License 2.0; source:
-  https://archive.mozilla.org/pub/thunderbird/releases/140.14.0esr/source/
+  https://archive.mozilla.org/pub/thunderbird/releases/153.8.0esr/source/
 - The mandatory OceanMail extension (AGPL-3.0-only).
 
 Coexistence with Thunderbird

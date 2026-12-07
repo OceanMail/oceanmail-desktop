@@ -38,6 +38,8 @@ jobs:
           node-version: "22"
       - run: sudo apt-get update && sudo apt-get install -y librsvg2-bin xvfb imagemagick
       - run: packaging/build-linux.sh
+        env:
+          OCEANMAIL_BUILD: ${{ github.run_number }}
       - name: Smoke test .deb (install, headless launch, uninstall)
         run: |
           sudo apt-get install -y ./dist/oceanmail-desktop_*_amd64.deb
@@ -110,6 +112,8 @@ jobs:
       - name: Show Mozilla's published checksum for the pinned Windows base
         run: curl -fsSL https://ftp.mozilla.org/pub/thunderbird/releases/140.14.0esr/SHA256SUMS | grep -F "win64/en-US/Thunderbird Setup 140.14.0esr.exe"
       - run: packaging/build-windows.sh
+        env:
+          OCEANMAIL_BUILD: ${{ github.run_number }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: oceanmail-desktop-windows-x64
@@ -167,6 +171,12 @@ jobs:
           $size = (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\OceanMailDesktop").EstimatedSize
           if (-not ($size -gt 100000)) { throw "EstimatedSize not set: $size" }
           Write-Output "PASS installed size $size KB"
+          $want = [regex]::Match($setup.Name, '\d+\.\d+\.\d+\.\d+').Value
+          $shown = (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\OceanMailDesktop").DisplayVersion
+          if (-not $want -or $shown -ne $want) { throw "DisplayVersion '$shown' does not match package version '$want'" }
+          $exeVer = (Get-Item "$inst\OceanMail.exe").VersionInfo.FileVersion
+          if ($exeVer -ne $want) { throw "OceanMail.exe FileVersion '$exeVer' does not match '$want'" }
+          Write-Output "PASS four-part version $want in Settings > Apps and on OceanMail.exe"
           $tbBefore = Test-Path "$env:APPDATA\Thunderbird"
           Start-Process -FilePath "$inst\OceanMail.exe" -ArgumentList "--headless"
           Start-Sleep -Seconds 75

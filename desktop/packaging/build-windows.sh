@@ -8,7 +8,13 @@ set -euo pipefail
 
 PKG_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DESKTOP_DIR="$(cd "$PKG_DIR/.." && pwd)"
-VERSION="$(node -p "require('$DESKTOP_DIR/extension/manifest.json').version")"
+BASE_VERSION="$(node -p "require('$DESKTOP_DIR/extension/manifest.json').version")"
+# Each build gets a fourth version part, the CI run number (OCEANMAIL_BUILD;
+# 0 for a local build), so two builds of the same release can be told apart
+# and a newer build installs as an upgrade.
+BUILD="${OCEANMAIL_BUILD:-0}"
+[[ "$BUILD" =~ ^[0-9]+$ ]] || { echo "OCEANMAIL_BUILD must be a number" >&2; exit 1; }
+VERSION="$BASE_VERSION.$BUILD"
 TB_VERSION="140.14.0esr"
 TB_FILE="Thunderbird Setup $TB_VERSION.exe"
 TB_URL="https://ftp.mozilla.org/pub/thunderbird/releases/$TB_VERSION/win64/en-US/Thunderbird%20Setup%20$TB_VERSION.exe"
@@ -63,10 +69,10 @@ icotool -c -o "$STAGE/oceanmail.ico" "$WORK"/icons/oceanmail-{16,24,32,48,64,128
 # partial updates apply. See common/distribution.py.
 python3 "$PKG_DIR/common/distribution.py" "$STAGE/thunderbird" "$VERSION"
 
-IFS=. read -r V1 V2 V3 <<< "$VERSION"
+IFS=. read -r V1 V2 V3 V4 <<< "$VERSION"
 cp "$PKG_DIR/windows/launcher.c" "$STAGE/oceanmail.ico" "$WORK/"
 x86_64-w64-mingw32-windres \
-    -DOM_VER_COMMA="$V1,$V2,$V3,0" -DOM_VER_STR="\\\"$VERSION\\\"" \
+    -DOM_VER_COMMA="$V1,$V2,$V3,$V4" -DOM_VER_STR="\\\"$VERSION\\\"" \
     -I "$WORK" "$PKG_DIR/windows/launcher.rc" -O coff -o "$WORK/res.o"
 x86_64-w64-mingw32-gcc -municode -mwindows -O2 -Wall -Wextra -Werror \
     "$WORK/launcher.c" "$WORK/res.o" -lshell32 -lole32 -luuid -o "$STAGE/OceanMail.exe"

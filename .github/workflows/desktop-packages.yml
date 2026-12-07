@@ -54,11 +54,34 @@ jobs:
           if [ -f /tmp/oceanmail-linux.png ]; then
             echo "SCREENSHOT-BASE64-BEGIN"; convert /tmp/oceanmail-linux.png -resize 960x -quality 70 jpg:- | base64 -w0; echo; echo "SCREENSHOT-BASE64-END"
           fi
-          # Rebrand evidence: the About window and Settings, opened directly.
+          # Rebrand evidence: the About window, then Settings opened over
+          # Marionette, with the computed display of the update group logged.
+          pip install --quiet marionette_driver
+          cat > /tmp/settings.py <<'PY'
+          import time
+          from marionette_driver.marionette import Marionette
+          m = Marionette(host="127.0.0.1", port=2828)
+          m.start_session()
+          m.set_context("chrome")
+          m.execute_script("Services.wm.getMostRecentWindow('mail:3pane').openOptionsDialog('paneGeneral');")
+          time.sleep(8)
+          print(m.execute_script("""
+            const win = Services.wm.getMostRecentWindow('mail:3pane');
+            const doc = win.document.getElementById('tabmail').currentTabInfo.browser.contentDocument;
+            const out = [];
+            for (const id of ['updateApp', 'updatesCategory']) {
+              const el = doc.getElementById(id);
+              out.push(id + ' display=' + (el ? doc.defaultView.getComputedStyle(el).display : 'absent'));
+            }
+            return 'SETTINGS ' + out.join(' ') + ' title=' + win.document.title;
+          """))
+          m.delete_session()
+          PY
           xvfb-run -a -s "-screen 0 1280x800x24" sh -c '
             oceanmail-desktop -chrome chrome://messenger/content/aboutDialog.xhtml & sleep 30
             import -window root /tmp/oceanmail-about.png; pkill -f oceanmail-desktop/thunderbird; sleep 3
-            oceanmail-desktop -chrome chrome://messenger/content/preferences/preferences.xhtml & sleep 35
+            oceanmail-desktop --marionette & sleep 35
+            python3 /tmp/settings.py
             import -window root /tmp/oceanmail-settings.png; pkill -f oceanmail-desktop/thunderbird || true' || true
           for shot in about settings; do
             if [ -f /tmp/oceanmail-$shot.png ]; then

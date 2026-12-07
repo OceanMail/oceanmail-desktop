@@ -102,6 +102,7 @@ export function renderDashboard(model, preview = null) {
   return `
     <div class="card-title-row dashboard-heading">
       <h1>Dashboard</h1>
+      ${entryPoint("full-dashboard", "View full dashboard", "The full dashboard")}
       <button type="button" class="btn btn-sm" data-action="toggle-preview" aria-pressed="${p ? "true" : "false"}">
         ${p ? "Hide sample preview" : "Show sample preview"}
       </button>
@@ -241,7 +242,7 @@ export function renderDashboard(model, preview = null) {
     </div>
 
     <div class="card stations-in-range">
-      <div class="card-title-row"><h2>Stations in range</h2>${p?.stationsInRange ? DEMO_BADGE : ""}</div>
+      <div class="card-title-row"><h2>Stations in range</h2>${p?.stationsInRange ? DEMO_BADGE : ""}${entryPoint("map-grid", "Open Map / Grid", "The Map / Grid view")}</div>
       <div class="freshness-strip">
         ${freshnessBucket("fresh", "Fresh", "heard under 10 min ago", p?.stationsInRange?.fresh)}
         ${freshnessBucket("aging", "Aging", "10 to 60 min", p?.stationsInRange?.aging)}
@@ -251,6 +252,23 @@ export function renderDashboard(model, preview = null) {
       ${p?.stationsInRange ? "" : `<p class="gap-note" style="margin-top:10px;">Which stations were heard, and when: ${NOT_REPORTED_LC}.</p>`}
     </div>
   `;
+}
+
+/**
+ * A planned navigation entry point from the mockup, drawn disabled until the
+ * Station reports the data behind it. The note is tied to the button with
+ * aria-describedby so screen readers say why it is unavailable.
+ * @param {string} id short id, used for data-action and the note id
+ * @param {string} label button text
+ * @param {string} what subject of the not-reported note
+ * @returns {string} HTML
+ */
+export function entryPoint(id, label, what) {
+  const noteId = `entry-note-${id}`;
+  return `<span class="entry-point">
+      <button type="button" class="btn btn-sm" data-action="open-${id}" disabled aria-describedby="${noteId}">${label}</button>
+      <span class="gap-note" id="${noteId}">${what} needs data ${NOT_REPORTED_LC}.</span>
+    </span>`;
 }
 
 function previewTile(icon, title, sample) {

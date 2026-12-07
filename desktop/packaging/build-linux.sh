@@ -37,6 +37,10 @@ cp "$PKG_DIR/linux/oceanmail-desktop" "$PKG_DIR/linux/oceanmail-desktop.desktop"
 cp "$PKG_DIR/common/README-package.txt" "$APP/README.txt"
 cp "$DESKTOP_DIR/../LICENSE" "$APP/LICENSE-OceanMail-AGPL-3.0.txt"
 "$PKG_DIR/common/icons.sh" "$APP/icons"
+
+# About-window line only; Mozilla's files stay untouched so Mozilla's
+# partial updates apply. See common/distribution.py.
+python3 "$PKG_DIR/common/distribution.py" "$APP/thunderbird" "$VERSION"
 cp "$PKG_DIR/common/oceanmail-app.svg" "$APP/icons/oceanmail-desktop.svg"
 
 tar -C "$WORK" -czf "$DIST/$NAME.tar.gz" "$NAME"

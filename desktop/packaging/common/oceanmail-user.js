@@ -27,3 +27,5 @@ user_pref("toolkit.telemetry.enabled", false);
 // Thunderbird's in-app notifications (donation appeals, Thunderbird news)
 // are about Thunderbird, not OceanMail Desktop, and need the Internet.
 user_pref("mail.inappnotifications.enabled", false);
+// The (disabled) start page would otherwise point at thunderbird.net.
+user_pref("mailnews.start_page.url", "about:blank");

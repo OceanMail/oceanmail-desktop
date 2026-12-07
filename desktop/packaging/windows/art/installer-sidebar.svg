@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="164" height="314" viewBox="0 0 164 314">
+  <!-- OceanMail Desktop installer welcome/finish sidebar (CC-BY-SA-4.0, OceanMail). -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3d8bef"/>
+      <stop offset="1" stop-color="#0f57ad"/>
+    </linearGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0f57ad"/>
+      <stop offset="1" stop-color="#062c5c"/>
+    </linearGradient>
+  </defs>
+  <rect width="164" height="314" fill="url(#sky)"/>
+  <!-- envelope -->
+  <rect x="34" y="70" width="96" height="66" rx="9" fill="#ffffff"/>
+  <path d="M37 76l45 33 45-33" fill="none" stroke="#1c6fd6" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
+  <!-- sea -->
+  <path d="M0 214c14 0 22-10 36-10s22 10 36 10 22-10 36-10 22 10 36 10 14-6 20-8v108H0z" fill="url(#sea)"/>
+  <path d="M10 228c10 0 16-7 26-7s16 7 26 7 16-7 26-7 16 7 26 7 16-7 26-7 12 4 20 6" fill="none" stroke="#eaf3ff" stroke-width="5" stroke-linecap="round" opacity="0.85"/>
+  <path d="M0 258c10 0 16-6 26-6s16 6 26 6 16-6 26-6 16 6 26 6 16-6 26-6 16 6 26 6 10-3 14-4" fill="none" stroke="#9fc6f5" stroke-width="4" stroke-linecap="round" opacity="0.6"/>
+  <text x="82" y="170" text-anchor="middle" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="20" font-weight="700" fill="#ffffff">OceanMail</text>
+  <text x="82" y="190" text-anchor="middle" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="12" fill="#dbe9fb">Desktop</text>
+</svg>

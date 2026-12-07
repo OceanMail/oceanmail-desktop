@@ -234,6 +234,24 @@ export async function ensureOceanMailThemeDefault() {
   return "applied";
 }
 
+// First-run welcome: open the welcome page once per profile, in a tab, the
+// first time OceanMail starts. Afterwards it never reopens by itself.
+const WELCOME_SHOWN_KEY = "oceanmailWelcomeShown";
+
+export async function ensureWelcomeShown() {
+  if (!browser.storage || !browser.storage.local || !browser.tabs || !browser.runtime.getURL) {
+    return "unavailable";
+  }
+  const stored = await browser.storage.local.get(WELCOME_SHOWN_KEY);
+  if (stored && stored[WELCOME_SHOWN_KEY]) {
+    return "already_shown";
+  }
+  // Set first: a failed or closed tab must not reopen on every start.
+  await browser.storage.local.set({ [WELCOME_SHOWN_KEY]: true });
+  await browser.tabs.create({ url: browser.runtime.getURL("space/index.html?page=welcome") });
+  return "shown";
+}
+
 export function initializeOceanMail() {
   if (initializeOceanMailPromise) {
     return initializeOceanMailPromise;
@@ -249,6 +267,12 @@ export function initializeOceanMail() {
       console.log("[OceanMail] spaces ready:", await ensureOceanMailSpaces());
     } catch (err) {
       console.error("[OceanMail] failed to create spaces:", err);
+    }
+
+    try {
+      console.log("[OceanMail] welcome:", await ensureWelcomeShown());
+    } catch (err) {
+      console.error("[OceanMail] failed to open the welcome page:", err);
     }
 
     let accountResults;

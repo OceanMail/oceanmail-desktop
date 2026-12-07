@@ -45,6 +45,8 @@ for png in "$APP_DIR"/icons/oceanmail-*.png; do
     mkdir -p "$ICON_BASE/${size}x${size}/apps"
     cp "$png" "$ICON_BASE/${size}x${size}/apps/oceanmail-desktop.png"
 done
+mkdir -p "$ICON_BASE/scalable/apps"
+cp "$APP_DIR/icons/oceanmail-desktop.svg" "$ICON_BASE/scalable/apps/oceanmail-desktop.svg"
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APPS_DIR" || true
 
 echo "Done. Start it from your application menu or run: $BIN_DIR/oceanmail-desktop"

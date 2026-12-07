@@ -781,6 +781,10 @@ table.data-table {
 .compact-table tr:last-child td { border-bottom: none; }
 .card-title-row .badge-fixture { margin-left: auto; flex: none; white-space: nowrap; }
 
+/* Planned entry points (disabled until the Station reports their data). */
+.entry-point { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; flex-wrap: wrap; }
+.entry-point .gap-note { font-size: 0.75rem; }
+
 /* ==========================================================================
    First-run welcome page
    ========================================================================== */

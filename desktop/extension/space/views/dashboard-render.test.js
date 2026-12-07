@@ -1,6 +1,6 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { renderDashboard, statusTile, meterRow, freshnessBucket, transferProgress } from "./dashboard-view.js";
+import { renderDashboard, entryPoint, statusTile, meterRow, freshnessBucket, transferProgress } from "./dashboard-view.js";
 import { DASHBOARD_PREVIEW } from "../fixtures/dashboard-preview-fixtures.js";
 
 // Unit tests for the Dashboard's pure render helpers. escapeHtml in the view
@@ -148,4 +148,21 @@ test("renderDashboard with the preview never claims the Station is reachable whe
   const html = renderDashboard(baseModel({ stationConnectivity: { reachable: false }, queue: null }), DASHBOARD_PREVIEW);
   assert.match(html, /Unreachable/);
   assert.match(html, /Not available: Station unreachable/);
+});
+
+test("entryPoint draws a disabled button described by a not-reported note", () => {
+  const html = entryPoint("map-grid", "Open Map / Grid", "The Map / Grid view");
+  assert.match(html, /<button[^>]*data-action="open-map-grid"[^>]*disabled/);
+  assert.match(html, /aria-describedby="entry-note-map-grid"/);
+  assert.match(html, /id="entry-note-map-grid">The Map \/ Grid view needs data not reported by the Station yet\./);
+});
+
+test("renderDashboard shows both mockup entry points disabled, with and without preview", () => {
+  for (const preview of [null, DASHBOARD_PREVIEW]) {
+    const html = renderDashboard(baseModel(), preview);
+    assert.match(html, /data-action="open-full-dashboard" disabled/);
+    assert.match(html, /data-action="open-map-grid" disabled/);
+    assert.ok(html.includes("View full dashboard"));
+    assert.ok(html.includes("Open Map / Grid"));
+  }
 });

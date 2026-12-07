@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metadata, so software centres can show OceanMail Desktop. -->
+<component type="desktop-application">
+  <id>oceanmail-desktop</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-only AND MPL-2.0</project_license>
+  <name>OceanMail Desktop</name>
+  <summary>Email for boats over HF radio</summary>
+  <description>
+    <p>
+      OceanMail Desktop is the mail client for OceanMail: it sends and
+      receives mail through the boat's OceanMail Station, over HF radio
+      when there is no Internet. It is built on its own copy of Mozilla
+      Thunderbird and runs on an OceanMail-only profile, side by side with
+      any Thunderbird already installed.
+    </p>
+    <p>
+      This is an experimental development preview. It is not distress
+      equipment.
+    </p>
+  </description>
+  <launchable type="desktop-id">oceanmail-desktop.desktop</launchable>
+  <url type="homepage">https://github.com/OceanMail/oceanmail-desktop</url>
+  <categories>
+    <category>Network</category>
+    <category>Email</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+</component>

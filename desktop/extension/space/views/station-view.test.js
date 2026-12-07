@@ -140,8 +140,8 @@ test("link and evidence panels say authentication is missing instead of calling 
   const container = mountWith(undefined);
   await container.querySelector("#station-link-btn").listeners.click();
   await container.querySelector("#station-evidence-btn").listeners.click();
-  assert.match(container.querySelector("#station-link-result").textContent, /ADR-013/);
-  assert.match(container.querySelector("#station-evidence-result").textContent, /ADR-013/);
+  assert.match(container.querySelector("#station-link-result").textContent, /Pair this computer/);
+  assert.match(container.querySelector("#station-evidence-result").textContent, /Pair this computer/);
   assert.equal(called, false);
 });
 
@@ -165,4 +165,20 @@ test("link and evidence panels render client results and stable errors", async (
   await container.querySelector("#station-evidence-btn").listeners.click();
   assert.equal(container.querySelector("#station-evidence-result").textContent,
     "Station has no record for that Message-ID.");
+});
+
+test("changing the paired client clears shown results and drops pending reads", async () => {
+  globalThis.document = { createElement: (tag) => new Element(tag) };
+  const container = new Element("main");
+  let release;
+  const slow = new Promise((r) => { release = r; });
+  let client = { link: async () => { await slow; return { summary: "from A" }; } };
+  const view = mountStationView(container, { statusClient: () => client });
+  const pending = container.querySelector("#station-link-btn").listeners.click();
+  client = null;
+  view.resetLinkPanels();
+  release();
+  await pending;
+  assert.equal(container.querySelector("#station-link-result").textContent, "Not checked yet.");
+  assert.equal(container.querySelector("#station-evidence-result").textContent, "Not checked yet.");
 });

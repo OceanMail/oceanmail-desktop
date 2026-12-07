@@ -12,33 +12,23 @@ import { Implemented } from "../../station/station-client.js";
 import { formatEvidenceTrail, formatLinkStatus } from "./link-status-format.js";
 
 // `statusClient` is an authenticated Station client exposing link() and
-// messageEvidenceByMessageId(). Today only the opt-in Phase 4J laboratory
-// adapter (createLabAuthClient) provides one; normal UI passes none, and the
-// panel then says so instead of calling unauthenticated or invented routes.
+// messageEvidenceByMessageId(), or a function returning the current one (or
+// null). It comes from ADR-013 device pairing (station/pairing-service.js)
+// or the opt-in Phase 4J laboratory adapter (createLabAuthClient). Without
+// one the panels say so instead of calling unauthenticated or invented
+// routes.
 export function mountStationView(container, { statusClient } = {}) {
   container.innerHTML = `
-    <h1>Station</h1>
-    <p class="placeholder-copy">
-      This panel calls a real <code>oceanmail-station</code> instance when
-      one is available at the configured loopback address
-      (<code>extension/station/station-client.js</code>) — it is not
-      mocked. If Station is not reachable, that is reported honestly below
-      rather than assumed running. A fuller operational summary follows.
-    </p>
-    <div class="station-check">
-      <label>
-        Station base URL
-        <input id="station-base-url" type="text" value="http://127.0.0.1:8080" />
-      </label>
-      <button id="station-check-btn" class="btn btn-primary" type="button">Check Station connection</button>
-    </div>
-    <pre id="station-result" class="station-result">Not checked yet.</pre>
-    <h2>Link and radio</h2>
+    <h2>Radio link</h2>
+    <p class="page-lead">What the Station's radio link is doing and its
+      recent connection attempts, as the Station reports them.</p>
     <div class="station-check">
       <button id="station-link-btn" class="btn" type="button">Refresh link status</button>
     </div>
     <pre id="station-link-result" class="station-result">Not checked yet.</pre>
-    <h2>Message evidence (operator, whole vessel)</h2>
+    <h2>Message evidence (operators, whole vessel)</h2>
+    <p class="page-lead">For a Station operator: what the Station recorded
+      about one message, found by its Message-ID.</p>
     <div class="station-check">
       <label>
         Message-ID
@@ -47,8 +37,22 @@ export function mountStationView(container, { statusClient } = {}) {
       <button id="station-evidence-btn" class="btn" type="button">Show evidence trail</button>
     </div>
     <pre id="station-evidence-result" class="station-result">Not checked yet.</pre>
+    <details class="dev-details">
+      <summary>Development: check a Station on this computer</summary>
+      <p class="page-lead">Calls the health and identity routes of an
+        <code>oceanmail-station</code> running on this computer's loopback
+        address, without pairing. For development and lab use.</p>
+      <div class="station-check">
+        <label>
+          Station base URL
+          <input id="station-base-url" type="text" value="http://127.0.0.1:8080" />
+        </label>
+        <button id="station-check-btn" class="btn" type="button">Check Station connection</button>
+      </div>
+      <pre id="station-result" class="station-result">Not checked yet.</pre>
+    </details>
   `;
-  mountLinkPanels(container, statusClient);
+  const resetLinkPanels = mountLinkPanels(container, statusClient);
 
   const checkBtn = container.querySelector("#station-check-btn");
   const resultEl = container.querySelector("#station-result");
@@ -83,11 +87,17 @@ export function mountStationView(container, { statusClient } = {}) {
       resultEl.textContent = `Failed: ${err.message}\n\nIs oceanmail-station running and bound to loopback at this address?`;
     }
   });
+  // Call when the paired Station client changes (paired, forgotten or
+  // replaced): clears results that belong to the previous Station and drops
+  // its pending reads.
+  return { resetLinkPanels };
 }
 
+// Shown instead of calling the Station when this computer is not paired
+// (project ADR-013): no unauthenticated or invented routes are used.
 const NO_AUTH_MESSAGE =
-  "Needs authenticated Station access. Crew-device authentication is proposed " +
-  "(project ADR-013) and not implemented; this panel stays empty in normal use.";
+  "Pair this computer with the Station above first. A Station admin must " +
+  "also grant the permission this needs.";
 
 function errorText(err) {
   switch (err && err.code) {
@@ -101,7 +111,9 @@ function errorText(err) {
   }
 }
 
-function mountLinkPanels(container, statusClient) {
+function mountLinkPanels(container, statusClientOrGetter) {
+  const currentClient = () =>
+    (typeof statusClientOrGetter === "function" ? statusClientOrGetter() : statusClientOrGetter) || null;
   const linkBtn = container.querySelector("#station-link-btn");
   const linkEl = container.querySelector("#station-link-result");
   const evidenceBtn = container.querySelector("#station-evidence-btn");
@@ -111,6 +123,7 @@ function mountLinkPanels(container, statusClient) {
   let evidenceGeneration = 0;
 
   linkBtn.addEventListener("click", async () => {
+    const statusClient = currentClient();
     if (!statusClient) { linkEl.textContent = NO_AUTH_MESSAGE; return; }
     const generation = ++linkGeneration;
     linkEl.textContent = "Checking...";
@@ -123,6 +136,7 @@ function mountLinkPanels(container, statusClient) {
   });
 
   evidenceBtn.addEventListener("click", async () => {
+    const statusClient = currentClient();
     if (!statusClient) { evidenceEl.textContent = NO_AUTH_MESSAGE; return; }
     const generation = ++evidenceGeneration;
     evidenceEl.textContent = "Checking...";
@@ -133,4 +147,11 @@ function mountLinkPanels(container, statusClient) {
       if (generation === evidenceGeneration) evidenceEl.textContent = errorText(err);
     }
   });
+
+  return () => {
+    linkGeneration++;
+    evidenceGeneration++;
+    linkEl.textContent = "Not checked yet.";
+    evidenceEl.textContent = "Not checked yet.";
+  };
 }

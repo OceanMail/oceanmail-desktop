@@ -7,4 +7,6 @@ Exec=oceanmail-desktop %u
 Icon=oceanmail-desktop
 Terminal=false
 Categories=Network;Email;
+Keywords=mail;email;boat;HF;radio;Station;OceanMail;
+StartupNotify=true
 StartupWMClass=OceanMail

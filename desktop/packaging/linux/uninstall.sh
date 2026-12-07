@@ -20,7 +20,7 @@ done
 
 rm -f "$PREFIX/bin/oceanmail-desktop" "$PREFIX/share/applications/oceanmail-desktop.desktop"
 for d in "$PREFIX"/share/icons/hicolor/*/apps; do
-    rm -f "$d/oceanmail-desktop.png"
+    rm -f "$d/oceanmail-desktop.png" "$d/oceanmail-desktop.svg"
 done
 rm -rf "$PREFIX/lib/oceanmail-desktop"
 echo "Removed OceanMail Desktop application files."

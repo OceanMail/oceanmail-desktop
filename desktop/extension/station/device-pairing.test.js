@@ -1,0 +1,226 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  createDeviceClient, generateDeviceKeyPair, normalizeCaFingerprint, normalizePairingCode,
+  pairDevice, parseStationAddress, parseStoredPairing, publicKeyHex, tokenMessage
+} from "./device-pairing.js";
+
+// STATIC / UNIT only. A fake Station speaks the documented routes
+// (oceanmail-station docs/DEVICE_PAIRING.md) and verifies real Ed25519
+// signatures with WebCrypto; no network, TLS or Thunderbird involved.
+
+const subtle = globalThis.crypto.subtle;
+const ORIGIN = "https://192.168.4.1:8443";
+const FP = "ab".repeat(32);
+
+function fakeStation({ stationId = "station-1", tokenSeconds = 3600, now = () => 1000 } = {}) {
+  const state = { devices: new Map(), challenges: new Map(), tokens: new Map(), calls: [], nextDevice: 1 };
+  const reply = (status, value) => ({ status, ok: status >= 200 && status < 300, json: async () => value });
+  async function fetchImpl(url, init) {
+    const { pathname, searchParams } = new URL(url);
+    const body = init.body ? JSON.parse(init.body) : undefined;
+    state.calls.push({ method: init.method, pathname, body, auth: init.headers.Authorization });
+    assert.equal(init.redirect, "error");
+    assert.equal(init.credentials, "omit");
+    if (pathname === "/api/v1/devices/pair" && init.method === "POST") {
+      if (body.code !== "7K3QZ9MXR2") return reply(403, { error: "pairing_rejected" });
+      const deviceId = `dev-${state.nextDevice++}`;
+      const raw = Uint8Array.from(body.public_key.match(/../g), (h) => parseInt(h, 16));
+      state.devices.set(deviceId, await subtle.importKey("raw", raw, { name: "Ed25519" }, true, ["verify"]));
+      return reply(201, { device_id: deviceId, station_id: stationId, permissions: [] });
+    }
+    const m = pathname.match(/^\/api\/v1\/devices\/([^/]+)\/(challenge|token)$/);
+    if (m && m[2] === "challenge") {
+      if (!state.devices.has(m[1])) return reply(401, { error: "unauthorized" });
+      const challenge = crypto.getRandomValues(new Uint8Array(32));
+      const challengeHex = Buffer.from(challenge).toString("hex");
+      state.challenges.set(challengeHex, m[1]);
+      return reply(200, { challenge: challengeHex, expires_at_unix: now() + 60 });
+    }
+    if (m && m[2] === "token") {
+      if (state.challenges.get(body.challenge) !== m[1]) return reply(401, { error: "unauthorized" });
+      state.challenges.delete(body.challenge);
+      const ok = await subtle.verify({ name: "Ed25519" }, state.devices.get(m[1]),
+        Buffer.from(body.signature, "hex"),
+        tokenMessage(stationId, m[1], Buffer.from(body.challenge, "hex")));
+      if (!ok) return reply(401, { error: "unauthorized" });
+      const token = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("hex");
+      state.tokens.set(token, m[1]);
+      return reply(200, { access_token: token, token_type: "Bearer", expires_at_unix: now() + tokenSeconds });
+    }
+    const bearer = (init.headers.Authorization || "").replace(/^Bearer /, "");
+    const deviceId = state.tokens.get(bearer);
+    if (!deviceId) return reply(401, { error: "unauthorized" });
+    if (pathname === "/api/v1/auth/context") {
+      return reply(200, {
+        authentication: "device_key_token", station_id: stationId, device_id: deviceId,
+        user_id: `device:${deviceId}`, role: "device", device_trusted: true,
+        permissions: ["station_status_read", "future_permission"], account_grants: [],
+        expires_at_unix: now() + tokenSeconds
+      });
+    }
+    if (pathname === "/api/v1/messages/evidence") {
+      return reply(404, { error: "not_found", id: searchParams.get("message_id") });
+    }
+    return reply(404, { error: "not_found" });
+  }
+  return { state, fetchImpl };
+}
+
+async function pairedClient(options = {}) {
+  const station = fakeStation(options);
+  const keyPair = await generateDeviceKeyPair();
+  const paired = await pairDevice({ origin: ORIGIN, code: "7k3qz-9mxr2", label: "Nav laptop", keyPair,
+    fetchImpl: station.fetchImpl });
+  const client = createDeviceClient({ origin: ORIGIN, stationId: paired.stationId, deviceId: paired.deviceId,
+    privateKey: keyPair.privateKey, fetchImpl: station.fetchImpl, nowUnix: options.now });
+  return { station, keyPair, paired, client };
+}
+
+test("pairing code normalization mirrors the Station alphabet", () => {
+  assert.equal(normalizePairingCode("7k3qz-9mxr2"), "7K3QZ9MXR2");
+  assert.equal(normalizePairingCode(" 7K3QZ 9MXR2 "), "7K3QZ9MXR2");
+  for (const bad of ["7K3QZ-9MXR", "7K3QZ-9MXRI", "OOOOO-LLLLL", "UUUUU-00000", "", null]) {
+    assert.throws(() => normalizePairingCode(bad), { code: "invalid_code" });
+  }
+});
+
+test("CA fingerprint accepts plain and colon hex, nothing else", () => {
+  assert.equal(normalizeCaFingerprint(FP.toUpperCase()), FP);
+  assert.equal(normalizeCaFingerprint(FP.match(/../g).join(":")), FP);
+  assert.throws(() => normalizeCaFingerprint("ab".repeat(31)), { code: "invalid_fingerprint" });
+  assert.throws(() => normalizeCaFingerprint(`${"ab".repeat(31)}zz`), { code: "invalid_fingerprint" });
+});
+
+test("Station address must be HTTPS with an explicit port and nothing else", () => {
+  const address = parseStationAddress("192.168.4.1:8443");
+  assert.equal(address.origin, ORIGIN);
+  assert.equal(address.host, "192.168.4.1");
+  assert.equal(address.port, 8443);
+  assert.equal(address.permissionPattern, "https://192.168.4.1/*");
+  assert.equal(parseStationAddress("https://oceanmail-station.boat:8443/").origin,
+    "https://oceanmail-station.boat:8443");
+  assert.equal(parseStationAddress("[fd00::1]:8443").host, "fd00::1");
+  // an explicit default HTTPS port is accepted (the URL parser drops it)
+  for (const ok of ["station.boat:443", "https://station.boat:443", "https://station.boat:443/", "[fd00::1]:443"]) {
+    assert.equal(parseStationAddress(ok).port, 443, ok);
+  }
+  assert.throws(() => parseStationAddress("https://station.boat"), { code: "invalid_address" });
+  assert.throws(() => parseStationAddress("https://station.boat:4430x"), { code: "invalid_address" });
+  for (const bad of ["http://192.168.4.1:8443", "192.168.4.1", "https://u:p@h:8443",
+    "https://h:8443/api", "https://h:8443/?x=1", "https://h:8443/#f", "", "ftp://h:21"]) {
+    assert.throws(() => parseStationAddress(bad), { code: "invalid_address" }, bad);
+  }
+});
+
+test("device private key is non-extractable; public key is 32 raw bytes", async () => {
+  const keyPair = await generateDeviceKeyPair();
+  assert.equal(keyPair.privateKey.extractable, false);
+  assert.match(await publicKeyHex(keyPair), /^[0-9a-f]{64}$/);
+  await assert.rejects(subtle.exportKey("pkcs8", keyPair.privateKey));
+});
+
+test("pairing sends the normalized code, public key and trimmed label", async () => {
+  const { station, paired } = await pairedClient();
+  assert.deepEqual({ ...paired, permissions: [...paired.permissions] },
+    { deviceId: "dev-1", stationId: "station-1", permissions: [] });
+  const call = station.state.calls[0];
+  assert.equal(call.body.code, "7K3QZ9MXR2");
+  assert.match(call.body.public_key, /^[0-9a-f]{64}$/);
+  assert.equal(call.body.label, "Nav laptop");
+  assert.equal(call.auth, undefined);
+});
+
+test("wrong code maps to pairing_rejected; bad label never reaches the Station", async () => {
+  const station = fakeStation();
+  const keyPair = await generateDeviceKeyPair();
+  await assert.rejects(pairDevice({ origin: ORIGIN, code: "00000-00000", label: "x", keyPair,
+    fetchImpl: station.fetchImpl }), { code: "pairing_rejected" });
+  await assert.rejects(pairDevice({ origin: ORIGIN, code: "7K3QZ-9MXR2", label: "a\nb", keyPair,
+    fetchImpl: station.fetchImpl }), { code: "invalid_label" });
+  assert.equal(station.state.calls.length, 1);
+});
+
+test("signed challenge yields a token; context is validated and unknown permissions dropped", async () => {
+  const { client, station } = await pairedClient();
+  const context = await client.context();
+  assert.equal(context.device_id, "dev-1");
+  assert.deepEqual([...context.permissions], ["station_status_read"]);
+  assert.equal(Object.isFrozen(context), true);
+  const paths = station.state.calls.map((c) => c.pathname);
+  assert.deepEqual(paths.slice(1), ["/api/v1/devices/dev-1/challenge", "/api/v1/devices/dev-1/token",
+    "/api/v1/auth/context"]);
+});
+
+test("parallel reads share one login; token reused until near expiry", async () => {
+  let now = 1000;
+  const { client, station } = await pairedClient({ now: () => now });
+  await Promise.all([client.context(), client.context(), client.context()]);
+  const logins = () => station.state.calls.filter((c) => c.pathname.endsWith("/token")).length;
+  assert.equal(logins(), 1);
+  now += 3000;
+  await client.context();
+  assert.equal(logins(), 1);
+  now += 600; // within the 60 s refresh margin of the 3600 s token
+  await client.context();
+  assert.equal(logins(), 2);
+});
+
+test("a Station restart (tokens dropped) re-proves possession once", async () => {
+  const { client, station } = await pairedClient();
+  await client.context();
+  station.state.tokens.clear();
+  await client.context();
+  assert.equal(station.state.calls.filter((c) => c.pathname.endsWith("/token")).length, 2);
+});
+
+test("revoked device: login refused maps to unauthorized", async () => {
+  const { client, station } = await pairedClient();
+  station.state.devices.clear();
+  await assert.rejects(client.context(), { code: "unauthorized" });
+});
+
+test("context for another device or station is rejected", async () => {
+  const { keyPair, station } = await pairedClient();
+  const wrong = createDeviceClient({ origin: ORIGIN, stationId: "station-2", deviceId: "dev-1",
+    privateKey: keyPair.privateKey, fetchImpl: station.fetchImpl });
+  // Signature over the wrong station id is refused by the Station itself.
+  await assert.rejects(wrong.context(), { code: "unauthorized" });
+});
+
+test("evidence lookups validate input and map 404", async () => {
+  const { client } = await pairedClient();
+  await assert.rejects(client.messageEvidenceByMessageId(""), { code: "invalid_argument" });
+  await assert.rejects(client.messageEvidenceByMessageId("a\r\nb"), { code: "invalid_argument" });
+  await assert.rejects(client.messageEvidenceByMessageId("<x@y>"), { code: "not_found" });
+  await assert.rejects(client.linkAttempts({ limit: 0 }), { code: "invalid_argument" });
+});
+
+test("network errors never leak details", async () => {
+  const keyPair = await generateDeviceKeyPair();
+  const fetchImpl = async () => { throw new Error("secret https://x/?token=abc"); };
+  const error = await pairDevice({ origin: ORIGIN, code: "7K3QZ-9MXR2", label: "x", keyPair, fetchImpl })
+    .catch((e) => e);
+  assert.equal(error.code, "connection_failed");
+  assert.doesNotMatch(error.message, /secret|token/);
+});
+
+test("client construction refuses non-HTTPS origins and bad ids", async () => {
+  const keyPair = await generateDeviceKeyPair();
+  assert.throws(() => createDeviceClient({ origin: "http://127.0.0.1:8080", stationId: "s", deviceId: "d",
+    privateKey: keyPair.privateKey }), { code: "invalid_configuration" });
+  assert.throws(() => createDeviceClient({ origin: ORIGIN, stationId: "s", deviceId: "../x",
+    privateKey: keyPair.privateKey }), { code: "invalid_configuration" });
+});
+
+test("stored pairing records are validated before use", () => {
+  const good = { origin: ORIGIN, stationId: "station-1", deviceId: "dev-1", caSha256: FP,
+    label: "Nav laptop", pairedAtUnix: 1000 };
+  assert.equal(parseStoredPairing(good).host, "192.168.4.1");
+  assert.equal(parseStoredPairing({ ...good, origin: "http://192.168.4.1:8443" }), null);
+  // a Station on 443 is stored as an origin without the port and restores
+  assert.equal(parseStoredPairing({ ...good, origin: "https://station.boat" }).port, 443);
+  assert.equal(parseStoredPairing({ ...good, caSha256: FP.toUpperCase() }), null);
+  assert.equal(parseStoredPairing({ ...good, deviceId: "" }), null);
+  assert.equal(parseStoredPairing(null), null);
+});

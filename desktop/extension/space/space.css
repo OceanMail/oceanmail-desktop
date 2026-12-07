@@ -780,3 +780,34 @@ table.data-table {
 .compact-table tr:last-child th,
 .compact-table tr:last-child td { border-bottom: none; }
 .card-title-row .badge-fixture { margin-left: auto; flex: none; white-space: nowrap; }
+
+/* ==========================================================================
+   First-run welcome page
+   ========================================================================== */
+
+.welcome-hero {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-bottom: 18px;
+}
+.welcome-hero h1 { font-size: 1.7rem; margin-bottom: 6px; }
+.welcome-hero .page-lead { margin: 0; }
+.welcome-icon { width: 72px; height: 72px; flex: none; }
+
+.welcome-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+.welcome-card { margin: 0; }
+.welcome-card h2 { margin-bottom: 6px; }
+.welcome-card p { margin: 0; color: var(--text-muted); line-height: 1.55; }
+
+/* ==========================================================================
+   Station pairing card (ADR-013)
+   ========================================================================== */
+
+.pairing-form input.is-mono { font-family: var(--font-mono); min-width: 360px; }
+.pairing-status:empty { display: none; }

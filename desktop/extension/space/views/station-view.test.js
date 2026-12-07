@@ -166,3 +166,19 @@ test("link and evidence panels render client results and stable errors", async (
   assert.equal(container.querySelector("#station-evidence-result").textContent,
     "Station has no record for that Message-ID.");
 });
+
+test("changing the paired client clears shown results and drops pending reads", async () => {
+  globalThis.document = { createElement: (tag) => new Element(tag) };
+  const container = new Element("main");
+  let release;
+  const slow = new Promise((r) => { release = r; });
+  let client = { link: async () => { await slow; return { summary: "from A" }; } };
+  const view = mountStationView(container, { statusClient: () => client });
+  const pending = container.querySelector("#station-link-btn").listeners.click();
+  client = null;
+  view.resetLinkPanels();
+  release();
+  await pending;
+  assert.equal(container.querySelector("#station-link-result").textContent, "Not checked yet.");
+  assert.equal(container.querySelector("#station-evidence-result").textContent, "Not checked yet.");
+});

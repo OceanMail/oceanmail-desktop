@@ -75,7 +75,7 @@ export async function mountDashboardView(container, isCurrent = () => true) {
 
     <div class="dashboard-grid">
       <div class="card">
-        <div class="card-title-row"><h3>Station connectivity</h3></div>
+        <div class="card-title-row"><h2>Station connectivity</h2></div>
         ${
           model.stationConnectivity.reachable
             ? `<div class="field-grid">
@@ -88,7 +88,7 @@ export async function mountDashboardView(container, isCurrent = () => true) {
       </div>
 
       <div class="card">
-        <div class="card-title-row"><h3>Internet (this device, unverified)</h3></div>
+        <div class="card-title-row"><h2>Internet (this device, unverified)</h2></div>
         <span class="badge ${model.internet.online ? "badge-neutral" : "badge-warning"}">
           ${model.internet.online ? "Unverified — device reports network available" : "Offline"}
         </span>
@@ -100,7 +100,7 @@ export async function mountDashboardView(container, isCurrent = () => true) {
       </div>
 
       <div class="card">
-        <div class="card-title-row"><h3>Queue / progress</h3></div>
+        <div class="card-title-row"><h2>Queue / progress</h2></div>
         ${
           model.queue
             ? `<div class="field-grid">
@@ -121,17 +121,17 @@ export async function mountDashboardView(container, isCurrent = () => true) {
       </div>
 
       <div class="card">
-        <div class="card-title-row"><h3>Grid freshness</h3></div>
+        <div class="card-title-row"><h2>Grid freshness</h2></div>
         <span class="gap-note">Not available yet: the Station does not report Grid or link state.</span>
       </div>
 
       <div class="card">
-        <div class="card-title-row"><h3>Send/receive budgets</h3></div>
+        <div class="card-title-row"><h2>Send/receive budgets</h2></div>
         <span class="gap-note">Not available yet: the Station does not report budgets. Available shows a preview with sample data.</span>
       </div>
 
       <div class="card">
-        <div class="card-title-row"><h3>Storage security</h3></div>
+        <div class="card-title-row"><h2>Storage security</h2></div>
         ${
           model.security
             ? `<div class="field-grid">
@@ -146,7 +146,7 @@ export async function mountDashboardView(container, isCurrent = () => true) {
       </div>
 
       <div class="card">
-        <div class="card-title-row"><h3>Regional/operational data version</h3></div>
+        <div class="card-title-row"><h2>Regional/operational data version</h2></div>
         <span class="gap-note">Not available yet: the Station does not report it.</span>
       </div>
     </div>

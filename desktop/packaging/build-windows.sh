@@ -61,7 +61,12 @@ icotool -c -o "$STAGE/oceanmail.ico" "$WORK"/icons/oceanmail-{16,24,32,48,64,128
 # partial updates apply. See common/distribution.py.
 python3 "$PKG_DIR/common/distribution.py" "$STAGE/thunderbird" "$VERSION"
 
-IFS=. read -r V1 V2 V3 V4 <<< "$VERSION"
+# Windows FILEVERSION needs four numbers (each 0-65535); the extension
+# version has three, so the fourth is the CI build number (ADR-021 +BUILD).
+IFS=. read -r V1 V2 V3 _ <<< "$VERSION"
+BUILD="${OCEANMAIL_BUILD:-0}"
+case "$BUILD" in ''|*[!0-9]*) echo "OCEANMAIL_BUILD must be a number: $BUILD" >&2; exit 1 ;; esac
+V4=$((BUILD % 65536))
 cp "$PKG_DIR/windows/launcher.c" "$STAGE/oceanmail.ico" "$WORK/"
 x86_64-w64-mingw32-windres \
     -DOM_VER_COMMA="$V1,$V2,$V3,$V4" -DOM_VER_STR="\\\"$VERSION\\\"" \

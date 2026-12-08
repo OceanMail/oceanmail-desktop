@@ -74,6 +74,29 @@ const [src, host, port, fp, wrongFp, resolve] = arguments;
   const step = async (name, fn) => {
     try { out[name] = await fn(); } catch (e) { out[name] = { error: String(e) }; }
   };
+  // Diagnostics only (not a check): what a bare channel sees, so an engine
+  // change shows up as data in the log instead of a bare connection_failed.
+  await step("diag", async () => await new Promise((done) => {
+    const { NetUtil } = ChromeUtils.importESModule("resource://gre/modules/NetUtil.sys.mjs");
+    const ch = NetUtil.newChannel({ uri: `https://${host}:${port}/api/v1/health`, loadUsingSystemPrincipal: true });
+    ch.loadFlags |= Ci.nsIRequest.LOAD_BYPASS_CACHE | Ci.nsIRequest.INHIBIT_CACHING | Ci.nsIRequest.LOAD_ANONYMOUS;
+    ch.asyncOpen({
+      QueryInterface: ChromeUtils.generateQI(["nsIStreamListener", "nsIRequestObserver"]),
+      onStartRequest() {},
+      onDataAvailable(r, st, o, c) { NetUtil.readInputStreamToString(st, c); },
+      onStopRequest(r, status) {
+        const d = { status: "0x" + (status >>> 0).toString(16) };
+        let si = null;
+        try { si = ch.securityInfo; d.securityInfo = si ? String(si) : null; } catch (e) { d.securityInfoError = String(e); }
+        for (const k of ["failedCertChain", "handshakeCertificates", "succeededCertChain"]) {
+          try { const c = si && si[k]; d[k] = Array.isArray(c) ? c.length : String(c); } catch (e) { d[k] = "error: " + e; }
+        }
+        try { d.errorCodeString = si && si.errorCodeString; } catch (e) { d.errorCodeString = "error: " + e; }
+        try { d.serverCert = !!(si && si.serverCert); } catch (e) { d.serverCert = "error: " + e; }
+        done(d);
+      }
+    });
+  }));
   await step("wrong", async () => plain(await api.trustStationCa(host, port, wrongFp)));
   await step("trustedBefore", async () => await api.isStationCaTrusted(fp));
   await step("trust", async () => plain(await api.trustStationCa(host, port, fp)));

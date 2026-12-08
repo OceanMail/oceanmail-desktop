@@ -9,6 +9,15 @@ set -euo pipefail
 PKG_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DESKTOP_DIR="$(cd "$PKG_DIR/.." && pwd)"
 VERSION="$(node -p "require('$DESKTOP_DIR/extension/manifest.json').version")"
+# Windows FILEVERSION needs four numbers (each 0-65535); the extension
+# version has three, so the fourth is the CI build number (ADR-021 +BUILD).
+IFS=. read -r V1 V2 V3 _ <<< "$VERSION"
+BUILD="${OCEANMAIL_BUILD:-0}"
+case "$BUILD" in ''|*[!0-9]*) echo "OCEANMAIL_BUILD must be a number: $BUILD" >&2; exit 1 ;; esac
+V4=$((BUILD % 65536))
+# Windows packages carry the four-part version everywhere (file names,
+# Settings > Apps, OceanMail.exe), as the smoke test checks.
+VERSION="$V1.$V2.$V3.$V4"
 TB_VERSION="153.8.0esr"
 TB_FILE="Thunderbird Setup $TB_VERSION.exe"
 TB_URL="https://ftp.mozilla.org/pub/thunderbird/releases/$TB_VERSION/win64/en-US/Thunderbird%20Setup%20$TB_VERSION.exe"
@@ -61,12 +70,6 @@ icotool -c -o "$STAGE/oceanmail.ico" "$WORK"/icons/oceanmail-{16,24,32,48,64,128
 # partial updates apply. See common/distribution.py.
 python3 "$PKG_DIR/common/distribution.py" "$STAGE/thunderbird" "$VERSION"
 
-# Windows FILEVERSION needs four numbers (each 0-65535); the extension
-# version has three, so the fourth is the CI build number (ADR-021 +BUILD).
-IFS=. read -r V1 V2 V3 _ <<< "$VERSION"
-BUILD="${OCEANMAIL_BUILD:-0}"
-case "$BUILD" in ''|*[!0-9]*) echo "OCEANMAIL_BUILD must be a number: $BUILD" >&2; exit 1 ;; esac
-V4=$((BUILD % 65536))
 cp "$PKG_DIR/windows/launcher.c" "$STAGE/oceanmail.ico" "$WORK/"
 x86_64-w64-mingw32-windres \
     -DOM_VER_COMMA="$V1,$V2,$V3,$V4" -DOM_VER_STR="\\\"$VERSION\\\"" \
@@ -84,6 +87,6 @@ for art in sidebar header; do
     convert "$WORK/art/$art.png" -background white -alpha remove -type TrueColor "BMP3:$WORK/art/$art.bmp"
 done
 
-makensis -V2 -DVERSION="$V1.$V2.$V3.$V4" -DSTAGE="$STAGE" -DART="$WORK/art" -DOUTFILE="$DIST/$NAME-setup.exe" \
+makensis -V2 -DVERSION="$VERSION" -DSTAGE="$STAGE" -DART="$WORK/art" -DOUTFILE="$DIST/$NAME-setup.exe" \
     "$PKG_DIR/windows/installer.nsi"
 echo "Built $DIST/$NAME-setup.exe"

@@ -84,6 +84,6 @@ for art in sidebar header; do
     convert "$WORK/art/$art.png" -background white -alpha remove -type TrueColor "BMP3:$WORK/art/$art.bmp"
 done
 
-makensis -V2 -DVERSION="$VERSION" -DSTAGE="$STAGE" -DART="$WORK/art" -DOUTFILE="$DIST/$NAME-setup.exe" \
+makensis -V2 -DVERSION="$V1.$V2.$V3.$V4" -DSTAGE="$STAGE" -DART="$WORK/art" -DOUTFILE="$DIST/$NAME-setup.exe" \
     "$PKG_DIR/windows/installer.nsi"
 echo "Built $DIST/$NAME-setup.exe"

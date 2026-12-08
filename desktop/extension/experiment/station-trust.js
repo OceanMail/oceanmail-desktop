@@ -140,9 +140,16 @@ function probe(host, port) {
   });
 }
 
+// Thunderbird 153 ESR no longer exposes failedCertChain; the certificates
+// the server presented in the failed handshake are handshakeCertificates.
+const CHAIN_FALLBACK = { failedCertChain: "handshakeCertificates" };
+
 function chainOf(securityInfo, which) {
-  const chain = securityInfo && securityInfo[which];
-  return Array.isArray(chain) ? chain : [];
+  for (const key of [which, CHAIN_FALLBACK[which]]) {
+    const chain = key && securityInfo && securityInfo[key];
+    if (Array.isArray(chain) && chain.length > 0) return chain;
+  }
+  return [];
 }
 
 // Every operation runs one at a time, across all extension pages (this

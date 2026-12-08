@@ -85,6 +85,14 @@ test("trusts the presented CA whose fingerprint matches, then verifies", async (
   assert.equal(remaining.length, 0);
 });
 
+test("reads the presented chain from handshakeCertificates (Thunderbird 153 ESR)", async () => {
+  const { api, db } = load([
+    { ok: false, securityInfo: { handshakeCertificates: [cert(FP_SERVER, { selfSigned: false }), cert(FP_CA)] } },
+    { ok: true, securityInfo: { succeededCertChain: [cert(FP_SERVER, { selfSigned: false }), cert(FP_CA)] } }]);
+  assert.deepEqual({ ...(await api.trustStationCa("192.168.4.1", 8443, FP_CA)) }, { ok: true, code: "trusted" });
+  assert.equal(db.added.length, 1);
+});
+
 test("refuses when no presented certificate matches the shown fingerprint", async () => {
   const { api, db } = load([failedWith(cert(FP_SERVER, { selfSigned: false }), cert(FP_OTHER))]);
   assert.equal((await api.trustStationCa("192.168.4.1", 8443, FP_CA)).code, "ca_mismatch");

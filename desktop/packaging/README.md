@@ -8,12 +8,11 @@ Thunderbird.
 
 | Platform | Output | Install |
 |---|---|---|
-| Linux | `oceanmail-desktop_<v>_amd64.deb` | `sudo apt install ./oceanmail-desktop_<v>_amd64.deb` (to `/opt/oceanmail-desktop`) |
 | Linux | `oceanmail-desktop-<v>-linux-x86_64.tar.gz` | unpack, `./install.sh` (per user, `~/.local`); `uninstall.sh [--purge]` |
 | Windows | `OceanMail-Desktop-<v>-windows-x64-setup.exe` | per user, no admin; `%LOCALAPPDATA%\Programs\OceanMail Desktop` |
 | Windows | `OceanMail-Desktop-<v>-windows-x64.zip` | portable folder; run `OceanMail.exe` |
 
-CI (`.github/workflows/desktop-packages.yml`) builds all four, installs each
+CI (`.github/workflows/desktop-packages.yml`) builds all three, installs each
 one, launches it headless, checks `extensions.json` (extension and theme
 active), takes a screenshot of a real window, uninstalls, and uploads the
 packages and screenshots as workflow artifacts. Nothing is published.
@@ -26,9 +25,14 @@ Local builds: `packaging/build-linux.sh` and `packaging/build-windows.sh`
 - OceanMail's own copy of Thunderbird `153.8.0esr`, checksum-pinned
   (Linux: `scripts/fetch-thunderbird.sh`; Windows:
   `windows/thunderbird-win64.sha256`, equal to Mozilla's `SHA256SUMS`).
-  The Mozilla updater (and on Windows the maintenance service) is removed,
-  and `distribution/policies.json` with `DisableAppUpdate` sits inside
-  this copy only. OceanMail packages carry base updates.
+  Mozilla's files, updater included, are untouched (ADR-018), so Mozilla's
+  signed partial updates apply. `distribution/policies.json` (inside this
+  copy only) sets `AppUpdateURL` to the OceanMail update server
+  (`updates.oceanmail.fyi`), which decides which Mozilla ESR build is
+  offered. Update checks need real Internet; offline they simply fail.
+  The update button stays visible. Linux installs per user only (no
+  `.deb`/`/opt`), because the updater must be able to write the install
+  folder.
 - `extension/`: the mandatory OceanMail extension (test files excluded).
 - `theme/`: the OceanMail theme (light, plus a night variant), from the
   `space.css` palette.

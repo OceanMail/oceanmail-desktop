@@ -1,5 +1,5 @@
 {
   "policies": {
-    "DisableAppUpdate": true
+    "AppUpdateURL": "https://updates.oceanmail.fyi/thunderbird/%PRODUCT%/%VERSION%/%BUILD_ID%/%BUILD_TARGET%/%LOCALE%/%CHANNEL%/%OS_VERSION%/update.xml"
   }
 }

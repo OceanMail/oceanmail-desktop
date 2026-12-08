@@ -39,13 +39,11 @@ mkdir -p "$WORK/x" "$WORK/$NAME"
 STAGE="$WORK/$NAME"
 7z x -y -o"$WORK/x" "$VENDOR/$TB_FILE" > /dev/null
 mv "$WORK/x/core" "$STAGE/thunderbird"
-# OceanMail owns updates of its pinned base: no Mozilla updater or
-# maintenance service in OceanMail's copy; update checks disabled by a
-# policy that lives only inside this copy (never machine-wide/registry).
-rm -f "$STAGE/thunderbird/updater.exe" "$STAGE/thunderbird/updater.ini" \
-      "$STAGE/thunderbird/update-settings.ini" "$STAGE/thunderbird/maintenanceservice.exe" \
-      "$STAGE/thunderbird/maintenanceservice_installer.exe"
-rm -rf "$STAGE/thunderbird/uninstall"
+# ADR-018: Mozilla's files, updater and maintenance service included,
+# stay untouched so Mozilla's partial updates apply. The per-user
+# installer never installs the maintenance service. A policy inside this
+# copy only (never machine-wide/registry) points the updater at the
+# OceanMail update server.
 mkdir -p "$STAGE/thunderbird/distribution"
 cp "$PKG_DIR/common/policies.json" "$STAGE/thunderbird/distribution/policies.json"
 

@@ -1,12 +1,16 @@
 #!/usr/bin/env node
-// Wraps `web-ext lint` to tolerate exactly one documented false positive:
-// MANIFEST_FIELD_PRIVILEGED on /experiment_apis. web-ext's addons-linter
+// Wraps `web-ext lint` to tolerate exactly two documented false positives.
+// (1) MANIFEST_FIELD_PRIVILEGED on /experiment_apis. web-ext's addons-linter
 // treats any `experiment_apis` manifest key as requiring AMO privileged
 // signing, which is correct for extensions distributed through
 // addons.mozilla.org but not for OceanMail Desktop's mandatory,
 // self-distributed extension — this Thunderbird build allows experiment_apis
 // unsigned because extensions.experiments.enabled defaults true (see
-// docs/THUNDERBIRD_BASELINE.md). All other errors still fail the build.
+// docs/THUNDERBIRD_BASELINE.md).
+// (2) MANIFEST_UPDATE_URL in manifest.json: AMO-hosted add-ons may not set
+// gecko.update_url, but the OceanMail extension is self-distributed and
+// updates from the OceanMail update server by design (ADR-018, decision 5).
+// All other errors still fail the build.
 //
 // Passing --privileged to web-ext instead of this wrapper trades this one
 // tolerated error for two different ones (PRIVILEGED_FEATURES_REQUIRED,
@@ -30,10 +34,12 @@ import { promisify } from "node:util";
 const execFileAsync = promisify(execFile);
 const WEB_EXT_BIN = fileURLToPath(new URL("../node_modules/web-ext/bin/web-ext.js", import.meta.url));
 
-const TOLERATED_ERROR = {
-  code: "MANIFEST_FIELD_PRIVILEGED",
-  instancePath: "/experiment_apis"
-};
+const TOLERATED_ERRORS = [
+  { code: "MANIFEST_FIELD_PRIVILEGED", instancePath: "/experiment_apis" },
+  { code: "MANIFEST_UPDATE_URL", file: "manifest.json" }
+];
+const isTolerated = (e) =>
+  TOLERATED_ERRORS.some((t) => Object.entries(t).every(([key, value]) => e[key] === value));
 
 let stdout;
 try {
@@ -56,14 +62,14 @@ try {
 
 const report = JSON.parse(stdout);
 const untoleratedErrors = report.errors.filter(
-  (e) => !(e.code === TOLERATED_ERROR.code && e.instancePath === TOLERATED_ERROR.instancePath)
+  (e) => !isTolerated(e)
 );
 
 for (const w of report.warnings) {
   console.log(`WARNING ${w.code}: ${w.message}`);
 }
 for (const e of report.errors) {
-  const tolerated = e.code === TOLERATED_ERROR.code && e.instancePath === TOLERATED_ERROR.instancePath;
+  const tolerated = isTolerated(e);
   console.log(`${tolerated ? "TOLERATED ERROR" : "ERROR"} ${e.code}: ${e.message}`);
 }
 

@@ -88,7 +88,7 @@ const [src, host, port, fp, wrongFp, resolve] = arguments;
         const d = { status: "0x" + (status >>> 0).toString(16) };
         let si = null;
         try { si = ch.securityInfo; d.securityInfo = si ? String(si) : null; } catch (e) { d.securityInfoError = String(e); }
-        for (const k of ["failedCertChain", "succeededCertChain"]) {
+        for (const k of ["failedCertChain", "handshakeCertificates", "succeededCertChain"]) {
           try { const c = si && si[k]; d[k] = Array.isArray(c) ? c.length : String(c); } catch (e) { d[k] = "error: " + e; }
         }
         try { d.errorCodeString = si && si.errorCodeString; } catch (e) { d.errorCodeString = "error: " + e; }

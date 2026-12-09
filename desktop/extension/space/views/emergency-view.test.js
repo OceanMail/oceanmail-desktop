@@ -142,3 +142,108 @@ test("the ordinary fallback opens compose but labels itself ordinary mail, never
     "the ordinary fallback subject must never present as Emergency OMail"
   );
 });
+
+// Selecting a situation re-renders the whole view, so every lookup below goes
+// back to the container rather than holding on to a node from an earlier render.
+function selectSituation(container, index) {
+  const button = container.querySelector("#emergency-templates").children[index];
+  button.listeners.click();
+  return button.textContent;
+}
+
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+test("reselecting a situation replaces the local draft with the second one and still opens no compose window", () => {
+  const { container, calls } = mount();
+
+  const first = selectSituation(container, 0);
+  const second = selectSituation(container, 2);
+  assert.notEqual(first, second, "the two synthetic selections must differ");
+
+  const draft = container.querySelector("#emergency-draft-text");
+  assert.equal(draft.hidden, false, "the draft preview stays visible after reselecting");
+  assert.ok(
+    draft.value.includes(second.toUpperCase()),
+    "the preview must name the second situation"
+  );
+  assert.ok(
+    !draft.value.includes(first.toUpperCase()),
+    "the preview must not keep the first situation"
+  );
+  // The local / NOT SENT labelling survives the reselection.
+  assert.match(draft.value, /LOCAL DRAFT\b.*NOT SENT/i);
+
+  const hint = container.querySelector("#emergency-draft-hint").textContent;
+  assert.ok(hint.includes(second), "the hint must name the second situation");
+  assert.ok(!hint.includes(first), "the hint must not keep the first situation");
+  assert.match(hint, /local only/i);
+
+  // Exactly the second situation is marked as chosen.
+  const buttons = container.querySelector("#emergency-templates").children;
+  const pressed = buttons.filter((button) => button.attributes["aria-pressed"] === "true");
+  assert.deepEqual(
+    pressed.map((button) => button.textContent),
+    [second]
+  );
+
+  assert.equal(calls.length, 0, "changing situation must not open a compose window");
+});
+
+test("the ordinary fallback after a reselection makes one compose call for the second situation as ordinary mail", async () => {
+  const { container, calls } = mount();
+
+  const first = selectSituation(container, 0);
+  const second = selectSituation(container, 2);
+  assert.equal(calls.length, 0, "no compose call before the fallback is clicked");
+
+  await container.querySelector("#emergency-ordinary-btn").listeners.click();
+
+  assert.equal(calls.length, 1, "the fallback must make exactly one compose call");
+  const { subject, plainTextBody } = calls[0];
+
+  // Subject and body both name the second situation, never the first.
+  assert.ok(subject.includes(second), "the subject must name the second situation");
+  assert.ok(!subject.includes(first), "the subject must not name the first situation");
+  assert.match(plainTextBody, new RegExp(`Situation: ${escapeRegExp(second)}\\n`));
+  assert.ok(!plainTextBody.includes(first), "the body must not name the first situation");
+
+  // Both present the message as ordinary mail, never as Emergency OMail.
+  assert.match(subject, /ordinary mail\b.*not Emergency OMail/i);
+  assert.doesNotMatch(subject, /^\s*EMERGENCY/i);
+  assert.match(plainTextBody, /^THIS IS ORDINARY EMAIL\. It is NOT OceanMail Emergency OMail/);
+  assert.doesNotMatch(plainTextBody, /EMERGENCY OMAIL \(LOCAL DRAFT/i);
+  // Every mention of Emergency OMail in the fallback is a denial of it.
+  for (const text of [subject, plainTextBody]) {
+    const mentions = text.match(/Emergency OMail/gi) ?? [];
+    const denials = text.match(/not (OceanMail )?Emergency OMail/gi) ?? [];
+    assert.equal(mentions.length, denials.length, "Emergency OMail may only appear negated");
+  }
+});
+
+test("a rejected compose call shows a visible failure and is not retried", async () => {
+  const { container, calls } = mount();
+
+  // Same spy as installComposeSpy, but Thunderbird refuses to open compose.
+  globalThis.browser.compose.beginNew = async (_tabId, details) => {
+    calls.push(details);
+    throw new Error("synthetic compose rejection");
+  };
+
+  selectSituation(container, 0);
+  const second = selectSituation(container, 2);
+
+  // The click handler must settle on its own: the rejection may not escape it.
+  await container.querySelector("#emergency-ordinary-btn").listeners.click();
+  // Let any queued follow-up work run before counting compose attempts.
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(calls.length, 1, "a rejected compose call must not be retried");
+  assert.ok(calls[0].subject.includes(second), "the one attempt was for the second situation");
+
+  const result = container.querySelector("#emergency-ordinary-result").textContent;
+  assert.match(result, /^Failed: synthetic compose rejection$/);
+  assert.doesNotMatch(result, /Opened native compose/i, "a failure must not read as opened");
+  assert.doesNotMatch(result, /Opening native compose/i, "the in-progress text must not linger");
+});

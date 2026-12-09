@@ -1,6 +1,7 @@
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { mountSentStatusView } from "./sent-status-view.js";
+import { getSentStatusFixturesForAccount } from "../fixtures/sent-status-fixtures.js";
 
 // Minimal DOM test double (same approach as available-view.test.js). It
 // verifies control state and the truthful/account-privacy guarantees this view
@@ -201,10 +202,14 @@ for (const [email, expectedRows] of Object.entries(EXPECTED_STATE_BADGES)) {
       assert.equal(badges[0].textContent, expectedBadge, `wrong State badge for row "${subject}"`);
     }
 
-    // Belt and braces: across the whole table, "Delivered" appears in State
-    // cells only as many times as the fixtures genuinely have delivered rows.
+    // Belt and braces: across every cell of every row (not only State
+    // cells), a "Delivered" badge appears only as many times as the fixtures
+    // genuinely have delivered rows.
+    for (const row of rows) {
+      assert.ok(row.children[stateColumn], "every row must have a State cell");
+    }
     const deliveredBadges = rows
-      .flatMap((row) => descendants(row.children[stateColumn] ?? new Element("td")))
+      .flatMap((row) => descendants(row))
       .filter((node) => isBadge(node) && node.textContent === "Delivered");
     const expectedDelivered = expectedRows.filter(([, badge]) => badge === "Delivered");
     assert.equal(
@@ -214,3 +219,124 @@ for (const [email, expectedRows] of Object.entries(EXPECTED_STATE_BADGES)) {
     );
   });
 }
+
+// --- Progress and Evidence cells per fixture row (#74) ----------------------
+//
+// Both cells are written with innerHTML, which the stub stores verbatim
+// without parsing. cellText() strips the tags so a row's rendered text can be
+// compared with its own fixture.
+
+function cellText(cell) {
+  return (cell.html ?? cell.textContent).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+}
+
+async function renderedRows(email) {
+  installFetchTripwire();
+  const container = new Element("main");
+  await mountSentStatusView(container, { email, name: "Account" });
+  const columns = {
+    subject: columnIndex(container, "Subject"),
+    state: columnIndex(container, "State"),
+    progress: columnIndex(container, "Progress"),
+    evidence: columnIndex(container, "Evidence")
+  };
+  const rows = container.querySelector("#sent-status-tbody").children;
+  const bySubject = (subject) => {
+    const matches = rows.filter((row) => row.children[columns.subject]?.textContent.startsWith(subject));
+    assert.equal(matches.length, 1, `expected exactly one row with subject "${subject}"`);
+    return matches[0];
+  };
+  return { rows, columns, bySubject };
+}
+
+const EXPECTED_PROGRESS = [
+  ["ship@station.test", "Weather report", "0%"],
+  ["ship@station.test", "Arrival notice", "100%"],
+  ["bob@station.test", "Parts request", "42%"],
+  ["bob@station.test", "Engine photo", "100%"]
+];
+
+for (const [email, subject, expected] of EXPECTED_PROGRESS) {
+  test(`Progress cell for "${subject}" shows ${expected}, from its own fixture row`, async () => {
+    const { columns, bySubject } = await renderedRows(email);
+    const cell = bySubject(subject).children[columns.progress];
+    assert.ok(cell, `row "${subject}" must have a Progress cell`);
+    assert.equal(cellText(cell), expected);
+    assert.match(cell.html, new RegExp(`width:${expected}`), "the bar width matches the label");
+  });
+}
+
+test("Evidence cell: Engine photo (remotely accepted) has no confirmed receipt", async () => {
+  const { columns, bySubject } = await renderedRows("bob@station.test");
+  const text = cellText(bySubject("Engine photo").children[columns.evidence]);
+  assert.match(text, /Confirmed receipt: not yet available/);
+  assert.doesNotMatch(text, /Confirmed transport\/delivery: not yet available/, "transport time is recorded for this row");
+  assert.doesNotMatch(text, /Waiting:/);
+});
+
+test("Evidence cell: Weather report (waiting) has no transport/delivery and shows its waiting reason", async () => {
+  const { columns, bySubject } = await renderedRows("ship@station.test");
+  const text = cellText(bySubject("Weather report").children[columns.evidence]);
+  assert.match(text, /Left local queue: —/);
+  assert.match(text, /Confirmed transport\/delivery: not yet available/);
+  assert.match(text, /Confirmed receipt: not yet available/);
+  assert.match(text, /Waiting: Waiting for next Grid opportunity/);
+});
+
+test("Evidence cell: Arrival notice (delivered) shows recorded times, none 'not yet available'", async () => {
+  const { columns, bySubject } = await renderedRows("ship@station.test");
+  const text = cellText(bySubject("Arrival notice").children[columns.evidence]);
+  assert.doesNotMatch(text, /not yet available/);
+  assert.doesNotMatch(text, /Left local queue: —/);
+});
+
+// The weaker states have no fixture row. Fixtures are out of scope for #74,
+// so these tests reuse a real fixture row and temporarily change its state
+// (the fixture arrays are frozen; their row objects are not), restoring it in
+// `finally` so no other test sees the change.
+async function withRowState(email, subject, state, fn) {
+  const row = getSentStatusFixturesForAccount(email).find((r) => r.subject === subject);
+  assert.ok(row, `fixture row "${subject}" must exist`);
+  const saved = { state: row.state, bytesTotal: row.bytesTotal, bytesTransferred: row.bytesTransferred };
+  row.state = state;
+  // Without byte evidence the Progress cell depends on state alone.
+  row.bytesTotal = null;
+  row.bytesTransferred = null;
+  try {
+    return await fn();
+  } finally {
+    Object.assign(row, saved);
+  }
+}
+
+const WEAKER_STATE_LABELS = [
+  ["left_local_queue", "Left local queue — downstream unconfirmed"],
+  ["failed", "Failed"],
+  ["cancelled", "Cancelled"],
+  ["unknown", "Unknown / unconfirmed"],
+  // Unrecognised state: the STATE_LABEL fallback shows the raw state.
+  ["some_future_state", "some_future_state"]
+];
+
+for (const [state, label] of WEAKER_STATE_LABELS) {
+  test(`state "${state}" renders exactly "${label}", never Delivered or 100%`, async () => {
+    await withRowState("ship@station.test", "Weather report", state, async () => {
+      const { rows, columns, bySubject } = await renderedRows("ship@station.test");
+      const row = bySubject("Weather report");
+      const badges = descendants(row.children[columns.state]).filter(isBadge);
+      assert.equal(badges.length, 1);
+      assert.equal(badges[0].textContent, label);
+      assert.equal(cellText(row.children[columns.progress]), "Not measured");
+      // Only the genuinely delivered Arrival notice row is Delivered.
+      const delivered = rows.flatMap((r) => descendants(r)).filter((n) => isBadge(n) && n.textContent === "Delivered");
+      assert.equal(delivered.length, 1);
+    });
+  });
+}
+
+test("the fixture row is restored after a state override", async () => {
+  const row = getSentStatusFixturesForAccount("ship@station.test").find((r) => r.subject === "Weather report");
+  assert.equal(row.state, "queued");
+  assert.equal(row.bytesTotal, 4200);
+  assert.equal(row.bytesTransferred, 0);
+});

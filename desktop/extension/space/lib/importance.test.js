@@ -72,3 +72,34 @@ test("real native-message metadata always wins outright over a legacy fixture fi
   const result = normalizeImportance({ nativePriority: "high", important: false });
   assert.deepEqual(result, { state: "important", source: "native-message" });
 });
+
+// --- Important is display-only (Decision 0009, Desktop #106) ----------------
+
+const TRANSPORT_LIKE_KEYS = [
+  "transportClass", "priority", "band", "precedence", "queue", "queuePosition",
+  "credits", "quota", "cost", "order", "sortKey", "emergency"
+];
+
+test("normalizeImportance returns only {state, source}: nothing that could feed transport, queue or accounting", () => {
+  const inputs = [
+    undefined, null, {}, { important: true }, { important: false }, { important: null },
+    { nativePriority: "highest" }, { nativePriority: "high" }, { nativePriority: "normal" },
+    { nativePriority: "lowest" }, { nativePriority: "urgent" },
+    { important: true, transportClass: "ordinary", firstSeenUnix: 5 }
+  ];
+  for (const input of inputs) {
+    const out = normalizeImportance(input);
+    assert.deepEqual(Object.keys(out).sort(), ["source", "state"], JSON.stringify(input));
+    for (const key of TRANSPORT_LIKE_KEYS) {
+      assert.ok(!(key in out), `${key} must not appear in the output`);
+    }
+    assert.ok(["important", "ordinary", "unknown"].includes(out.state));
+  }
+});
+
+test("normalizeImportance does not modify the message it reads", () => {
+  const input = { important: true, nativePriority: "high", transportClass: "ordinary", firstSeenUnix: 7 };
+  const before = JSON.stringify(input);
+  normalizeImportance(input);
+  assert.equal(JSON.stringify(input), before);
+});

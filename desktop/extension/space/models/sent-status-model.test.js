@@ -175,3 +175,86 @@ test("combineSentStatusRows marks fixture rows and applies display ordering acro
   assert.equal(combined[0].isFixture, true, "fixture rows must always be marked");
   assert.equal(combined[1].isFixture, false);
 });
+
+// --- Important is display-only (Decision 0009, Desktop #106) ----------------
+
+const IMPORTANCE_VARIANTS = [
+  { important: true },
+  { important: false },
+  { important: null },
+  { nativePriority: "highest" },
+  { nativePriority: "low" }
+];
+
+function withImportance(base, variant) {
+  const copy = { ...base };
+  delete copy.important;
+  delete copy.nativePriority;
+  return { ...copy, ...variant };
+}
+
+test("rows that differ only in Important keep the same sort order, for every Important assignment", () => {
+  const base = [
+    row({ id: "o-300", transportClass: "ordinary", firstSeenUnix: 300 }),
+    row({ id: "u-100", transportClass: "unclassified", firstSeenUnix: 100 }),
+    row({ id: "e-500", transportClass: "emergency", firstSeenUnix: 500 }),
+    row({ id: "o-tie-a", transportClass: "ordinary", firstSeenUnix: 200 }),
+    row({ id: "o-tie-b", transportClass: "ordinary", firstSeenUnix: 200 })
+  ];
+  const expected = sortForDisplay(base).map((r) => r.id);
+  assert.deepEqual(expected, ["e-500", "u-100", "o-tie-a", "o-tie-b", "o-300"]);
+
+  // Every combination of the five variants over the five rows (5^5 = 3125).
+  const n = IMPORTANCE_VARIANTS.length;
+  for (let combo = 0; combo < n ** base.length; combo++) {
+    let rest = combo;
+    const rows = base.map((r) => {
+      const variant = IMPORTANCE_VARIANTS[rest % n];
+      rest = Math.floor(rest / n);
+      return withImportance(r, variant);
+    });
+    assert.deepEqual(sortForDisplay(rows).map((r) => r.id), expected, `combination ${combo}`);
+  }
+});
+
+test("rows that differ only in Important keep the same next actions", () => {
+  for (const state of ["queued", "transmitting", "left_local_queue", "remote_accepted", "delivered", "failed", "cancelled", "unknown"]) {
+    const expected = validNextActions(row({ state }));
+    for (const variant of IMPORTANCE_VARIANTS) {
+      assert.deepEqual(validNextActions(withImportance(row({ state }), variant)), expected, `${state} ${JSON.stringify(variant)}`);
+    }
+  }
+});
+
+test("combineSentStatusRows keeps state, transport class and order when only Important differs", () => {
+  const real = [row({ id: "real", transportClass: "unclassified", firstSeenUnix: 50, state: "left_local_queue" })];
+  const fixture = [
+    row({ id: "fx-1", transportClass: "ordinary", firstSeenUnix: 10, state: "queued" }),
+    row({ id: "fx-2", transportClass: "ordinary", firstSeenUnix: 90, state: "delivered" })
+  ];
+  const baseline = combineSentStatusRows(real, fixture).map((r) => [r.id, r.state, r.transportClass]);
+  for (const variant of IMPORTANCE_VARIANTS) {
+    const flipped = fixture.map((r, i) => (i === 1 ? withImportance(r, variant) : r));
+    assert.deepEqual(combineSentStatusRows(real, flipped).map((r) => [r.id, r.state, r.transportClass]), baseline);
+  }
+});
+
+test("sortForDisplay and validNextActions never read Important or native priority", () => {
+  const read = new Set();
+  const spy = (r) =>
+    new Proxy(r, {
+      get(target, key, receiver) {
+        read.add(key);
+        return Reflect.get(target, key, receiver);
+      }
+    });
+  const rows = [
+    spy(row({ id: "a", important: true, nativePriority: "high", firstSeenUnix: 2 })),
+    spy(row({ id: "b", important: false, firstSeenUnix: 1, transportClass: "emergency" })),
+    spy(row({ id: "c", important: null, firstSeenUnix: 3 }))
+  ];
+  sortForDisplay(rows);
+  rows.forEach(validNextActions);
+  assert.ok(!read.has("important"), "important must not be read");
+  assert.ok(!read.has("nativePriority"), "nativePriority must not be read");
+});

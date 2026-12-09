@@ -162,7 +162,11 @@ async function mountStationPage(root) {
         deviceClient = client;
         // Results shown so far belong to the previous Station (or to none).
         stationView.resetLinkPanels();
-        if (dashboardSectionGeneration > 0) renderStationDashboardSection();
+        if (dashboardSectionGeneration > 0) {
+          renderStationDashboardSection().catch((err) => {
+            console.error("[OceanMail] re-render after pairing change failed:", err);
+          });
+        }
       }
     });
   }

@@ -59,36 +59,53 @@ export async function mountWatchView(container, isCurrent = () => true, { status
 }
 
 // Reads link and recent attempts in parallel. Each read fails on its own;
-// the Station's state is the first failure's kind, if any.
+// the Station tile shows the most actionable failure (ERROR_RANK), so a
+// 403 on one read is not hidden by a network failure on the other.
 async function readStation(client) {
   const [link, attempts] = await Promise.all([
-    settle(() => client.link()),
-    settle(() => client.linkAttempts({ limit: WATCH_ATTEMPT_LIMIT }))
+    settle("link", () => client.link()),
+    settle("linkAttempts", () => client.linkAttempts({ limit: WATCH_ATTEMPT_LIMIT }))
   ]);
-  const failed = [link, attempts].find((r) => r.error);
+  const kinds = [link, attempts].filter((r) => r.error).map((r) => errorKind(r.error));
+  kinds.sort((a, b) => ERROR_RANK.indexOf(a) - ERROR_RANK.indexOf(b));
   return {
-    state: failed ? errorKind(failed.error) : "ok",
+    state: kinds[0] ?? "ok",
     link: link.value ?? null,
     attempts: attempts.value ?? null
   };
 }
 
-async function settle(read) {
+async function settle(name, read) {
   try {
     return { value: await read() };
   } catch (error) {
+    // Device-client errors carry only a code (no URLs or headers); log the
+    // code, or the error class for an uncoded local failure.
+    console.warn(`[OceanMail] Watch: ${name} failed: ${error?.code ?? error?.name ?? "unknown"}`);
     return { error };
   }
 }
 
+// Most actionable first: an authorization problem needs an admin, an
+// unreachable Station needs the network, a Station error needs the Station,
+// and a local error never reached the Station at all.
+const ERROR_RANK = Object.freeze(["unauthorized", "forbidden", "unreachable", "error", "local"]);
+
 // Device-client failure codes (station/device-pairing.js) to Watch states.
+// An error without a code (e.g. signing with a bad local key, or a bug)
+// never reached the Station, so it is "local", not a Station error.
 export function errorKind(err) {
   switch (err && err.code) {
     case "unauthorized":
+      return "unauthorized";
     case "forbidden":
-      return "auth";
+      return "forbidden";
     case "connection_failed":
       return "unreachable";
+    case undefined:
+    case null:
+    case "":
+      return "local";
     default:
       return "error";
   }
@@ -97,12 +114,19 @@ export function errorKind(err) {
 const STATION_TILE = Object.freeze({
   not_paired: { value: "Not paired", sub: "Pair this computer with the Station on this page." },
   ok: { value: "Reachable (paired)", sub: "Link status read through this computer's pairing." },
-  auth: {
+  // device-pairing.js authedGet has already re-proved possession once, so
+  // a 401 here usually means the Station no longer accepts this device.
+  unauthorized: {
     value: "Not authorized",
-    sub: "The Station refused this computer's credential or permission (401/403). A Station admin must grant station_status_read."
+    sub: "The Station refused this computer's credential (401). It may have been revoked; pair this computer again."
+  },
+  forbidden: {
+    value: "Not authorized",
+    sub: "This computer's credential lacks a Station permission (403). A Station admin must grant station_status_read."
   },
   unreachable: { value: "Unreachable", sub: "Paired, but the Station did not answer." },
-  error: { value: "Station error", sub: "The Station answered with an error or a response that failed validation." }
+  error: { value: "Station error", sub: "The Station answered with an error or a response that failed validation." },
+  local: { value: "Not read", sub: "This computer could not make the request (a local error); the Station was not reached." }
 });
 
 export function renderWatch(station, { internetOnline, nowUnix }) {
@@ -204,6 +228,8 @@ function attemptsTile(station, nowUnix) {
 }
 
 function ago(unix, nowUnix) {
+  // A Station clock ahead of this computer's must not read as "just now".
+  if (unix - nowUnix > 60) return "in the future (clocks disagree)";
   const s = Math.max(0, nowUnix - unix);
   if (s < 60) return `${s}s ago`;
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;

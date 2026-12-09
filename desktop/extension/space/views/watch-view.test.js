@@ -169,20 +169,34 @@ test("paired: an empty Station reports no attempts rather than an error", async 
   assert.ok(container.innerHTML.includes("None recorded"));
 });
 
-for (const code of ["unauthorized", "forbidden"]) {
-  test(`HTTP error: ${code} is shown as an authorization problem, not unreachable`, async () => {
-    forbidFetch();
-    const client = fakeClient({ link: async () => { throw codeError(code); } });
-    const container = { innerHTML: "" };
+test("HTTP error: 401 is an authorization problem that points at re-pairing", async () => {
+  forbidFetch();
+  const client = fakeClient({ link: async () => { throw codeError("unauthorized"); } });
+  const container = { innerHTML: "" };
 
-    await mountWatchView(container, () => true, { statusClient: client });
+  await mountWatchView(container, () => true, { statusClient: client });
 
-    const html = container.innerHTML;
-    assert.ok(html.includes('data-station-state="auth"'));
-    assert.ok(html.includes("Not authorized"));
-    assert.ok(!html.includes("Unreachable"));
-  });
-}
+  const html = container.innerHTML;
+  assert.ok(html.includes('data-station-state="unauthorized"'));
+  assert.ok(html.includes("Not authorized"));
+  assert.ok(html.includes("(401)"));
+  assert.ok(html.includes("pair this computer again"));
+  assert.ok(!html.includes("Unreachable"));
+});
+
+test("HTTP error: 403 is an authorization problem that points at the missing permission", async () => {
+  forbidFetch();
+  const client = fakeClient({ link: async () => { throw codeError("forbidden"); } });
+  const container = { innerHTML: "" };
+
+  await mountWatchView(container, () => true, { statusClient: client });
+
+  const html = container.innerHTML;
+  assert.ok(html.includes('data-station-state="forbidden"'));
+  assert.ok(html.includes("Not authorized"));
+  assert.ok(html.includes("station_status_read"));
+  assert.ok(!html.includes("Unreachable"));
+});
 
 test("HTTP error: a Station 5xx is a Station error, distinct from auth and unreachable", async () => {
   forbidFetch();
@@ -216,10 +230,102 @@ test("network failure: shown as unreachable, distinct from authorization", async
 });
 
 test("errorKind maps device-client failure codes", () => {
-  assert.equal(errorKind(codeError("unauthorized")), "auth");
-  assert.equal(errorKind(codeError("forbidden")), "auth");
+  assert.equal(errorKind(codeError("unauthorized")), "unauthorized");
+  assert.equal(errorKind(codeError("forbidden")), "forbidden");
   assert.equal(errorKind(codeError("connection_failed")), "unreachable");
   assert.equal(errorKind(codeError("invalid_response")), "error");
-  assert.equal(errorKind(new Error("boom")), "error");
-  assert.equal(errorKind(null), "error");
+  assert.equal(errorKind(codeError("rate_limited")), "error");
+  assert.equal(errorKind(new Error("boom")), "local");
+  assert.equal(errorKind(new TypeError("x")), "local");
+  assert.equal(errorKind(null), "local");
+});
+
+// --- Mixed failures, local errors, radio and link states (review on #84) ----
+
+test("mixed failures: an authorization problem outranks a network failure on the other read", async () => {
+  forbidFetch();
+  for (const [linkCode, attemptsCode] of [["connection_failed", "forbidden"], ["forbidden", "connection_failed"]]) {
+    const client = fakeClient({
+      link: async () => { throw codeError(linkCode); },
+      linkAttempts: async () => { throw codeError(attemptsCode); }
+    });
+    const container = { innerHTML: "" };
+    await mountWatchView(container, () => true, { statusClient: client });
+    assert.ok(container.innerHTML.includes('data-station-state="forbidden"'), `${linkCode} + ${attemptsCode}`);
+  }
+});
+
+test("mixed failures: unreachable outranks a Station error, and 401 outranks 403", async () => {
+  forbidFetch();
+  const cases = [
+    [["unavailable", "connection_failed"], "unreachable"],
+    [["forbidden", "unauthorized"], "unauthorized"],
+    [["invalid_response", "unavailable"], "error"]
+  ];
+  for (const [[linkCode, attemptsCode], expected] of cases) {
+    const client = fakeClient({
+      link: async () => { throw codeError(linkCode); },
+      linkAttempts: async () => { throw codeError(attemptsCode); }
+    });
+    const container = { innerHTML: "" };
+    await mountWatchView(container, () => true, { statusClient: client });
+    assert.ok(container.innerHTML.includes(`data-station-state="${expected}"`), `${linkCode} + ${attemptsCode}`);
+  }
+});
+
+test("local error: an uncoded failure says the Station was not reached, not a Station error", async () => {
+  forbidFetch();
+  const client = fakeClient({
+    link: async () => { throw new TypeError("subtle.sign failed"); },
+    linkAttempts: async () => { throw new TypeError("subtle.sign failed"); }
+  });
+  const container = { innerHTML: "" };
+
+  await mountWatchView(container, () => true, { statusClient: client });
+
+  const html = container.innerHTML;
+  assert.ok(html.includes('data-station-state="local"'));
+  assert.ok(html.includes("the Station was not reached"));
+  assert.ok(!html.includes("Station error"));
+});
+
+test("radio states are labelled honestly", async () => {
+  forbidFetch();
+  const snapshot = (ptt) => ({ observed_at_unix: NOW, frequency_hz: 7000000, mode: "USB", ptt_active: ptt, command_errors: [] });
+  const cases = [
+    [{ observer: "not_configured", last_snapshot: null, consecutive_failures: 0, last_error: null }, "Radio: not observed"],
+    [{ observer: "rigctld_read_only", last_snapshot: null, consecutive_failures: 2, last_error: "x" }, "Radio: no reading yet"],
+    [{ observer: "rigctld_read_only", last_snapshot: snapshot(true), consecutive_failures: 0, last_error: null }, "Radio: transmitting"],
+    [{ observer: "rigctld_read_only", last_snapshot: snapshot(false), consecutive_failures: 0, last_error: null }, "Radio: PTT off"],
+    [{ observer: "rigctld_read_only", last_snapshot: snapshot(null), consecutive_failures: 0, last_error: null }, "Radio: PTT unknown"],
+    [{ observer: "rigctld_read_only", last_snapshot: snapshot(false), consecutive_failures: 3, last_error: "x" }, "Radio: PTT off (stale)"]
+  ];
+  for (const [radio, expected] of cases) {
+    const client = fakeClient({ link: async () => ({ ...LINK, radio }) });
+    const container = { innerHTML: "" };
+    await mountWatchView(container, () => true, { statusClient: client });
+    assert.ok(container.innerHTML.includes(expected), expected);
+  }
+});
+
+test("no transport recorder is reported as such, not as zero attempts", async () => {
+  forbidFetch();
+  const client = fakeClient({ link: async () => ({ ...LINK, transport_recorder_present: false, remote_systems: [] }) });
+  const container = { innerHTML: "" };
+
+  await mountWatchView(container, () => true, { statusClient: client });
+
+  assert.ok(container.innerHTML.includes("No recorder"));
+  assert.ok(container.innerHTML.includes("No attempt recorded"));
+});
+
+test("a Station timestamp ahead of this computer's clock is not shown as recent", async () => {
+  forbidFetch();
+  const future = { ...LINK.remote_systems[0], last_started_at_unix: NOW + 3600 };
+  const client = fakeClient({ link: async () => ({ ...LINK, remote_systems: [future] }) });
+  const container = { innerHTML: "" };
+
+  await mountWatchView(container, () => true, { statusClient: client });
+
+  assert.ok(container.innerHTML.includes("in the future (clocks disagree)"));
 });

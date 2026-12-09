@@ -50,6 +50,7 @@ import { combineSentStatusRows, validNextActions } from "../models/sent-status-m
 import { getSentStatusFixturesForAccount } from "../fixtures/sent-status-fixtures.js";
 import { normalizeImportance } from "../lib/importance.js";
 import { formatBytes, formatTimestamp } from "../lib/freshness.js";
+import { escapeHtml } from "../lib/html.js";
 
 const STATE_BADGE = {
   queued: "badge-info",
@@ -234,10 +235,4 @@ function textCell(text, nowrap = false) {
   if (nowrap) td.className = "is-nowrap";
   td.textContent = text;
   return td;
-}
-
-function escapeHtml(text) {
-  const div = document.createElement("div");
-  div.textContent = String(text);
-  return div.innerHTML;
 }

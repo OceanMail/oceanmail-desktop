@@ -13,6 +13,7 @@ import { createAvailablePlanner } from "../models/available-planner.js";
 import { getAvailableFixturesForAccount } from "../fixtures/available-fixtures.js";
 import { normalizeImportance } from "../lib/importance.js";
 import { formatBytes, formatDuration, formatTimestamp } from "../lib/freshness.js";
+import { escapeHtml } from "../lib/html.js";
 
 /**
  * @param {HTMLElement} container
@@ -302,10 +303,4 @@ export function mountAvailableView(container, account) {
   }
 
   return { planner };
-}
-
-function escapeHtml(text) {
-  const div = document.createElement("div");
-  div.textContent = String(text);
-  return div.innerHTML;
 }

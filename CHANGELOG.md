@@ -6,6 +6,10 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 
 ## [Unreleased]
 
+### Changed
+
+- Space views share one tested `escapeHtml` helper (`desktop/extension/space/lib/html.js`, #67). It escapes `& < > " '`.
+
 ## [0.3.6] — baseline, 2026-12-07 (not tagged)
 
 Version history starts here. Earlier changes are recorded in the git log and merged pull requests.

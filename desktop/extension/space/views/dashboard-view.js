@@ -6,6 +6,7 @@
 import { Implemented } from "../../station/station-client.js";
 import { buildDashboardModel } from "../models/dashboard-model.js";
 import { formatBytes, formatDuration } from "../lib/freshness.js";
+import { escapeHtml } from "../lib/html.js";
 import { DASHBOARD_PREVIEW } from "../fixtures/dashboard-preview-fixtures.js";
 
 /**
@@ -413,10 +414,4 @@ const ICONS = {
 
 function boolBadge(value) {
   return `<span class="badge ${value ? "badge-success" : "badge-neutral"}">${value ? "Yes" : "No"}</span>`;
-}
-
-function escapeHtml(text) {
-  const div = document.createElement("div");
-  div.textContent = String(text);
-  return div.innerHTML;
 }

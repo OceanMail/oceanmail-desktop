@@ -56,6 +56,11 @@ const account = queryParams.has("account")
   ? { email: queryParams.get("account"), name: queryParams.get("accountName") || queryParams.get("account") }
   : null;
 
+// Bumped by renderStationDashboardSection; declared before init() runs.
+let dashboardSectionGeneration = 0;
+// Paired device client for the Station page, or null (see mountStationPage).
+let deviceClient = null;
+
 init();
 
 async function init() {
@@ -137,7 +142,9 @@ async function mountStationPage(root) {
     <div id="station-dashboard-section"></div>
   `;
   // ADR-013 device client, set by the pairing card once paired/restored.
-  let deviceClient = null;
+  // Module-level so the Dashboard mount (renderStationDashboardSection) reads
+  // through the same paired client.
+  deviceClient = null;
   const stationView = mountStationView(root.querySelector("#station-section"), { statusClient: () => deviceClient });
   if (typeof browser !== "undefined" && browser.oceanmailStationTrust && browser.permissions) {
     const service = createPairingService({
@@ -155,18 +162,22 @@ async function mountStationPage(root) {
         deviceClient = client;
         // Results shown so far belong to the previous Station (or to none).
         stationView.resetLinkPanels();
+        if (dashboardSectionGeneration > 0) {
+          renderStationDashboardSection().catch((err) => {
+            console.error("[OceanMail] re-render after pairing change failed:", err);
+          });
+        }
       }
     });
   }
   await renderStationDashboardSection();
 }
 
-// Bumped on every call so a call superseded by a newer one (e.g. the user
-// clicking the Watch/Dashboard toggle again before the first click's Station
-// reads have resolved) can detect that and discard its now-stale result
-// instead of overwriting what the newer call already rendered.
-let dashboardSectionGeneration = 0;
-
+// dashboardSectionGeneration (declared above init()) is bumped on every call
+// so a call superseded by a newer one (e.g. the user clicking the
+// Watch/Dashboard toggle again before the first click's Station reads have
+// resolved) can detect that and discard its now-stale result instead of
+// overwriting what the newer call already rendered.
 async function renderStationDashboardSection() {
   const container = document.getElementById("station-dashboard-section");
   if (!container) {
@@ -176,7 +187,7 @@ async function renderStationDashboardSection() {
   const isCurrent = () => generation === dashboardSectionGeneration;
   const prefs = await preferences.load();
   if (prefs.watchMode) {
-    await mountWatchView(container, isCurrent);
+    await mountWatchView(container, isCurrent, { statusClient: () => deviceClient });
   } else {
     await mountDashboardView(container, isCurrent);
   }

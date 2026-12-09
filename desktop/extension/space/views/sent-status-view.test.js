@@ -149,29 +149,68 @@ test("every data row is marked as demo and every queue-mutation action is disabl
   }
 });
 
-test("state labels never overstate delivery (left_local_queue stays 'downstream unconfirmed')", async () => {
-  installFetchTripwire();
-  const container = new Element("main");
+// Expected State badge per fixture row, keyed by account and subject. These
+// are the current labels in sent-status-fixtures.js + STATE_LABEL; the test
+// below ties every badge to the row that produced it.
+const EXPECTED_STATE_BADGES = {
+  "ship@station.test": [
+    ["Weather report", "Waiting"],
+    ["Arrival notice", "Delivered"]
+  ],
+  "bob@station.test": [
+    ["Parts request", "Transmitting"],
+    ["Engine photo", "Remotely accepted — receipt unconfirmed"]
+  ]
+};
 
-  // ship@station.test's fixtures include a delivered row and a queued row;
-  // assert the rendered state labels match the truthful STATE_LABEL mapping and
-  // that nothing weaker than delivered is rendered as "Delivered".
-  await mountSentStatusView(container, { email: "ship@station.test", name: "Ship One" });
+// Column position of a header, read from the rendered <thead> so the test
+// follows the table if columns are ever reordered.
+function columnIndex(container, heading) {
+  const headings = [...container.innerHTML.matchAll(/<th>([^<]*)<\/th>/g)].map((match) => match[1]);
+  const index = headings.indexOf(heading);
+  assert.notEqual(index, -1, `the table must have a "${heading}" column`);
+  return index;
+}
 
-  const tbody = container.querySelector("#sent-status-tbody");
-  const badgeTexts = descendants(tbody)
-    .filter((node) => node.tag === "span" && /\bbadge\b/.test(node.className ?? ""))
-    .map((node) => node.textContent);
+function isBadge(node) {
+  return node.tag === "span" && /\bbadge\b/.test(node.className ?? "");
+}
 
-  // No badge text invents a stronger claim than its state allows.
-  for (const text of badgeTexts) {
-    if (text === "Delivered") {
-      continue; // a genuinely delivered fixture may say Delivered
+for (const [email, expectedRows] of Object.entries(EXPECTED_STATE_BADGES)) {
+  test(`each State badge belongs to its own fixture row and never overstates delivery (${email})`, async () => {
+    installFetchTripwire();
+    const container = new Element("main");
+
+    await mountSentStatusView(container, { email, name: "Account" });
+
+    const subjectColumn = columnIndex(container, "Subject");
+    const stateColumn = columnIndex(container, "State");
+    const rows = container.querySelector("#sent-status-tbody").children;
+
+    // No extra, unexpected rows: every rendered row is one we check below.
+    assert.equal(rows.length, expectedRows.length, "rendered rows must match the expected fixture rows");
+
+    for (const [subject, expectedBadge] of expectedRows) {
+      const matches = rows.filter((row) => row.children[subjectColumn]?.textContent === subject);
+      assert.equal(matches.length, 1, `expected exactly one row with subject "${subject}"`);
+
+      const stateCell = matches[0].children[stateColumn];
+      assert.ok(stateCell, `row "${subject}" must have a State cell`);
+      const badges = descendants(stateCell).filter(isBadge);
+      assert.equal(badges.length, 1, `row "${subject}" must carry exactly one State badge`);
+      assert.equal(badges[0].textContent, expectedBadge, `wrong State badge for row "${subject}"`);
     }
-    assert.doesNotMatch(
-      text,
-      /^Delivered$/,
-      `unexpected 'Delivered' badge for a non-delivered row: ${text}`
+
+    // Belt and braces: across the whole table, "Delivered" appears in State
+    // cells only as many times as the fixtures genuinely have delivered rows.
+    const deliveredBadges = rows
+      .flatMap((row) => descendants(row.children[stateColumn] ?? new Element("td")))
+      .filter((node) => isBadge(node) && node.textContent === "Delivered");
+    const expectedDelivered = expectedRows.filter(([, badge]) => badge === "Delivered");
+    assert.equal(
+      deliveredBadges.length,
+      expectedDelivered.length,
+      "a weaker state must never be rendered as Delivered"
     );
-  }
-});
+  });
+}

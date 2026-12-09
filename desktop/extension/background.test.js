@@ -361,3 +361,81 @@ test("Important toggle: a closed compose tab changes nothing and does not throw"
   assert.deepEqual(state.set, []);
   assert.deepEqual(state.icons, []);
 });
+
+// --- Mail-folder sync logging (Desktop #71) ---------------------------------
+//
+// syncMailFolders runs every 10 s. It logs a result only when it differs
+// from the last one logged, and logs every failure.
+
+async function withConsoleSpy(fn) {
+  const logs = [];
+  const errors = [];
+  const { log, error } = console;
+  console.log = (...args) => logs.push(args);
+  console.error = (...args) => errors.push(args);
+  try {
+    await fn({ logs, errors });
+  } finally {
+    console.log = log;
+    console.error = error;
+  }
+}
+
+const syncLogs = (logs) => logs.filter((args) => args[0] === "[OceanMail] mail folders synced:");
+
+async function syncModuleWithResults(results) {
+  installBrowserMock();
+  let index = 0;
+  globalThis.browser.oceanmailMailFolders.syncFolders = async () => {
+    const next = results[Math.min(index++, results.length - 1)];
+    if (next instanceof Error) throw next;
+    return next;
+  };
+  const mod = await freshImport();
+  // Let the import-time initializeOceanMail() finish its own first sync.
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  return mod;
+}
+
+test("mail-folder sync: repeated identical results log once", async () => {
+  await withConsoleSpy(async ({ logs, errors }) => {
+    const same = { rowsInserted: 0, docErrors: [] };
+    const { syncMailFolders } = await syncModuleWithResults([same]);
+    await syncMailFolders();
+    await syncMailFolders();
+    await syncMailFolders();
+    assert.equal(syncLogs(logs).length, 1, "identical results after the first are not logged");
+    assert.deepEqual(syncLogs(logs)[0][1], same);
+    assert.equal(errors.length, 0);
+  });
+});
+
+test("mail-folder sync: a changed result logs again", async () => {
+  await withConsoleSpy(async ({ logs }) => {
+    const a = { rowsInserted: 0, docErrors: [] };
+    const b = { rowsInserted: 2, docErrors: [] };
+    // The import-time sync takes the first result.
+    const { syncMailFolders } = await syncModuleWithResults([a, a, b, b, a]);
+    await syncMailFolders(); // a: unchanged
+    await syncMailFolders(); // b: changed
+    await syncMailFolders(); // b: unchanged
+    await syncMailFolders(); // a: changed back
+    assert.deepEqual(syncLogs(logs).map((args) => args[1]), [a, b, a]);
+  });
+});
+
+test("mail-folder sync: every failure is logged with console.error, and the next success is logged", async () => {
+  await withConsoleSpy(async ({ logs, errors }) => {
+    const ok = { rowsInserted: 0, docErrors: [] };
+    const boom = new Error("experiment threw");
+    const { syncMailFolders } = await syncModuleWithResults([ok, boom, boom, ok, ok]);
+    await syncMailFolders(); // boom
+    await syncMailFolders(); // boom again: still logged
+    await syncMailFolders(); // ok: recovery is logged even though it equals the last success
+    await syncMailFolders(); // ok: unchanged
+    const failures = errors.filter((args) => args[0] === "[OceanMail] failed to sync mail folders:");
+    assert.equal(failures.length, 2, "no failure is swallowed");
+    assert.equal(failures[0][1], boom);
+    assert.equal(syncLogs(logs).length, 2, "first success and the recovery");
+  });
+});

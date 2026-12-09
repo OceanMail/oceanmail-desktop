@@ -6,6 +6,10 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 
 ## [Unreleased]
 
+### Changed
+
+- The 10-second mail-folder sync logs its result only when it changes; every failure is still logged (#71).
+
 ## [0.3.6] — baseline, 2026-12-07 (not tagged)
 
 Version history starts here. Earlier changes are recorded in the git log and merged pull requests.

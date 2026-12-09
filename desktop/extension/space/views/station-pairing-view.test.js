@@ -128,6 +128,15 @@ test("pairingErrorText gives a generic text for an unknown code and never echoes
   assert.doesNotMatch(shown, /SECRET|totally_new_code|192\.168/);
 });
 
+const PROTOTYPE_NAMES = ["constructor", "toString", "hasOwnProperty", "__proto__"];
+
+test("pairingErrorText gives the generic text for codes that are Object.prototype names", () => {
+  for (const code of PROTOTYPE_NAMES) {
+    assert.equal(pairingErrorText(codeError(code)), "Pairing failed.", code);
+    assert.equal(pairingErrorText({ code }), "Pairing failed.", code);
+  }
+});
+
 test("pairingErrorText gives the generic text when there is no usable error", () => {
   for (const err of [undefined, null, {}, new Error("boom SECRET"), "invalid_code"]) {
     assert.equal(pairingErrorText(err), "Pairing failed.");
@@ -363,7 +372,8 @@ test("a pairing with a problem needs attention, explains it and cannot be checke
   for (const [problem, expected] of [
     ["missing_device_key", /device key is missing.*Forget this Station and pair again/],
     ["ca_not_trusted", /certificate authority is no longer trusted.*Forget this Station and pair again/],
-    ["something_else", /^This pairing cannot be used\.$/]
+    ["something_else", /^This pairing cannot be used\.$/],
+    ...PROTOTYPE_NAMES.map((name) => [name, /^This pairing cannot be used\.$/])
   ]) {
     const { root, clients } = await mount(fakeService({
       restore: async () => ({ record: RECORD, client: null, problem })

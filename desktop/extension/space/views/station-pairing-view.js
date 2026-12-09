@@ -35,8 +35,14 @@ const PROBLEM_TEXT = {
   ca_not_trusted: "The Station's certificate authority is no longer trusted in this profile. Forget this Station and pair again."
 };
 
+// Own-property lookup only: a code such as "constructor" or "__proto__" must
+// not resolve through Object.prototype and reach the page as a function.
+function ownText(table, key, fallback) {
+  return typeof key === "string" && Object.hasOwn(table, key) ? table[key] : fallback;
+}
+
 export function pairingErrorText(err) {
-  const base = ERROR_TEXT[err && err.code] || "Pairing failed.";
+  const base = ownText(ERROR_TEXT, err && err.code, "Pairing failed.");
   return err && err.detail ? `${base} (${err.detail})` : base;
 }
 
@@ -94,7 +100,7 @@ export async function mountStationPairing(container, { service, onClient, defaul
       text: "Forgetting removes this computer's key and the Station's certificate authority from this OceanMail profile only. Ask a Station admin to revoke this device on the Station as well." }));
 
     if (problem) {
-      status.textContent = PROBLEM_TEXT[problem] || "This pairing cannot be used.";
+      status.textContent = ownText(PROBLEM_TEXT, problem, "This pairing cannot be used.");
       checkBtn.disabled = true;
     }
 

@@ -13,7 +13,7 @@ const subtle = globalThis.crypto.subtle;
 const ORIGIN = "https://192.168.4.1:8443";
 const FP = "ab".repeat(32);
 
-function fakeStation({ stationId = "station-1", tokenSeconds = 3600, now = () => 1000 } = {}) {
+function fakeStation({ stationId = "station-1", tokenSeconds = 3600, now = () => 1000, health } = {}) {
   const state = { devices: new Map(), challenges: new Map(), tokens: new Map(), calls: [], nextDevice: 1 };
   const reply = (status, value) => ({ status, ok: status >= 200 && status < 300, json: async () => value });
   async function fetchImpl(url, init) {
@@ -28,6 +28,13 @@ function fakeStation({ stationId = "station-1", tokenSeconds = 3600, now = () =>
       const raw = Uint8Array.from(body.public_key.match(/../g), (h) => parseInt(h, 16));
       state.devices.set(deviceId, await subtle.importKey("raw", raw, { name: "Ed25519" }, true, ["verify"]));
       return reply(201, { device_id: deviceId, station_id: stationId, permissions: [] });
+    }
+    if (pathname === "/api/v1/health" && init.method === "GET") {
+      // Public on the LAN listener (Station build_health_router).
+      return health ? health(reply) : reply(200, {
+        status: "ok", service: "oceanmail-station", api_version: "v1",
+        service_version: "0.9.1", station_id: stationId
+      });
     }
     const m = pathname.match(/^\/api\/v1\/devices\/([^/]+)\/(challenge|token)$/);
     if (m && m[2] === "challenge") {
@@ -194,6 +201,35 @@ test("evidence lookups validate input and map 404", async () => {
   await assert.rejects(client.messageEvidenceByMessageId("a\r\nb"), { code: "invalid_argument" });
   await assert.rejects(client.messageEvidenceByMessageId("<x@y>"), { code: "not_found" });
   await assert.rejects(client.linkAttempts({ limit: 0 }), { code: "invalid_argument" });
+});
+
+test("health reads the paired origin without a token and checks the Station id", async () => {
+  const { client, station } = await pairedClient();
+  const before = station.state.calls.length;
+  const health = await client.health();
+  assert.deepEqual({ ...health }, {
+    status: "ok", service: "oceanmail-station", api_version: "v1", service_version: "0.9.1", station_id: "station-1"
+  });
+  const calls = station.state.calls.slice(before);
+  assert.deepEqual(calls.map((c) => [c.method, c.pathname, c.auth]), [["GET", "/api/v1/health", undefined]],
+    "one unauthenticated GET, no login round trip");
+});
+
+test("health from another Station, a bad body or an HTTP error is refused", async () => {
+  const cases = [
+    [(reply) => reply(200, { status: "ok", service: "oceanmail-station", api_version: "v1",
+      service_version: "0.9.1", station_id: "station-other" }), "station_mismatch"],
+    [(reply) => reply(200, { status: "ok", service: "something-else", api_version: "v1",
+      service_version: "0.9.1", station_id: "station-1" }), "invalid_response"],
+    [(reply) => reply(200, null), "invalid_response"],
+    [(reply) => reply(503, { error: "service_unavailable" }), "unavailable"],
+    [(reply) => reply(401, { error: "unauthorized" }), "unauthorized"],
+    [(reply) => reply(403, { error: "forbidden" }), "forbidden"]
+  ];
+  for (const [health, code] of cases) {
+    const { client } = await pairedClient({ health });
+    await assert.rejects(client.health(), { code });
+  }
 });
 
 test("network errors never leak details", async () => {

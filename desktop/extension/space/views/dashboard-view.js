@@ -2,8 +2,13 @@
 // models/dashboard-model.js's view-model, built from real Station responses
 // plus this device's own navigator.onLine signal. Never fabricates
 // observations — see dashboard-model.js for the exact real/gap boundary.
+//
+// Station reads go only through the paired device client (ADR-013,
+// station/device-pairing.js): health() and link() on the paired origin.
+// Without a paired client the Dashboard reads nothing. It never falls back
+// to the unauthenticated loopback routes, which a current Station refuses
+// and its LAN listener does not serve.
 
-import { Implemented } from "../../station/station-client.js";
 import { buildDashboardModel } from "../models/dashboard-model.js";
 import { formatBytes, formatDuration } from "../lib/freshness.js";
 import { DASHBOARD_PREVIEW } from "../fixtures/dashboard-preview-fixtures.js";
@@ -18,44 +23,160 @@ import { DASHBOARD_PREVIEW } from "../fixtures/dashboard-preview-fixtures.js";
  *   resolve (a toggle a user can click repeatedly) must pass a real check:
  *   the entry check stops an already-superseded call from ever replacing an
  *   up-to-date render with its own "Loading…" placeholder — a call stale
- *   only *after* Promise.all still needs the second check, since it already
+ *   only *after* the reads still needs the second check, since it already
  *   passed the entry check and wrote that placeholder itself — see
  *   space.js's `renderStationDashboardSection`.
+ * @param {object} [options]
+ * @param {object|(() => object|null)|null} [options.statusClient] - the
+ *   paired device client (health(), link()), or a function returning the
+ *   current one or null. Null means not paired.
  */
-export async function mountDashboardView(container, isCurrent = () => true) {
+export async function mountDashboardView(container, isCurrent = () => true, { statusClient = null } = {}) {
   if (!isCurrent()) {
     // Already superseded before doing anything: leave whatever the current
     // render put in the container alone, including its own loading state.
     return;
   }
-  container.innerHTML = `<h1>Dashboard</h1><p class="placeholder-copy">Loading Station state…</p>`;
+  const client = (typeof statusClient === "function" ? statusClient() : statusClient) || null;
 
-  const [health, station, outboundQueue, observerStatus, storageSecurity] = await Promise.all([
-    Implemented.health().catch(() => null),
-    Implemented.station().catch(() => null),
-    Implemented.outboundQueue().catch(() => null),
-    Implemented.outboundQueueObserver().catch(() => null),
-    Implemented.storageSecurity().catch(() => null)
-  ]);
-
-  if (!isCurrent()) {
-    // A newer render (e.g. a fast second toggle click) has already started
-    // or finished; applying this now-stale response would overwrite it.
-    return;
+  let reads = { health: null, link: null, healthError: null, linkError: null };
+  if (client) {
+    container.innerHTML = `<h1>Dashboard</h1><p class="placeholder-copy">Loading Station state…</p>`;
+    const [health, link] = await Promise.allSettled([client.health(), client.link()]);
+    if (!isCurrent()) {
+      // A newer render (e.g. a fast second toggle click) has already started
+      // or finished; applying this now-stale response would overwrite it.
+      return;
+    }
+    reads = {
+      health: health.status === "fulfilled" ? health.value : null,
+      healthError: health.status === "rejected" ? health.reason : null,
+      link: link.status === "fulfilled" ? link.value : null,
+      linkError: link.status === "rejected" ? link.reason : null
+    };
   }
 
-  const model = buildDashboardModel({
-    health,
-    station,
-    outboundQueue,
-    observerStatus,
-    storageSecurity,
+  const nowUnix = Math.floor(Date.now() / 1000);
+  const model = buildPairedDashboardModel({
+    paired: Boolean(client),
+    ...reads,
     internetOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
-    nowUnix: Math.floor(Date.now() / 1000)
+    nowUnix
   });
 
   container.innerHTML = renderDashboard(model, previewOn ? DASHBOARD_PREVIEW : null);
-  wirePreviewToggle(container, isCurrent);
+  wirePreviewToggle(container, isCurrent, statusClient);
+}
+
+/**
+ * Builds the Dashboard view-model from what the paired client returned.
+ * The LAN API serves health and link only; the Station record, outbound
+ * queue, observer and storage security stay null so their cards say "not
+ * reported", never a value from a failed or absent read.
+ * @returns {object} buildDashboardModel() output plus `connection` and `radio`
+ */
+export function buildPairedDashboardModel({ paired, health, healthError, link, linkError, internetOnline, nowUnix }) {
+  const base = buildDashboardModel({
+    health,
+    station: null,
+    outboundQueue: null,
+    observerStatus: null,
+    storageSecurity: null,
+    internetOnline,
+    nowUnix
+  });
+
+  let connection;
+  if (!paired) {
+    connection = { state: "not_paired", text: "This computer is not paired with a Station. Pair it on this page to see Station state." };
+  } else if (health) {
+    connection = { state: "connected", text: "" };
+  } else {
+    connection = readProblem(healthError);
+  }
+
+  let radio = null;
+  if (connection.state === "connected") {
+    radio = link ? radioTile(link, nowUnix) : radioProblemTile(readProblem(linkError));
+  }
+
+  const warnings = [];
+  if (connection.state === "not_paired") {
+    warnings.push({ severity: "info", message: connection.text });
+  } else if (connection.state !== "connected") {
+    warnings.push({ severity: "warning", message: `${connection.text} Communications state below is unavailable, not zero.` });
+  } else {
+    warnings.push(...base.warnings);
+    if (!link && linkError) {
+      warnings.push({ severity: "warning", message: `Radio and link status: ${readProblem(linkError).text}` });
+    }
+  }
+
+  return { ...base, connection, radio, warnings };
+}
+
+/**
+ * Maps a device-client failure code to what the user is told. 401/403 are
+ * authorization problems, never "unreachable".
+ */
+export function readProblem(error) {
+  switch (error && error.code) {
+    case "unauthorized":
+      return { state: "auth", label: "Not authorized", text: "The Station refused this computer's credential. Pair this computer again." };
+    case "forbidden":
+      return { state: "auth", label: "Not authorized", text: "This computer is paired but lacks the Station permission to read status. A Station admin can grant it." };
+    case "connection_failed":
+      return { state: "unreachable", label: "Unreachable", text: "The paired Station did not answer. Check that it is on and on this network." };
+    case "station_mismatch":
+      return { state: "error", label: "Different Station", text: "A different Station answered at the paired address." };
+    default:
+      return { state: "error", label: "Station error", text: "The Station returned an error or a response this version cannot read." };
+  }
+}
+
+function radioProblemTile(problem) {
+  return { state: problem.state === "auth" ? "down" : "none", label: problem.label, detail: problem.text };
+}
+
+function ago(nowUnix, unix) {
+  return `${formatDuration(Math.max(0, nowUnix - unix))} ago`;
+}
+
+/**
+ * Radio tile from the Station link summary (parseLinkSummary output).
+ * Radio readings are not message evidence, and "no observer" is unknown,
+ * not idle.
+ */
+export function radioTile(link, nowUnix) {
+  const r = link.radio;
+  let tile;
+  if (r.observer === "not_configured") {
+    tile = { state: "none", label: "Not observed", detail: "No radio observer is configured on the Station. State unknown, not idle." };
+  } else if (r.last_snapshot === null) {
+    tile = {
+      state: "warn",
+      label: "No reading yet",
+      detail: `The Station's radio observer has no reading (failures: ${r.consecutive_failures}).`
+    };
+  } else {
+    const s = r.last_snapshot;
+    const freq = s.frequency_hz === null ? "Frequency unknown" : `${(s.frequency_hz / 1000).toFixed(1)} kHz`;
+    const ptt = s.ptt_active === null ? "PTT unknown" : s.ptt_active ? "transmitting" : "PTT off";
+    const stale = r.consecutive_failures > 0 ? ` Stale: last ${r.consecutive_failures} poll(s) failed.` : "";
+    tile = {
+      state: r.consecutive_failures > 0 ? "warn" : "ok",
+      label: freq,
+      detail: `Mode ${s.mode ?? "unknown"}, ${ptt}, reading ${ago(nowUnix, s.observed_at_unix)}.${stale}`
+    };
+  }
+  let peers;
+  if (!link.transport_recorder_present || link.remote_systems.length === 0) {
+    peers = "No link attempts recorded.";
+  } else {
+    const last = link.remote_systems.reduce((a, b) => (b.last_started_at_unix > a.last_started_at_unix ? b : a));
+    peers = `Last link attempt: ${last.remote_system}, started ${ago(nowUnix, last.last_started_at_unix)}.`;
+  }
+  return { ...tile, detail: `${tile.detail} ${peers}` };
 }
 
 // Sample-data preview switch. Kept in memory for this page only, so a
@@ -67,14 +188,14 @@ export function setDashboardPreview(on) {
   previewOn = Boolean(on);
 }
 
-function wirePreviewToggle(container, isCurrent) {
+function wirePreviewToggle(container, isCurrent, statusClient) {
   const button = typeof container.querySelector === "function" ? container.querySelector('[data-action="toggle-preview"]') : null;
   if (!button) {
     return;
   }
   button.addEventListener("click", () => {
     previewOn = !previewOn;
-    mountDashboardView(container, isCurrent);
+    mountDashboardView(container, isCurrent, { statusClient });
   });
 }
 
@@ -97,6 +218,7 @@ const DEMO_BADGE = `<span class="badge badge-fixture">Demo data</span>`;
  */
 export function renderDashboard(model, preview = null) {
   const station = model.stationConnectivity;
+  const connection = model.connection ?? (station.reachable ? { state: "connected" } : { state: "unreachable", label: "Unreachable", text: "Check that the Station is on and this computer is paired." });
   const internetOnline = model.internet.online;
   const p = preview;
   return `
@@ -119,8 +241,8 @@ export function renderDashboard(model, preview = null) {
             ${DEMO_BADGE}
             <span>Sample preview. Sections marked Demo data are filled with
             sample values to show the planned layout. They are not from your
-            Station. Station connectivity, the outgoing queue and storage
-            security are still real.</span>
+            Station. Station connectivity and any radio reading are still
+            real.</span>
           </div>`
         : ""
     }
@@ -139,16 +261,12 @@ export function renderDashboard(model, preview = null) {
     }
 
     <div class="status-tiles" role="list">
-      ${statusTile({
-        icon: ICONS.station,
-        title: "Station connectivity",
-        state: station.reachable ? "ok" : "down",
-        label: station.reachable ? "Connected" : "Unreachable",
-        detail: station.reachable
-          ? `${escapeHtml(station.stationId)} · version ${escapeHtml(station.serviceVersion)}`
-          : "Check that the Station is on and this computer is paired."
-      })}
-      ${previewTile(ICONS.radio, "Radio", p?.radio)}
+      ${statusTile(stationTile(connection, station))}
+      ${
+        model.radio
+          ? statusTile({ icon: ICONS.radio, title: "Radio", state: model.radio.state, label: model.radio.label, detail: escapeHtml(model.radio.detail) })
+          : previewTile(ICONS.radio, "Radio", p?.radio)
+      }
       ${previewTile(ICONS.grid, "Grid", p?.grid)}
       ${statusTile({
         icon: ICONS.internet,
@@ -170,7 +288,7 @@ export function renderDashboard(model, preview = null) {
                 <div class="field"><span class="field-label">Messages waiting to leave</span><span class="field-value">${model.queue.entryCount}</span></div>
                 <div class="field"><span class="field-label">Last observed</span><span class="field-value">${escapeHtml(model.queue.freshness)}</span></div>
               </div>`
-            : `<span class="gap-note">Not available: Station unreachable.</span>`
+            : unavailableNote(connection, "Messages waiting to leave")
         }
         ${
           model.observer
@@ -236,7 +354,7 @@ export function renderDashboard(model, preview = null) {
                 <div class="field"><span class="field-label">Host volume encryption verified</span><span class="field-value">${boolBadge(model.security.hostVolumeEncryptionVerified)}</span></div>
               </div>
               ${model.security.note ? `<p class="gap-note" style="margin-top:8px;">${escapeHtml(model.security.note)}</p>` : ""}`
-            : `<span class="gap-note">Not available: Station unreachable.</span>`
+            : unavailableNote(connection, "Storage security")
         }
       </div>
     </div>
@@ -252,6 +370,38 @@ export function renderDashboard(model, preview = null) {
       ${p?.stationsInRange ? "" : `<p class="gap-note" style="margin-top:10px;">Which stations were heard, and when: ${NOT_REPORTED_LC}.</p>`}
     </div>
   `;
+}
+
+function stationTile(connection, station) {
+  const base = { icon: ICONS.station, title: "Station connectivity" };
+  switch (connection.state) {
+    case "connected":
+      return { ...base, state: "ok", label: "Connected", detail: `${escapeHtml(station.stationId)} · version ${escapeHtml(station.serviceVersion)}` };
+    case "not_paired":
+      return { ...base, state: "none", label: "Not paired", detail: "Pair this computer with the Station on this page." };
+    default:
+      return { ...base, state: "down", label: connection.label, detail: escapeHtml(connection.text) };
+  }
+}
+
+/**
+ * Note for a card with no data. When the Station is connected the card's
+ * data is simply not served to this device yet; otherwise it says why
+ * nothing could be read. Never a count or value.
+ */
+function unavailableNote(connection, what) {
+  switch (connection.state) {
+    case "connected":
+      return `<span class="gap-note">${escapeHtml(what)}: ${NOT_REPORTED_LC}.</span>`;
+    case "not_paired":
+      return `<span class="gap-note">Not available: not paired with a Station.</span>`;
+    case "auth":
+      return `<span class="gap-note">Not available: not authorized by the Station.</span>`;
+    case "unreachable":
+      return `<span class="gap-note">Not available: Station unreachable.</span>`;
+    default:
+      return `<span class="gap-note">Not available: Station error.</span>`;
+  }
 }
 
 /**

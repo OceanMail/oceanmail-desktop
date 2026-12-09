@@ -6,6 +6,10 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 
 ## [Unreleased]
 
+### Fixed
+
+- Dashboard reads a current Station through the paired device client (health and link/radio on the paired origin) instead of unauthenticated loopback; says when it is not paired, shows 401/403 as an authorization problem, and marks tiles the LAN API does not serve as not reported (#80).
+
 ## [0.3.6] — baseline, 2026-12-07 (not tagged)
 
 Version history starts here. Earlier changes are recorded in the git log and merged pull requests.

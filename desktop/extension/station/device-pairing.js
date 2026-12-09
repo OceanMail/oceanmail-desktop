@@ -182,6 +182,28 @@ export async function pairDevice({ origin, code, label, keyPair, fetchImpl = glo
   });
 }
 
+// Station HealthResponse (oceanmail-station src/lib.rs). The one route the
+// TLS LAN listener serves without a token. The station_id must be the one
+// this device paired with, so a different Station at the same address is
+// never shown as "connected".
+const HEALTH_TEXT = /^[\x20-\x7e]{1,64}$/;
+
+function parseHealth(value, expected) {
+  if (!value || typeof value !== "object" || value.status !== "ok" ||
+      value.service !== "oceanmail-station" || !HEALTH_TEXT.test(value.api_version ?? "") ||
+      !HEALTH_TEXT.test(value.service_version ?? "") || !ID.test(value.station_id ?? "")) {
+    throw failure("invalid_response");
+  }
+  if (value.station_id !== expected.stationId) throw failure("station_mismatch");
+  return Object.freeze({
+    status: value.status,
+    service: value.service,
+    api_version: value.api_version,
+    service_version: value.service_version,
+    station_id: value.station_id
+  });
+}
+
 function parseDeviceContext(value, expected) {
   if (!value || typeof value !== "object" ||
       value.authentication !== "device_key_token" ||
@@ -204,7 +226,8 @@ function parseDeviceContext(value, expected) {
 
 // Authenticated Station client for a paired device. Exposes the same
 // read-only methods as the laboratory adapter (link, linkAttempts,
-// messageEvidenceByMessageId), so the Station view can use either.
+// messageEvidenceByMessageId), so the Station view can use either, plus
+// health() on the paired origin.
 export function createDeviceClient({ origin, stationId, deviceId, privateKey,
   fetchImpl = globalThis.fetch, subtle = globalThis.crypto.subtle,
   nowUnix = () => Math.floor(Date.now() / 1000) } = {}) {
@@ -268,6 +291,12 @@ export function createDeviceClient({ origin, stationId, deviceId, privateKey,
 
   return Object.freeze({
     context: async () => parseDeviceContext(await authedGet("/api/v1/auth/context"), expected),
+    // Public on the LAN listener: sent without a token, paired origin only.
+    health: async () => {
+      const response = await request(fetchImpl, origin, "/api/v1/health");
+      if (!response.ok) throw statusFailure(response.status);
+      return parseHealth(response.value, expected);
+    },
     // Needs station_status_read.
     link: () => readStatus("/api/v1/link", parseLinkSummary),
     linkAttempts: ({ remoteSystem, limit } = {}) => {

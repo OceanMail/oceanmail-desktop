@@ -1,0 +1,432 @@
+import { afterEach, test } from "node:test";
+import assert from "node:assert/strict";
+import { mountStationPairing, pairingErrorText } from "./station-pairing-view.js";
+
+// STATIC / UNIT: a minimal DOM double and a fake pairing service check the
+// card's wording and its calls into the service. No network, no real
+// pairing, no Thunderbird behaviour and no layout.
+const originalDocument = globalThis.document;
+afterEach(() => { globalThis.document = originalDocument; });
+
+class Node {
+  constructor(tag) { this.tag = tag; this.children = []; this.attributes = {}; this.listeners = {}; this.textContent = ""; this.className = ""; }
+  appendChild(child) { this.children.push(child); return child; }
+  append(...nodes) { this.children.push(...nodes); }
+  replaceChildren() { this.children = []; }
+  setAttribute(key, value) { this.attributes[key] = value; }
+  addEventListener(name, fn) { this.listeners[name] = fn; }
+}
+
+function all(node) { return [node, ...node.children.flatMap(all)]; }
+function text(node) { return all(node).map((n) => n.textContent).join("\n"); }
+// Everything a reader of the page could be shown: text, attributes, input values.
+function rendered(node) {
+  return all(node).flatMap((n) => [n.textContent, n.value ?? "", ...Object.values(n.attributes)]).join("\n");
+}
+function button(root, label) { return all(root).find((n) => n.tag === "button" && n.textContent === label); }
+function status(root) { return all(root).find((n) => n.className === "gap-note pairing-status"); }
+function badge(root) { return all(root).find((n) => n.className.startsWith("badge ")); }
+function inputs(root) {
+  const byLabel = {};
+  for (const label of all(root).filter((n) => n.tag === "label")) {
+    byLabel[label.children[0].textContent] = label.children[1];
+  }
+  return byLabel;
+}
+// Lets the click handler's promise chain and the awaits behind it settle.
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+function codeError(code, extra = {}) { return Object.assign(new Error(code), { code }, extra); }
+
+const CA_SHA256 = "0123456789abcdef".repeat(4);
+const RECORD = {
+  stationId: "station-lab-1",
+  origin: "https://192.168.4.1:8443",
+  label: "Chart table laptop",
+  deviceId: "dev-42",
+  caSha256: CA_SHA256,
+  pairedAtUnix: 1765000000
+};
+
+function fakeClient(context = async () => ({ permissions: [] })) {
+  const client = { contextCalls: 0, context: async () => { client.contextCalls++; return context(); } };
+  return client;
+}
+
+// Records every call. Each method can be replaced per test.
+function fakeService(overrides = {}) {
+  const calls = [];
+  const impl = {
+    restore: async () => null,
+    prepare: (input) => ({ prepared: true, ...input }),
+    requestHostPermission: async () => true,
+    pair: async () => ({ record: RECORD, client: fakeClient() }),
+    forget: async () => {},
+    ...overrides
+  };
+  const service = { calls };
+  for (const name of Object.keys(impl)) {
+    service[name] = (...args) => { calls.push([name, ...args]); return impl[name](...args); };
+  }
+  service.count = (name) => calls.filter(([n]) => n === name).length;
+  return service;
+}
+
+async function mount(service, options = {}) {
+  globalThis.document = {
+    createElement: (tag) => new Node(tag),
+    createTextNode: (value) => Object.assign(new Node("#text"), { textContent: value })
+  };
+  const root = new Node("div");
+  const clients = [];
+  await mountStationPairing(root, { service, onClient: (client) => clients.push(client), ...options });
+  return { root, clients };
+}
+
+function fill(root, { address = "192.168.4.1:8443", code = "ABCDE-12345", fingerprint = CA_SHA256, label } = {}) {
+  const form = inputs(root);
+  form["Station address"].value = address;
+  form["Pairing code"].value = code;
+  form["CA fingerprint"].value = fingerprint;
+  if (label !== undefined) form["Name for this computer"].value = label;
+}
+
+// --- pairingErrorText -------------------------------------------------------
+
+const DOCUMENTED_ERROR_TEXT = {
+  invalid_address: "Enter the Station address with its port, for example 192.168.4.1:8443.",
+  invalid_code: "The pairing code is 10 letters and digits, shown as XXXXX-XXXXX.",
+  invalid_fingerprint: "The fingerprint is 64 hexadecimal characters, as the Station shows it.",
+  invalid_label: "Enter a name for this computer (up to 64 characters).",
+  permission_denied: "OceanMail needs your permission to connect to that Station address.",
+  connection_failed: "Could not reach a Station TLS listener at that address.",
+  ca_mismatch: "The Station presented a different certificate authority than the fingerprint you entered. Nothing was trusted. Check the address and fingerprint.",
+  verification_failed: "The Station's certificate does not match this address. Use the name or IP address the Station was configured with.",
+  already_paired: "This profile was paired with a Station in another window. Reload this page to see it.",
+  pairing_rejected: "The Station refused the code. Codes are single use and expire after 5 minutes; ask for a new one.",
+  invalid_request: "The Station refused the request as invalid.",
+  rate_limited: "Too many attempts. Wait a few minutes and ask for a new code.",
+  unauthorized: "The Station did not accept this computer's key. It may have been revoked; pair again.",
+  forbidden: "This computer is paired but has no permission for that yet. An admin grants permissions on the Station.",
+  invalid_response: "The Station's answer failed validation; nothing was shown.",
+  invalid_context: "The Station's answer failed validation; nothing was shown.",
+  unavailable: "The Station is unavailable."
+};
+
+for (const [code, expected] of Object.entries(DOCUMENTED_ERROR_TEXT)) {
+  test(`pairingErrorText maps ${code} to its documented text`, () => {
+    assert.equal(pairingErrorText({ code }), expected);
+  });
+}
+
+test("pairingErrorText gives a generic text for an unknown code and never echoes the error itself", () => {
+  const err = codeError("totally_new_code");
+  err.message = "token=SECRET-TOKEN at https://192.168.4.1:8443/pair";
+  err.stack = "Error: SECRET-STACK";
+  const shown = pairingErrorText(err);
+  assert.equal(shown, "Pairing failed.");
+  assert.doesNotMatch(shown, /SECRET|totally_new_code|192\.168/);
+});
+
+test("pairingErrorText gives the generic text when there is no usable error", () => {
+  for (const err of [undefined, null, {}, new Error("boom SECRET"), "invalid_code"]) {
+    assert.equal(pairingErrorText(err), "Pairing failed.");
+  }
+});
+
+test("pairingErrorText appends a detail in brackets to known and unknown errors", () => {
+  assert.equal(pairingErrorText({ code: "rate_limited", detail: "retry in 120 s" }),
+    "Too many attempts. Wait a few minutes and ask for a new code. (retry in 120 s)");
+  assert.equal(pairingErrorText({ code: "nope", detail: "HTTP 418" }), "Pairing failed. (HTTP 418)");
+  assert.equal(pairingErrorText({ code: "unavailable", detail: "" }), "The Station is unavailable.");
+});
+
+// --- unpaired: the form -----------------------------------------------------
+
+test("with nothing restored the card shows the pairing form and reports no client", async () => {
+  const service = fakeService();
+  const { root, clients } = await mount(service);
+  assert.equal(service.count("restore"), 1);
+  assert.equal(all(root).find((n) => n.tag === "h2").textContent, "Pair with your Station");
+  assert.equal(badge(root).textContent, "Not paired");
+  assert.deepEqual(Object.keys(inputs(root)),
+    ["Station address", "Pairing code", "CA fingerprint", "Name for this computer"]);
+  assert.equal(inputs(root)["Name for this computer"].value, "OceanMail Desktop");
+  assert.equal(inputs(root)["Name for this computer"].attributes.maxlength, "64");
+  assert.ok(button(root, "Pair"));
+  assert.equal(status(root).textContent, "");
+  assert.match(text(root), /can do nothing until an admin grants it permissions/);
+  assert.deepEqual(clients, []);
+  assert.deepEqual(service.calls.map(([name]) => name), ["restore"]);
+});
+
+test("a failing restore falls back to the form", async () => {
+  const service = fakeService({ restore: async () => { throw new Error("storage broken"); } });
+  const { root } = await mount(service);
+  assert.equal(badge(root).textContent, "Not paired");
+  assert.ok(button(root, "Pair"));
+  assert.doesNotMatch(text(root), /storage broken/);
+});
+
+test("the default computer name can be supplied by the caller", async () => {
+  const { root } = await mount(fakeService(), { defaultLabel: "Nav station PC" });
+  assert.equal(inputs(root)["Name for this computer"].value, "Nav station PC");
+});
+
+test("submitting calls the service once with the entered code and label, then shows the paired state", async () => {
+  const client = fakeClient();
+  const service = fakeService({ pair: async () => ({ record: RECORD, client }) });
+  const { root, clients } = await mount(service);
+  fill(root, { label: "Chart table laptop" });
+  button(root, "Pair").listeners.click();
+  // Synchronous part of the click: validated, permission requested, button locked.
+  assert.equal(button(root, "Pair").disabled, true);
+  assert.equal(status(root).textContent, "Connecting to the Station…");
+  assert.equal(service.count("requestHostPermission"), 1);
+  await settle();
+
+  assert.equal(service.count("prepare"), 1);
+  assert.deepEqual(service.calls.find(([name]) => name === "prepare")[1], {
+    address: "192.168.4.1:8443", code: "ABCDE-12345", fingerprint: CA_SHA256, label: "Chart table laptop"
+  });
+  assert.equal(service.count("pair"), 1);
+  const prepared = service.calls.find(([name]) => name === "pair")[1];
+  assert.equal(prepared.code, "ABCDE-12345");
+  assert.equal(prepared.label, "Chart table laptop");
+  assert.equal(service.calls.find(([name]) => name === "requestHostPermission")[1], prepared);
+  assert.deepEqual(service.calls.map(([name]) => name), ["restore", "prepare", "requestHostPermission", "pair"]);
+
+  assert.equal(badge(root).textContent, "Paired");
+  assert.equal(button(root, "Pair"), undefined);
+  assert.deepEqual(clients, [client]);
+  assert.equal(client.contextCalls, 1);
+});
+
+test("a validation error from prepare shows the mapped text and contacts nothing", async () => {
+  const service = fakeService({ prepare: () => { throw codeError("invalid_code"); } });
+  const { root, clients } = await mount(service);
+  fill(root, { code: "nope" });
+  button(root, "Pair").listeners.click();
+  await settle();
+  assert.equal(status(root).textContent, DOCUMENTED_ERROR_TEXT.invalid_code);
+  assert.equal(service.count("requestHostPermission"), 0);
+  assert.equal(service.count("pair"), 0);
+  assert.notEqual(button(root, "Pair").disabled, true);
+  assert.deepEqual(clients, []);
+});
+
+test("a refused host permission shows the permission text and does not pair", async () => {
+  const service = fakeService({ requestHostPermission: async () => false });
+  const { root, clients } = await mount(service);
+  fill(root);
+  button(root, "Pair").listeners.click();
+  await settle();
+  assert.equal(status(root).textContent, DOCUMENTED_ERROR_TEXT.permission_denied);
+  assert.equal(service.count("pair"), 0);
+  assert.equal(button(root, "Pair").disabled, false);
+  assert.equal(badge(root).textContent, "Not paired");
+  assert.deepEqual(clients, []);
+});
+
+test("a service error shows the mapped text and leaves the form usable for another try", async () => {
+  let attempt = 0;
+  const client = fakeClient();
+  const service = fakeService({
+    pair: async () => {
+      if (attempt++ === 0) throw codeError("pairing_rejected");
+      return { record: RECORD, client };
+    }
+  });
+  const { root, clients } = await mount(service);
+  fill(root, { code: "AAAAA-11111" });
+  const pairBtn = button(root, "Pair");
+  pairBtn.listeners.click();
+  await settle();
+
+  assert.equal(status(root).textContent, DOCUMENTED_ERROR_TEXT.pairing_rejected);
+  assert.equal(badge(root).textContent, "Not paired");
+  assert.equal(pairBtn.disabled, false);
+  assert.equal(button(root, "Pair"), pairBtn);
+  // What the user typed is still there to correct.
+  assert.equal(inputs(root)["Pairing code"].value, "AAAAA-11111");
+  assert.equal(inputs(root)["Station address"].value, "192.168.4.1:8443");
+  assert.equal(service.count("pair"), 1);
+  assert.deepEqual(clients, []);
+
+  inputs(root)["Pairing code"].value = "BBBBB-22222";
+  pairBtn.listeners.click();
+  await settle();
+  assert.equal(service.count("pair"), 2);
+  assert.equal(service.calls.filter(([name]) => name === "pair")[1][1].code, "BBBBB-22222");
+  assert.equal(badge(root).textContent, "Paired");
+  assert.deepEqual(clients, [client]);
+});
+
+test("an unknown service error shows only the generic text", async () => {
+  const err = codeError("mystery");
+  err.message = "private key d=SECRET-D leaked in message";
+  const service = fakeService({ pair: async () => { throw err; } });
+  const { root } = await mount(service);
+  fill(root);
+  button(root, "Pair").listeners.click();
+  await settle();
+  assert.equal(status(root).textContent, "Pairing failed.");
+  assert.doesNotMatch(rendered(root), /SECRET-D|mystery/);
+});
+
+// --- paired -----------------------------------------------------------------
+
+test("a restored pairing shows the Station, this computer's label and a shortened CA fingerprint", async () => {
+  const client = fakeClient();
+  const service = fakeService({ restore: async () => ({ record: RECORD, client, problem: null }) });
+  const { root, clients } = await mount(service);
+  assert.equal(all(root).find((n) => n.tag === "h2").textContent, "Station pairing");
+  assert.equal(badge(root).textContent, "Paired");
+  assert.equal(badge(root).className, "badge badge-success");
+
+  const fields = Object.fromEntries(all(root).filter((n) => n.className === "field")
+    .map((n) => [n.children[0].textContent, n.children[1].textContent]));
+  assert.equal(fields.Station, "station-lab-1");
+  assert.equal(fields.Address, "https://192.168.4.1:8443");
+  assert.equal(fields["This computer"], "Chart table laptop");
+  assert.equal(fields["Device id"], "dev-42");
+  assert.equal(fields["CA fingerprint"], "01:23:45:67:89:ab:cd:ef…");
+  assert.equal(fields.Paired, new Date(RECORD.pairedAtUnix * 1000).toLocaleString());
+  // Shortened: the full fingerprint is nowhere on the page.
+  assert.doesNotMatch(rendered(root), new RegExp(CA_SHA256));
+
+  assert.deepEqual(clients, [client]);
+  assert.equal(service.count("pair"), 0);
+  assert.equal(button(root, "Pair"), undefined);
+});
+
+test("the paired state never renders a token or private key material", async () => {
+  const secrets = {
+    token: "TOKEN-aaaa-SECRET",
+    sessionToken: "SESSION-bbbb-SECRET",
+    privateKey: "-----BEGIN PRIVATE KEY-----MIISECRET",
+    privateKeyJwk: { kty: "EC", d: "JWK-D-SECRET" },
+    pairingCode: "CODE-SECRET"
+  };
+  const client = Object.assign(fakeClient(async () => ({ permissions: ["mail.read"], token: "CTX-TOKEN-SECRET" })),
+    { token: "CLIENT-TOKEN-SECRET", privateKey: { d: "CLIENT-D-SECRET" } });
+  const state = { record: { ...RECORD, ...secrets }, client, problem: null, ...secrets };
+  const { root } = await mount(fakeService({ restore: async () => state }));
+  assert.equal(badge(root).textContent, "Paired");
+  const page = rendered(root);
+  assert.doesNotMatch(page, /SECRET/);
+  assert.doesNotMatch(page, /PRIVATE KEY/);
+  assert.doesNotMatch(page, /\[object Object\]/);
+  assert.equal(all(root).some((n) => "innerHTML" in n), false);
+});
+
+test("pairing through the form does not render the code or secrets the service returns", async () => {
+  const client = Object.assign(fakeClient(), { token: "CLIENT-TOKEN-SECRET" });
+  const service = fakeService({
+    pair: async () => ({ record: { ...RECORD, privateKey: "KEY-SECRET" }, client, token: "PAIR-TOKEN-SECRET" })
+  });
+  const { root } = await mount(service);
+  fill(root, { code: "ZZZZZ-99999" });
+  button(root, "Pair").listeners.click();
+  await settle();
+  assert.equal(badge(root).textContent, "Paired");
+  assert.doesNotMatch(rendered(root), /SECRET|ZZZZZ-99999/);
+});
+
+test("the paired state reports no permissions honestly, and lists granted ones", async () => {
+  const none = await mount(fakeService({ restore: async () => ({ record: RECORD, client: fakeClient(), problem: null }) }));
+  assert.equal(status(none.root).textContent,
+    "Paired. This computer has no permissions yet; a Station admin grants them.");
+
+  const client = fakeClient(async () => ({ permissions: ["mail.read", "status.read"] }));
+  const some = await mount(fakeService({ restore: async () => ({ record: RECORD, client, problem: null }) }));
+  assert.equal(status(some.root).textContent,
+    "Paired. Permissions granted by the Station: mail.read, status.read.");
+});
+
+test("a failed permission check shows the mapped text and can be retried", async () => {
+  let fail = true;
+  const client = fakeClient(async () => {
+    if (fail) throw codeError("unauthorized");
+    return { permissions: [] };
+  });
+  const { root } = await mount(fakeService({ restore: async () => ({ record: RECORD, client, problem: null }) }));
+  assert.equal(status(root).textContent, DOCUMENTED_ERROR_TEXT.unauthorized);
+  assert.equal(badge(root).textContent, "Paired");
+  fail = false;
+  await button(root, "Check permissions").listeners.click();
+  assert.equal(client.contextCalls, 2);
+  assert.match(status(root).textContent, /^Paired\. This computer has no permissions yet/);
+});
+
+test("a pairing with a problem needs attention, explains it and cannot be checked", async () => {
+  for (const [problem, expected] of [
+    ["missing_device_key", /device key is missing.*Forget this Station and pair again/],
+    ["ca_not_trusted", /certificate authority is no longer trusted.*Forget this Station and pair again/],
+    ["something_else", /^This pairing cannot be used\.$/]
+  ]) {
+    const { root, clients } = await mount(fakeService({
+      restore: async () => ({ record: RECORD, client: null, problem })
+    }));
+    assert.equal(badge(root).textContent, "Needs attention");
+    assert.equal(badge(root).className, "badge badge-warning");
+    assert.match(status(root).textContent, expected);
+    assert.equal(button(root, "Check permissions").disabled, true);
+    assert.notEqual(button(root, "Forget this Station").disabled, true);
+    assert.deepEqual(clients, [null]);
+  }
+});
+
+// --- forgetting -------------------------------------------------------------
+
+test("forgetting calls the service once for this pairing, clears the client and returns to the form", async () => {
+  const client = fakeClient();
+  const service = fakeService({ restore: async () => ({ record: RECORD, client, problem: null }) });
+  const { root, clients } = await mount(service);
+  await button(root, "Forget this Station").listeners.click();
+  assert.deepEqual(service.calls.filter(([name]) => name === "forget"),
+    [["forget", { origin: RECORD.origin, deviceId: RECORD.deviceId }]]);
+  assert.deepEqual(clients, [client, null]);
+  assert.equal(badge(root).textContent, "Not paired");
+  assert.ok(button(root, "Pair"));
+  assert.doesNotMatch(rendered(root), /station-lab-1|dev-42/);
+});
+
+test("a failed forget keeps the pairing and the client and lets the user try again", async () => {
+  const client = fakeClient();
+  const service = fakeService({
+    restore: async () => ({ record: RECORD, client, problem: null }),
+    forget: async () => { throw new Error("cert removal failed SECRET"); }
+  });
+  const { root, clients } = await mount(service);
+  const forgetBtn = button(root, "Forget this Station");
+  await forgetBtn.listeners.click();
+  assert.match(status(root).textContent, /Nothing was forgotten; try again\./);
+  assert.doesNotMatch(rendered(root), /SECRET/);
+  assert.equal(forgetBtn.disabled, false);
+  assert.equal(badge(root).textContent, "Paired");
+  assert.deepEqual(clients, [client]);
+});
+
+test("a pairing changed in another window is reported and not forgotten again", async () => {
+  const client = fakeClient();
+  const service = fakeService({
+    restore: async () => ({ record: RECORD, client, problem: null }),
+    forget: async () => { throw codeError("pairing_changed"); }
+  });
+  const { root, clients } = await mount(service);
+  const forgetBtn = button(root, "Forget this Station");
+  await forgetBtn.listeners.click();
+  assert.match(status(root).textContent, /forgotten or replaced in another window\. Reload this page/);
+  assert.equal(forgetBtn.disabled, true);
+  assert.deepEqual(clients, [client]);
+  assert.equal(button(root, "Pair"), undefined);
+});
+
+test("nothing is rendered as markup in either state", async () => {
+  const unpaired = await mount(fakeService());
+  const paired = await mount(fakeService({ restore: async () => ({ record: RECORD, client: fakeClient(), problem: null }) }));
+  for (const { root } of [unpaired, paired]) {
+    assert.equal(all(root).some((n) => "innerHTML" in n), false);
+  }
+});

@@ -170,3 +170,192 @@ test("restore survives a failing live setter", () => {
   assert.equal(current.restore([{ folderPane }]), true);
   assert.equal(current.hasValue, false);
 });
+
+// ---------------------------------------------------------------------------
+// onShutdown(): run the real Experiment class against fake Mail windows, to
+// check that disabling or reloading OceanMail cleans every open about:3pane
+// tab in every window and gives Local Folders back its original visibility
+// once (#11).
+const MESSENGER = "chrome://messenger/content/messenger.xhtml";
+const HIDDEN = `${MESSENGER}|folderPaneLocalFolders|hidden`;
+const ORIGINAL = `${MESSENGER}|oceanmailLocalFolders|originalHidden`;
+
+// A fake about:3pane document holding one pseudo row, the overlay, the Sent
+// banner, the style element and a wired folder tree.
+function paneDocument({ failCleanup = false } = {}) {
+  const removed = [];
+  const node = (id) => ({ id, remove: () => removed.push(id) });
+  const folderTree = {
+    dataset: { oceanmailWired: "1" },
+    _oceanmailSelectHandler: () => {},
+    removeEventListener(type) {
+      assert.equal(type, "select");
+      if (failCleanup) {
+        throw new Error("document is going away");
+      }
+    }
+  };
+  const elements = {
+    folderTree,
+    oceanmailOverlay: node("oceanmailOverlay"),
+    oceanmailSentBanner: node("oceanmailSentBanner"),
+    "oceanmail-pseudo-style": node("oceanmail-pseudo-style")
+  };
+  const bodyClasses = new Set(["oceanmail-pseudo-folder"]);
+  return {
+    removed,
+    folderTree,
+    bodyClasses,
+    getElementById: (id) => elements[id] ?? null,
+    querySelectorAll(selector) {
+      assert.equal(selector, "[data-oceanmail-pseudo]");
+      return [node("pseudo-row")];
+    },
+    body: { classList: { remove: (c) => bodyClasses.delete(c) } }
+  };
+}
+
+// A Mail window whose tabmail holds the given tabs. A tab is either a
+// 3-pane tab ({ doc, folderPane }) or another tab type ({ spec }).
+function mailWindow(tabs) {
+  const tabInfo = tabs.map((t) => ({
+    chromeBrowser: {
+      currentURI: { spec: t.spec ?? "about:3pane" },
+      contentDocument: t.doc ?? null,
+      contentWindow: { folderPane: t.folderPane }
+    }
+  }));
+  return { document: { getElementById: (id) => (id === "tabmail" ? { tabInfo } : null) } };
+}
+
+function load({ windows, store }) {
+  const errors = [];
+  const context = {
+    ExtensionAPI: class {},
+    Ci: { nsMsgFolderFlags: { SentMail: 0x200, Inbox: 0x1000 } },
+    ChromeUtils: {
+      importESModule: () => {
+        throw new Error("no column was registered, so nothing should be imported");
+      }
+    },
+    console: { error: (...args) => errors.push(args.join(" ")) },
+    Services: {
+      wm: {
+        getEnumerator(type) {
+          assert.equal(type, "mail:3pane");
+          return windows;
+        }
+      },
+      xulStore: {
+        hasValue: (...k) => store.has(k.join("|")),
+        getValue: (...k) => store.get(k.join("|")) ?? "",
+        setValue: (...k) => store.set(k.slice(0, 3).join("|"), k[3]),
+        removeValue: (...k) => store.delete(k.join("|"))
+      }
+    }
+  };
+  runInNewContext(source, context);
+  return { api: new context.oceanmailMailFolders(), errors };
+}
+
+// The profile as OceanMail leaves it: Local Folders hidden, with the user's
+// original value ("false", shown) recorded for restore.
+function hiddenByOceanMail() {
+  return new Map([
+    [HIDDEN, "true"],
+    [ORIGINAL, "false"]
+  ]);
+}
+
+test("onShutdown restores Local Folders in every 3-pane tab of every Mail window", () => {
+  const panes = [{}, {}, {}].map((p) => Object.assign(p, { hideLocalFolders: true }));
+  const docs = [paneDocument(), paneDocument(), paneDocument()];
+  const messageTab = { hideLocalFolders: true };
+  const windows = [
+    mailWindow([
+      { doc: docs[0], folderPane: panes[0] },
+      { spec: "about:message", folderPane: messageTab },
+      { doc: docs[1], folderPane: panes[1] }
+    ]),
+    // A second Mail window, plus one still loading (no tabmail yet).
+    mailWindow([{ doc: docs[2], folderPane: panes[2] }]),
+    { document: { getElementById: () => null } }
+  ];
+  const store = hiddenByOceanMail();
+  const { api, errors } = load({ windows, store });
+
+  api.onShutdown(false);
+
+  assert.deepEqual(errors, []);
+  assert.equal(store.get(HIDDEN), "false", "the user's original value is back");
+  assert.equal(store.has(ORIGINAL), false, "the record is used once and removed");
+  for (const pane of panes) {
+    assert.equal(pane.hideLocalFolders, false, "every open 3-pane shows Local Folders again");
+  }
+  assert.equal(messageTab.hideLocalFolders, true, "a non-3-pane tab is not touched");
+  for (const doc of docs) {
+    assert.deepEqual(doc.removed.sort(), ["oceanmail-pseudo-style", "oceanmailOverlay", "oceanmailSentBanner", "pseudo-row"]);
+    assert.equal(doc.bodyClasses.size, 0);
+    assert.equal(doc.folderTree.dataset.oceanmailWired, undefined);
+  }
+
+  // A second disable (or a reload's second shutdown) finds nothing to restore.
+  panes[0].hideLocalFolders = true;
+  api.onShutdown(false);
+  assert.equal(store.get(HIDDEN), "false");
+  assert.equal(panes[0].hideLocalFolders, true, "nothing recorded, so the pane is left alone");
+});
+
+test("onShutdown removes the Local Folders entry when the profile had none", () => {
+  const pane = { hideLocalFolders: true };
+  const store = new Map([
+    [HIDDEN, "true"],
+    [ORIGINAL, "oceanmail:absent"]
+  ]);
+  const { api } = load({ windows: [mailWindow([{ doc: paneDocument(), folderPane: pane }])], store });
+  api.onShutdown(false);
+  assert.equal(store.has(HIDDEN), false);
+  assert.equal(store.has(ORIGINAL), false);
+  assert.equal(pane.hideLocalFolders, false);
+});
+
+test("onShutdown leaves a user's own hidden Local Folders hidden", () => {
+  const pane = { hideLocalFolders: true };
+  const store = new Map([[HIDDEN, "true"]]); // hidden by the user, nothing recorded
+  const { api } = load({ windows: [mailWindow([{ doc: paneDocument(), folderPane: pane }])], store });
+  api.onShutdown(false);
+  assert.equal(store.get(HIDDEN), "true");
+  assert.equal(pane.hideLocalFolders, true);
+});
+
+test("app shutdown keeps Local Folders hidden and keeps the record for a later disable", () => {
+  const pane = { hideLocalFolders: true };
+  const doc = paneDocument();
+  const store = hiddenByOceanMail();
+  const { api } = load({ windows: [mailWindow([{ doc, folderPane: pane }])], store });
+  api.onShutdown(true);
+  assert.equal(store.get(HIDDEN), "true");
+  assert.equal(store.get(ORIGINAL), "false");
+  assert.equal(pane.hideLocalFolders, true);
+  assert.deepEqual(doc.removed, []);
+});
+
+test("a document that fails cleanup does not stop the restore or the other windows", () => {
+  const panes = [{ hideLocalFolders: true }, { hideLocalFolders: true }];
+  const good = paneDocument();
+  const windows = [
+    mailWindow([{ doc: paneDocument({ failCleanup: true }), folderPane: panes[0] }]),
+    mailWindow([{ doc: good, folderPane: panes[1] }])
+  ];
+  const store = hiddenByOceanMail();
+  const { api, errors } = load({ windows, store });
+
+  api.onShutdown(false);
+
+  assert.equal(store.get(HIDDEN), "false");
+  assert.equal(store.has(ORIGINAL), false);
+  assert.deepEqual(panes.map((p) => p.hideLocalFolders), [false, false]);
+  assert.ok(good.removed.includes("pseudo-row"), "the next window is still cleaned");
+  assert.equal(errors.length, 1, "the failure is logged, not swallowed");
+  assert.match(errors[0], /document is going away/);
+});

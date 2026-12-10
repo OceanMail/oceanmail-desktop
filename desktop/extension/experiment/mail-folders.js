@@ -880,14 +880,20 @@ var oceanmailMailFolders = class extends ExtensionAPI {
         if (!doc) {
           return;
         }
-        for (const row of doc.querySelectorAll("[data-oceanmail-pseudo]")) {
-          row.remove();
+        // One document failing (for example a tab closing mid-shutdown) must
+        // not skip the other windows or the Local Folders restore below.
+        try {
+          for (const row of doc.querySelectorAll("[data-oceanmail-pseudo]")) {
+            row.remove();
+          }
+          doc.getElementById(PSEUDO_OVERLAY_ID)?.remove();
+          doc.getElementById(SENT_BANNER_ID)?.remove();
+          doc.getElementById(PSEUDO_STYLE_ID)?.remove();
+          doc.body?.classList.remove(PSEUDO_BODY_CLASS);
+          unwireSelectListener(doc);
+        } catch (err) {
+          console.error("[oceanmailMailFolders] document cleanup on shutdown failed:", err);
         }
-        doc.getElementById(PSEUDO_OVERLAY_ID)?.remove();
-        doc.getElementById(SENT_BANNER_ID)?.remove();
-        doc.getElementById(PSEUDO_STYLE_ID)?.remove();
-        doc.body?.classList.remove(PSEUDO_BODY_CLASS);
-        unwireSelectListener(doc);
       });
       // Give the profile back the Local Folders visibility it had before
       // OceanMail hid it (issue #11).

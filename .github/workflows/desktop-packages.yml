@@ -172,6 +172,17 @@ jobs:
           $exeVer = (Get-Item "$inst\OceanMail.exe").VersionInfo.FileVersion
           if ($exeVer -ne $want) { throw "OceanMail.exe FileVersion '$exeVer' does not match '$want'" }
           Write-Output "PASS four-part version $want in Settings > Apps and on OceanMail.exe"
+          # Windows taskbar identity (#126 part 2): Gecko's TaskBarIDs value for
+          # our install path, and the same AppUserModelID on both shortcuts.
+          $aumid = (Get-ItemProperty "HKCU:\Software\Mozilla\Thunderbird\TaskBarIDs" -ErrorAction SilentlyContinue)."$inst\thunderbird"
+          if ($aumid -ne "OceanMail.Desktop") { throw "TaskBarIDs value for $inst\thunderbird is '$aumid', expected OceanMail.Desktop" }
+          $shell = New-Object -ComObject Shell.Application
+          foreach ($lnk in @("$env:APPDATA\Microsoft\Windows\Start Menu\Programs\OceanMail Desktop.lnk", ([Environment]::GetFolderPath("Desktop") + "\OceanMail Desktop.lnk"))) {
+            $item = $shell.NameSpace((Split-Path $lnk)).ParseName((Split-Path $lnk -Leaf))
+            $got = $item.ExtendedProperty("System.AppUserModel.ID")
+            if ($got -ne "OceanMail.Desktop") { throw "shortcut $lnk has AppUserModelID '$got', expected OceanMail.Desktop" }
+          }
+          Write-Output "PASS AppUserModelID OceanMail.Desktop in TaskBarIDs and on both shortcuts"
           $tbBefore = Test-Path "$env:APPDATA\Thunderbird"
           Start-Process -FilePath "$inst\OceanMail.exe" -ArgumentList "--headless"
           Start-Sleep -Seconds 75
@@ -205,6 +216,8 @@ jobs:
           if (Test-Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\OceanMailDesktop") { throw "uninstall left the registry entry" }
           if (-not (Test-Path (Join-Path $env:LOCALAPPDATA "OceanMail\Desktop\Profile"))) { throw "uninstall removed the profile (mail data)" }
           if (Test-Path ([Environment]::GetFolderPath("Desktop") + "\OceanMail Desktop.lnk")) { throw "uninstall left the desktop shortcut" }
+          $left = (Get-ItemProperty "HKCU:\Software\Mozilla\Thunderbird\TaskBarIDs" -ErrorAction SilentlyContinue)."$inst\thunderbird"
+          if ($left) { throw "uninstall left the TaskBarIDs value for $inst\thunderbird" }
           Write-Output "PASS install / launch / uninstall"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

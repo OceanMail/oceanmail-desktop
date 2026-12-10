@@ -21,6 +21,13 @@ RequestExecutionLevel user
 !define APPNAME "OceanMail Desktop"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\OceanMailDesktop"
 !define UNINSTALLER "Uninstall OceanMail Desktop.exe"
+; Windows taskbar identity (#126 part 2). Gecko (widget/windows/WinTaskbar.cpp)
+; takes its AppUserModelID from HKCU\Software\Mozilla\Thunderbird\TaskBarIDs,
+; value name = the folder holding thunderbird.exe. The value is keyed by our
+; install path only, so a stock Thunderbird elsewhere keeps its own ID. The
+; shortcuts carry the same ID, so the running window groups with them.
+!define AUMID "OceanMail.Desktop"
+!define TASKBAR_KEY "Software\Mozilla\Thunderbird\TaskBarIDs"
 
 Name "${APPNAME}"
 OutFile "${OUTFILE}"
@@ -30,6 +37,7 @@ BrandingText "OceanMail ${VERSION} (development preview)"
 
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
+!include "LogicLib.nsh"
 !define MUI_ICON "${STAGE}\oceanmail.ico"
 !define MUI_UNICON "${STAGE}\oceanmail.ico"
 !define MUI_ABORTWARNING
@@ -58,6 +66,80 @@ BrandingText "OceanMail ${VERSION} (development preview)"
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 
+; Set System.AppUserModel.ID on an existing shortcut. NSIS has no built-in
+; for this, so go through COM with the System plugin: IShellLinkW, load the
+; .lnk via IPersistFile, set PKEY_AppUserModel_ID ({9F4C2855-...},5) as a
+; VT_LPWSTR in its IPropertyStore, commit, save. Errors are reported in the
+; install log; the shortcut itself still works without the ID.
+!macro SetShortcutAUMID LNK
+  Push "${LNK}"
+  Call SetShortcutAUMID
+!macroend
+
+Function SetShortcutAUMID
+  ; $R0 shortcut path, $0 HRESULT, $1 IShellLinkW, $2 IPersistFile,
+  ; $3 IPropertyStore, $4 PROPERTYKEY, $5 PROPVARIANT, $6 result text
+  Exch $R0
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  Push $4
+  Push $5
+  Push $6
+  StrCpy $6 "failed"
+  ; CLSID_ShellLink, IID_IShellLinkW
+  System::Call 'ole32::CoCreateInstance(g "{00021401-0000-0000-C000-000000000046}", p 0, i 1, g "{000214F9-0000-0000-C000-000000000046}", *p .r1) i .r0'
+  ${If} $0 = 0
+    ; QueryInterface(IID_IPersistFile)
+    System::Call '$1->0(g "{0000010B-0000-0000-C000-000000000046}", *p .r2) i .r0'
+    ${If} $0 = 0
+      ; IPersistFile::Load(path, STGM_READWRITE)
+      System::Call '$2->5(w R0, i 2) i .r0'
+      ${If} $0 = 0
+        ; QueryInterface(IID_IPropertyStore)
+        System::Call '$1->0(g "{886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99}", *p .r3) i .r0'
+        ${If} $0 = 0
+          ; PKEY_AppUserModel_ID = {9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3}, 5
+          System::Call '*(&g16 "{9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3}", i 5) p .r4'
+          ; PROPVARIANT: vt = VT_LPWSTR (31) and reserved words, then pwszVal at offset 8
+          System::Call '*(i 31, i 0, w "${AUMID}", p 0) p .r5'
+          ; IPropertyStore::SetValue (6), then Commit (7)
+          System::Call '$3->6(p r4, p r5) i .r0'
+          ${If} $0 = 0
+            System::Call '$3->7() i .r0'
+          ${EndIf}
+          ${If} $0 = 0
+            ; IPersistFile::Save(NULL, TRUE): write back to the loaded file
+            System::Call '$2->6(p 0, i 1) i .r0'
+          ${EndIf}
+          ${If} $0 = 0
+            StrCpy $6 "ok"
+          ${EndIf}
+          System::Free $5
+          System::Free $4
+          System::Call '$3->2()'
+        ${EndIf}
+      ${EndIf}
+      System::Call '$2->2()'
+    ${EndIf}
+    System::Call '$1->2()'
+  ${EndIf}
+  ${If} $6 != "ok"
+    IntFmt $0 "0x%08X" $0
+    StrCpy $6 "failed (HRESULT $0)"
+  ${EndIf}
+  DetailPrint "AppUserModelID ${AUMID} on $R0: $6"
+  Pop $6
+  Pop $5
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+  Pop $R0
+FunctionEnd
+
 VIProductVersion "${VERSION}"
 VIAddVersionKey "ProductName" "${APPNAME}"
 VIAddVersionKey "FileDescription" "${APPNAME} installer"
@@ -76,6 +158,9 @@ Section "OceanMail Desktop" SecMain
   WriteUninstaller "$INSTDIR\${UNINSTALLER}"
 
   CreateShortCut "$SMPROGRAMS\${APPNAME}.lnk" "$INSTDIR\OceanMail.exe" "" "$INSTDIR\OceanMail.exe" 0
+  !insertmacro SetShortcutAUMID "$SMPROGRAMS\${APPNAME}.lnk"
+  ; Gecko reads this per-user value for our copy only (see TASKBAR_KEY above).
+  WriteRegStr HKCU "${TASKBAR_KEY}" "$INSTDIR\thunderbird" "${AUMID}"
 
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${APPNAME}"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
@@ -94,6 +179,7 @@ SectionEnd
 
 Section "Desktop shortcut" SecDesktop
   CreateShortCut "$DESKTOP\${APPNAME}.lnk" "$INSTDIR\OceanMail.exe" "" "$INSTDIR\OceanMail.exe" 0
+  !insertmacro SetShortcutAUMID "$DESKTOP\${APPNAME}.lnk"
 SectionEnd
 
 Section "Uninstall"
@@ -113,4 +199,8 @@ Section "Uninstall"
   Delete "$INSTDIR\${UNINSTALLER}"
   RMDir "$INSTDIR"
   DeleteRegKey HKCU "${UNINST_KEY}"
+  ; Remove only our TaskBarIDs value; the key goes only if nothing else is in
+  ; it (a stock Thunderbird install keeps its own value there).
+  DeleteRegValue HKCU "${TASKBAR_KEY}" "$INSTDIR\thunderbird"
+  DeleteRegKey /ifnosubkeys /ifnovalues HKCU "${TASKBAR_KEY}"
 SectionEnd

@@ -57,6 +57,14 @@ Profiles: Linux `~/.local/share/oceanmail-desktop/profile`, Windows
   `policies.json` for account setup in development because the dev setup
   shares no app directory; in a package the copy is OceanMail's alone.
 - Per-user Windows install (no admin rights), HKCU uninstall entry only.
+- Windows taskbar identity: the installer writes
+  `HKCU\Software\Mozilla\Thunderbird\TaskBarIDs`, value
+  `<install dir>\thunderbird` = `OceanMail.Desktop`, which Gecko reads as
+  the window's AppUserModelID, and sets the same ID on the Start-menu and
+  desktop shortcuts, so the running window groups with them (#126). The
+  value is keyed by OceanMail's install path, so a stock Thunderbird keeps
+  its own ID; uninstall removes only that value. Not yet checked by eye on
+  Windows: which icon the grouped taskbar button shows.
 - New profiles start with the OceanMail theme: the extension enables it
   once through `management.setEnabled` (Thunderbird installs a sideloaded
   theme disabled, and `extensions.activeThemeID` did not change that in

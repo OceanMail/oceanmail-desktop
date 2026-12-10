@@ -30,8 +30,9 @@ function folder(name, { isServer = false, flags = 0 } = {}) {
 
 // Rows of one server's child list, plus the lookup that resolves their URIs.
 // Each entry: { uri, folder } for a real folder row, { uri, throws: true } for
-// a URI the lookup refuses, { pseudo: "available" } for an OceanMail pseudo
-// row, or { } for a row with no URI.
+// a URI the lookup refuses, { pseudo: "available", uri?, folder? } for an
+// OceanMail pseudo row (given a resolvable URI, it proves the skip happens
+// before any lookup), or { } for a row with no URI.
 function pane(entries) {
   const byUri = new Map();
   const children = entries.map((e, i) => {
@@ -102,7 +103,8 @@ test("findFolderRowByName returns null for a missing folder or an empty list", (
 
 test("findFolderRowByName skips pseudo rows, rows without a URI, refused URIs and server folders", () => {
   const { childList, MailServices, lookups } = pane([
-    { pseudo: "available" },
+    // A pseudo row whose URI would resolve to a matching folder: still skipped.
+    { pseudo: "available", uri: `${base}/Saved-pseudo`, folder: folder("Saved") },
     {},
     { uri: `${base}/gone`, throws: true },
     { uri: base, folder: folder("Saved", { isServer: true }) },
@@ -122,15 +124,25 @@ test("findFolderRowByName returns the first match when two rows share a name", (
 });
 
 test("findFolderRowByFlag finds the first real folder row with the flag", () => {
-  const { childList, MailServices } = pane([
-    { pseudo: "available" },
+  const { childList, MailServices, lookups } = pane([
+    // A pseudo row whose URI would resolve to a Sent folder: still skipped.
+    { pseudo: "available", uri: `${base}/Sent-pseudo`, folder: folder("x", { flags: SENT }) },
     { uri: `${base}/INBOX`, folder: folder("Inbox") },
     { uri: `${base}/gone`, throws: true },
     { uri: `${base}/Sent`, folder: folder("Sent", { flags: SENT }) },
     { uri: `${base}/Sent2`, folder: folder("Sent2", { flags: SENT }) }
   ]);
   assert.equal(findFolderRowByFlag(childList, MailServices, SENT)?.id, "row-3");
+  assert.deepEqual(lookups, [`${base}/INBOX`, `${base}/gone`, `${base}/Sent`]);
   assert.equal(findFolderRowByFlag(childList, MailServices, TRASH), null);
+});
+
+test("findFolderRowByFlag does not check isServer (unlike findFolderRowByName)", () => {
+  // Recorded as current behaviour for #97: a server row carrying the flag matches.
+  const { childList, MailServices } = pane([
+    { uri: base, folder: folder("station", { isServer: true, flags: SENT }) }
+  ]);
+  assert.equal(findFolderRowByFlag(childList, MailServices, SENT)?.id, "row-0");
 });
 
 test("resolveRowFolder returns null without a URI or when the lookup throws", () => {

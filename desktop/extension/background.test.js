@@ -376,12 +376,28 @@ test("Saved marker (AC2): legacy migration never marks in an account OceanMail r
   assert.equal(SHIP_SAVED_KEY in storage.oceanmailSavedFolderMarkers, false);
 });
 
-test("Saved marker (AC2): an account with no recorded origin is treated as not OceanMail-created", async () => {
-  const { mod } = await savedMarkerFixture({
+test("Saved marker (AC2): with no recorded origin, an account with an unmarked Saved is deferred, not migrated", async () => {
+  const { mod, calls, storage } = await savedMarkerFixture({
     foldersByAccount: { [SHIP.id]: [{ name: "Saved", path: "/Saved" }] }
   });
   const [result] = await mod.ensureSavedFolders([SHIP.id]);
-  assert.equal(result.name, "OceanMail Saved");
+  assert.equal(result.deferred, "account origin not known");
+  assert.deepEqual(calls.foldersCreate, [], "no folder created beside a Saved that may be OceanMail's");
+  assert.equal(storage.oceanmailSavedMarkerMigrated, undefined, "the one-time migration is not used up");
+  assert.deepEqual(mod.savedFolderNamesByAccount([result]), {});
+
+  // A later start that knows the origin still gets its one migration.
+  const [later] = await mod.ensureSavedFolders([SHIP.id], { accountOrigins: { [SHIP.id]: "created-legacy" } });
+  assert.equal(later.migrated, true);
+  assert.deepEqual(calls.foldersCreate, []);
+});
+
+test("Saved marker: with no recorded origin and no Saved, OceanMail creates and marks Saved as usual", async () => {
+  const { mod, calls, storage } = await savedMarkerFixture();
+  const [result] = await mod.ensureSavedFolders([SHIP.id]);
+  assert.equal(result.created, true);
+  assert.deepEqual(calls.foldersCreate, [{ rootFolderId: "root-ship", name: "Saved" }]);
+  assert.deepEqual(storage.oceanmailSavedFolderMarkers, { [SHIP_SAVED_KEY]: true });
 });
 
 test("Saved marker (AC2): the migration runs once per account; after it, an unmarked Saved is never adopted", async () => {
@@ -433,6 +449,49 @@ test("Saved marker: markers are per account; one account's marker never marks an
   assert.deepEqual(mod.savedFolderNamesByAccount(results), { [SHIP.id]: "Saved", [BOB.id]: "OceanMail Saved" });
 });
 
+test("Saved marker: a failed create in one account never loses an earlier account's marker", async () => {
+  const { mod, calls, storage } = await savedMarkerFixture({ accounts: [SHIP, BOB] });
+  const origins = { accountOrigins: { [SHIP.id]: "reused", [BOB.id]: "reused" } };
+  const create = globalThis.browser.folders.create;
+  globalThis.browser.folders.create = async (rootFolderId, name) => {
+    if (rootFolderId === BOB.rootFolder.id) {
+      throw new Error("IMAP server not reachable");
+    }
+    return create(rootFolderId, name);
+  };
+  const results = await mod.ensureSavedFolders([SHIP.id, BOB.id], origins);
+  assert.equal(results[0].created, true);
+  assert.match(results[1].error, /IMAP server not reachable/);
+  assert.deepEqual(storage.oceanmailSavedFolderMarkers, { [SHIP_SAVED_KEY]: true }, "Ship's new folder is marked");
+  assert.deepEqual(mod.savedFolderNamesByAccount(results), { [SHIP.id]: "Saved" });
+
+  // Next start, with the server back: Ship keeps its folder, Bob gets one.
+  globalThis.browser.folders.create = create;
+  const again = await mod.ensureSavedFolders([SHIP.id, BOB.id], origins);
+  assert.deepEqual(again.map((r) => [r.account, r.name, r.created]), [
+    ["Ship", "Saved", false],
+    ["Bob", "Saved", true]
+  ]);
+  assert.deepEqual(calls.foldersCreate.map((c) => c.rootFolderId), ["root-ship", "root-bob"], "no second folder for Ship");
+});
+
+test("Saved marker: a created folder the server placed below the root keeps its marker", async () => {
+  const { mod, folders, calls } = await savedMarkerFixture();
+  const origins = { accountOrigins: { [SHIP.id]: "created" } };
+  globalThis.browser.folders.create = async (rootFolderId, name) => {
+    calls.foldersCreate.push({ rootFolderId, name });
+    const folder = { name, path: `/INBOX/${name}` };
+    folders.set(SHIP.id, [folder]);
+    return { ...folder };
+  };
+  const [first] = await mod.ensureSavedFolders([SHIP.id], origins);
+  assert.equal(first.path, "/INBOX/Saved");
+  const [second] = await mod.ensureSavedFolders([SHIP.id], origins);
+  assert.equal(second.created, false);
+  assert.equal(second.path, "/INBOX/Saved");
+  assert.equal(calls.foldersCreate.length, 1);
+});
+
 test("recordAccountOrigins: created, created-legacy or reused, and the first answer stands", async () => {
   const { mod, storage } = await savedMarkerFixture({ accounts: [] });
   const first = await mod.recordAccountOrigins(
@@ -453,6 +512,19 @@ test("recordAccountOrigins: created, created-legacy or reused, and the first ans
   );
   assert.deepEqual(later, { a: "created", b: "reused", c: "created-legacy" });
   assert.deepEqual(storage.oceanmailAccountOrigins, later);
+});
+
+test("recordAccountOrigins: when prior-run state is unknown, created:false accounts get no origin", async () => {
+  const { mod, storage } = await savedMarkerFixture({ accounts: [] });
+  const origins = await mod.recordAccountOrigins(
+    [
+      { accountId: "a", created: true },
+      { accountId: "b", created: false }
+    ],
+    { priorOceanMailRun: null }
+  );
+  assert.deepEqual(origins, { a: "created" });
+  assert.deepEqual(storage.oceanmailAccountOrigins, { a: "created" });
 });
 
 test("hadPriorOceanMailRun: false on a new profile; true with an OceanMail Space or a first-run key already present", async () => {
@@ -487,6 +559,47 @@ test("startup: an upgraded profile migrates the old Saved and passes its name to
   assert.deepEqual(storage.oceanmailAccountOrigins, { [SHIP.id]: "created-legacy", [BOB.id]: "created-legacy" });
   assert.deepEqual(calls.syncFolders, [[SHIP.id, BOB.id]]);
   assert.deepEqual(calls.syncFolderNames, [{ [SHIP.id]: "Saved", [BOB.id]: "Saved" }]);
+});
+
+test("startup: if the prior-run check fails, an upgraded profile's old Saved is neither duplicated nor given up", async () => {
+  const mock = installBrowserMock({
+    existingAccounts: [SHIP, BOB],
+    accountCreated: false,
+    existingSpaceNames: ["oceanmail_station", "oceanmail_emergency"],
+    storage: { oceanmailWelcomeShown: true },
+    foldersByAccount: {
+      [SHIP.id]: [{ name: "Saved", path: "/Saved" }],
+      [BOB.id]: [{ name: "Saved", path: "/Saved" }]
+    }
+  });
+  const query = globalThis.browser.spaces.query;
+  let failNext = true;
+  globalThis.browser.spaces.query = async (...args) => {
+    if (failNext) {
+      failNext = false;
+      throw new Error("spaces not ready");
+    }
+    return query(...args);
+  };
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+  assert.deepEqual(mock.calls.foldersCreate, [], "no OceanMail Saved beside the old Saved");
+  assert.equal(mock.storage.oceanmailAccountOrigins, undefined, "no account recorded as reused");
+  assert.equal(mock.storage.oceanmailSavedMarkerMigrated, undefined, "the migration is not used up");
+  assert.deepEqual(mock.calls.syncFolderNames, [{}]);
+
+  // The next start reads the prior-run state and migrates as usual.
+  const results = await mod.ensureSavedFolders([SHIP.id, BOB.id], {
+    accountOrigins: await mod.recordAccountOrigins(
+      [
+        { accountId: SHIP.id, created: false },
+        { accountId: BOB.id, created: false }
+      ],
+      { priorOceanMailRun: await mod.hadPriorOceanMailRun() }
+    )
+  });
+  assert.deepEqual(results.map((r) => r.migrated), [true, true]);
+  assert.deepEqual(mock.calls.foldersCreate, []);
 });
 
 test("startup: in accounts that existed before OceanMail first ran, a user's Saved is left alone", async () => {

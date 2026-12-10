@@ -5,16 +5,23 @@
 // navigation rail — it replaces the main content region with a single
 // column of the highest-value status tiles.
 //
-// This first alpha implementation prioritizes, per the Tranche 3 brief:
-// Grid/Station freshness, Available/new OMail, Outbox/queued work, active
-// transfer/progress, and Radio/Internet state. OChat activity is deferred
-// (Chat is not implemented this tranche) and documented as remaining work.
+// Station data comes only from the paired ADR-013 device client
+// (station/pairing-service.js), never from unauthenticated loopback: the
+// Station refuses every loopback route but /api/v1/health (Station #116),
+// and its LAN listener serves no queue routes. So:
+//  - not paired: Watch says so and makes no Station reads at all;
+//  - paired: link state and recent link attempts come from
+//    /api/v1/link and /api/v1/link/attempts through the device client;
+//  - outbound queue size and history are "not reported" until the Station
+//    serves them on the LAN listener;
+//  - 401/403 is an authorization problem, shown distinctly from
+//    "unreachable".
+// OChat activity is deferred (Chat is not implemented) and labelled so.
 
-import { Implemented } from "../../station/station-client.js";
-import { buildDashboardModel } from "../models/dashboard-model.js";
-import { buildRealSentStatusRows } from "../models/sent-status-model.js";
 import { getAllFixtureAvailableRows } from "../fixtures/available-fixtures.js";
-import { formatBytes } from "../lib/freshness.js";
+
+// Recent link attempts shown in Watch. Small on purpose: Watch is a glance.
+export const WATCH_ATTEMPT_LIMIT = 5;
 
 /**
  * @param {HTMLElement} container
@@ -23,64 +30,141 @@ import { formatBytes } from "../lib/freshness.js";
  *   writes anything and again after the async Station reads resolve, so a
  *   superseded call neither stomps an up-to-date render with its own
  *   "Loading…" placeholder nor overwrites it with stale final content.
+ * @param {object} [options]
+ * @param {object|(() => object|null)|null} [options.statusClient] - the
+ *   paired device client (exposing link() and linkAttempts()), a function
+ *   returning the current one, or null. Null means not paired.
  */
-export async function mountWatchView(container, isCurrent = () => true) {
+export async function mountWatchView(container, isCurrent = () => true, { statusClient = null } = {}) {
   if (!isCurrent()) {
     return;
   }
-  container.innerHTML = `<p class="placeholder-copy">Loading Watch view…</p>`;
+  const client = (typeof statusClient === "function" ? statusClient() : statusClient) || null;
 
-  const [health, outboundQueue, history] = await Promise.all([
-    Implemented.health().catch(() => null),
-    Implemented.outboundQueue().catch(() => null),
-    Implemented.outboundQueueHistory().catch(() => null)
-  ]);
-
-  if (!isCurrent()) {
-    return;
+  let station;
+  if (!client) {
+    station = { state: "not_paired" };
+  } else {
+    container.innerHTML = `<p class="placeholder-copy">Loading Watch view…</p>`;
+    station = await readStation(client);
+    if (!isCurrent()) {
+      return;
+    }
   }
 
-  const dashboard = buildDashboardModel({
-    health,
-    station: null,
-    outboundQueue,
-    observerStatus: null,
-    storageSecurity: null,
+  container.innerHTML = renderWatch(station, {
     internetOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
     nowUnix: Math.floor(Date.now() / 1000)
   });
+}
 
-  const sentStatusRows = history ? buildRealSentStatusRows(history.entries) : [];
-  const queuedCount = sentStatusRows.filter((row) => row.state === "queued").length;
-  const transmittingBytes = sentStatusRows
-    .filter((row) => row.state === "queued")
-    .reduce((sum, row) => sum + (row.bytesTotal || 0), 0);
+// Reads link and recent attempts in parallel. Each read fails on its own;
+// the Station tile shows the most actionable failure (ERROR_RANK), so a
+// 403 on one read is not hidden by a network failure on the other.
+async function readStation(client) {
+  const [link, attempts] = await Promise.all([
+    settle("link", () => client.link()),
+    settle("linkAttempts", () => client.linkAttempts({ limit: WATCH_ATTEMPT_LIMIT }))
+  ]);
+  const kinds = [link, attempts].filter((r) => r.error).map((r) => errorKind(r.error));
+  kinds.sort((a, b) => ERROR_RANK.indexOf(a) - ERROR_RANK.indexOf(b));
+  return {
+    state: kinds[0] ?? "ok",
+    link: link.value ?? null,
+    attempts: attempts.value ?? null
+  };
+}
 
-  container.innerHTML = `
-    <div class="watch-view">
+async function settle(name, read) {
+  try {
+    return { value: await read() };
+  } catch (error) {
+    // Device-client errors carry only a code (no URLs or headers); log the
+    // code, or the error class for an uncoded local failure.
+    console.warn(`[OceanMail] Watch: ${name} failed: ${error?.code ?? error?.name ?? "unknown"}`);
+    return { error };
+  }
+}
+
+// Most actionable first: an authorization problem needs an admin, an
+// unreachable Station needs the network, a Station error needs the Station,
+// and a local error never reached the Station at all.
+const ERROR_RANK = Object.freeze(["unauthorized", "forbidden", "unreachable", "error", "local"]);
+
+// Device-client failure codes (station/device-pairing.js) to Watch states.
+// An error without a code (e.g. signing with a bad local key, or a bug)
+// never reached the Station, so it is "local", not a Station error.
+export function errorKind(err) {
+  switch (err && err.code) {
+    case "unauthorized":
+      return "unauthorized";
+    case "forbidden":
+      return "forbidden";
+    case "connection_failed":
+      return "unreachable";
+    case undefined:
+    case null:
+    case "":
+      return "local";
+    default:
+      return "error";
+  }
+}
+
+const STATION_TILE = Object.freeze({
+  not_paired: { value: "Not paired", sub: "Pair this computer with the Station on this page." },
+  ok: { value: "Reachable (paired)", sub: "Link status read through this computer's pairing." },
+  // device-pairing.js authedGet has already re-proved possession once, so
+  // a 401 here usually means the Station no longer accepts this device.
+  unauthorized: {
+    value: "Not authorized",
+    sub: "The Station refused this computer's credential (401). It may have been revoked; pair this computer again."
+  },
+  forbidden: {
+    value: "Not authorized",
+    sub: "This computer's credential lacks a Station permission (403). A Station admin must grant station_status_read."
+  },
+  unreachable: { value: "Unreachable", sub: "Paired, but the Station did not answer." },
+  error: { value: "Station error", sub: "The Station answered with an error or a response that failed validation." },
+  local: { value: "Not read", sub: "This computer could not make the request (a local error); the Station was not reached." }
+});
+
+export function renderWatch(station, { internetOnline, nowUnix }) {
+  const stationTile = STATION_TILE[station.state] || STATION_TILE.error;
+  const availableCount = getAllFixtureAvailableRows().filter((r) => r.eligible).length;
+  return `
+    <div class="watch-view" data-station-state="${station.state}">
       <div class="watch-tile">
         <div class="watch-tile-label">Station</div>
-        <div class="watch-tile-value">
-          ${dashboard.stationConnectivity.reachable ? "Connected" : "Unreachable"}
-        </div>
-        <div class="watch-tile-sub">Grid freshness not yet available from Station</div>
+        <div class="watch-tile-value">${stationTile.value}</div>
+        <div class="watch-tile-sub">${escapeHtml(stationTile.sub)}</div>
+      </div>
+
+      <div class="watch-tile">
+        <div class="watch-tile-label">Radio link</div>
+        ${linkTile(station, nowUnix)}
+      </div>
+
+      <div class="watch-tile">
+        <div class="watch-tile-label">Recent link attempts</div>
+        ${attemptsTile(station, nowUnix)}
+      </div>
+
+      <div class="watch-tile">
+        <div class="watch-tile-label">Outbound queue</div>
+        <div class="watch-tile-value">Not reported</div>
+        <div class="watch-tile-sub">The Station does not yet serve queue size or history to paired computers.</div>
       </div>
 
       <div class="watch-tile">
         <div class="watch-tile-label">Internet (this device, unverified)</div>
-        <div class="watch-tile-value">${dashboard.internet.online ? "Unverified" : "Offline"}</div>
+        <div class="watch-tile-value">${internetOnline ? "Unverified" : "Offline"}</div>
       </div>
 
       <div class="watch-tile">
         <div class="watch-tile-label">Available OMail (all accounts) <span class="badge badge-fixture">Demo</span></div>
-        <div class="watch-tile-value">${getAllFixtureAvailableRows().filter((r) => r.eligible).length} waiting</div>
+        <div class="watch-tile-value">${availableCount} waiting</div>
         <div class="watch-tile-sub">Per-account detail: open Available under each account's Mail folder</div>
-      </div>
-
-      <div class="watch-tile">
-        <div class="watch-tile-label">Sent (vessel-wide, unfiltered)</div>
-        <div class="watch-tile-value">${queuedCount} waiting</div>
-        <div class="watch-tile-sub">${formatBytes(transmittingBytes)} pending handoff</div>
       </div>
 
       <div class="watch-tile">
@@ -90,4 +174,76 @@ export async function mountWatchView(container, isCurrent = () => true) {
       </div>
     </div>
   `;
+}
+
+function notShown(station) {
+  return station.state === "not_paired" ? "Not available: not paired with a Station." : "Not available: see Station above.";
+}
+
+function linkTile(station, nowUnix) {
+  const link = station.link;
+  if (!link) {
+    return `<div class="watch-tile-value">—</div><div class="watch-tile-sub">${notShown(station)}</div>`;
+  }
+  const systems = link.remote_systems;
+  const lastStarted = systems.reduce((max, s) => Math.max(max, s.last_started_at_unix), -1);
+  const value = !link.transport_recorder_present
+    ? "No recorder"
+    : systems.length === 0
+      ? "No attempts"
+      : `${systems.length} remote system${systems.length === 1 ? "" : "s"}`;
+  const sub = lastStarted >= 0 ? `Last attempt started ${ago(lastStarted, nowUnix)}` : "No attempt recorded";
+  return `
+    <div class="watch-tile-value">${value}</div>
+    <div class="watch-tile-sub">${escapeHtml(sub)} · Radio: ${escapeHtml(radioText(link.radio))}</div>`;
+}
+
+function radioText(radio) {
+  if (radio.observer === "not_configured") return "not observed";
+  if (radio.last_snapshot === null) return "no reading yet";
+  const ptt = radio.last_snapshot.ptt_active;
+  const state = ptt === null ? "PTT unknown" : ptt ? "transmitting" : "PTT off";
+  return radio.consecutive_failures > 0 ? `${state} (stale)` : state;
+}
+
+const ATTEMPT_LABELS = Object.freeze({
+  no_finish_recorded: "no finish recorded",
+  process_exit_success: "process exited OK",
+  process_exit_failure: "process failed"
+});
+
+function attemptsTile(station, nowUnix) {
+  const attempts = station.attempts;
+  if (!attempts) {
+    return `<div class="watch-tile-value">—</div><div class="watch-tile-sub">${notShown(station)}</div>`;
+  }
+  if (attempts.length === 0) {
+    return `<div class="watch-tile-value">None recorded</div>`;
+  }
+  const latest = attempts.reduce((a, b) => (b.started_at_unix > a.started_at_unix ? b : a));
+  const failures = attempts.filter((a) => a.recorded_state === "process_exit_failure").length;
+  return `
+    <div class="watch-tile-value">${attempts.length} recent, ${failures} failed</div>
+    <div class="watch-tile-sub">Latest: ${escapeHtml(latest.remote_system)}, ${escapeHtml(ATTEMPT_LABELS[latest.recorded_state] || latest.recorded_state)}, ${escapeHtml(ago(latest.started_at_unix, nowUnix))}. Process success is not delivery.</div>`;
+}
+
+function ago(unix, nowUnix) {
+  // A Station clock ahead of this computer's must not read as "just now".
+  if (unix - nowUnix > 60) return "in the future (clocks disagree)";
+  const s = Math.max(0, nowUnix - unix);
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return `${Math.floor(s / 86400)} d ago`;
+}
+
+// String-only escaping (no DOM), so Station strings cannot inject markup and
+// the view stays testable under node.
+function escapeHtml(text) {
+  return String(text)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
 }

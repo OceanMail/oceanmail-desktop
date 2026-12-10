@@ -187,7 +187,7 @@ async function renderStationDashboardSection() {
   const isCurrent = () => generation === dashboardSectionGeneration;
   const prefs = await preferences.load();
   if (prefs.watchMode) {
-    await mountWatchView(container, isCurrent);
+    await mountWatchView(container, isCurrent, { statusClient: () => deviceClient });
   } else {
     await mountDashboardView(container, isCurrent, { statusClient: () => deviceClient });
   }

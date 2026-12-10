@@ -18,8 +18,10 @@
 //     account's row in every open Mail 3-pane document (Thunderbird's
 //     public MV3 `mailTabs` API has no supported way to add a custom child
 //     row beneath an account, so this is the narrow bridge for it);
-//   - repositions the real `Saved` folder's own folder-tree row (created by
-//     the public `folders.create()` API in background.js) to sit
+//   - repositions the real Saved folder's own folder-tree row (created by
+//     the public `folders.create()` API in background.js, and named by
+//     background.js from its ownership marker: `Saved`, or `OceanMail
+//     Saved` when the user already had an unmarked `Saved`, #97) to sit
 //     immediately after Available, matching the accepted hierarchy `Inbox,
 //     Available, Saved, Drafts, Sent` — this only moves the existing live
 //     DOM row, it never recreates the folder or touches IMAP storage;
@@ -51,7 +53,6 @@
 // precisely, and re-running this is cheap/idempotent.
 
 const AVAILABLE_SPEC = { key: "available", label: "Available", icon: "icons/folder-available.svg", page: "available" };
-const SAVED_FOLDER_NAME = "Saved";
 
 const PSEUDO_STYLE_ID = "oceanmail-pseudo-style";
 const PSEUDO_OVERLAY_ID = "oceanmailOverlay";
@@ -419,16 +420,21 @@ function restoreLocalFoldersVisibility(wins) {
 }
 
 /**
- * Places Available immediately after Inbox, and — if the real Saved folder
- * has synced and shown up as a real folder-tree row — moves that row to sit
+ * Places Available immediately after Inbox, and — if the account's marked
+ * Saved folder has synced and shown up as a real folder-tree row — moves
+ * that row to sit
  * immediately after Available. Matches the accepted hierarchy `Inbox,
  * Available, Saved, Drafts, Sent` (project-lead correction, PR #7 review).
  * Only repositions the existing live row; Saved's actual IMAP storage is
  * never touched here (that is background.js's `ensureSavedFolders()`).
  *
+ * `savedFolderName` is the name background.js gave for this account's
+ * marked Saved folder (#97). Without one, no row is moved: a folder that
+ * merely happens to be named "Saved" is never treated as OceanMail's.
+ *
  * @returns {boolean} whether any row was actually moved this pass
  */
-function positionAvailableAndSaved(doc, serverRow, availableRow, MailServices) {
+function positionAvailableAndSaved(doc, serverRow, availableRow, MailServices, savedFolderName) {
   let moved = false;
   const childList = serverRow.childList;
 
@@ -441,7 +447,9 @@ function positionAvailableAndSaved(doc, serverRow, availableRow, MailServices) {
     moved = true;
   }
 
-  const savedRow = findFolderRowByName(childList, MailServices, SAVED_FOLDER_NAME);
+  const savedRow = savedFolderName
+    ? findFolderRowByName(childList, MailServices, savedFolderName)
+    : null;
   if (savedRow && availableRow.nextElementSibling !== savedRow) {
     availableRow.after(savedRow);
     moved = true;
@@ -752,7 +760,7 @@ function ensureStatusColumn(ThreadPaneColumns) {
   statusColumnRegistered = true;
 }
 
-function processDocument(doc, win, accounts, extensionBaseURL, MailServices, MailE10SUtils) {
+function processDocument(doc, win, accounts, savedFolderNames, extensionBaseURL, MailServices, MailE10SUtils) {
   if (!doc || doc.readyState !== "complete" || !doc.getElementById("folderTree")) {
     return 0;
   }
@@ -791,9 +799,19 @@ function processDocument(doc, win, accounts, extensionBaseURL, MailServices, Mai
       extensionBaseURL
     );
     inserted += rowInserted;
-    positionAvailableAndSaved(doc, serverRow, availableRow, MailServices);
+    positionAvailableAndSaved(doc, serverRow, availableRow, MailServices, savedFolderNameFor(savedFolderNames, account.key));
   }
   return inserted;
+}
+
+// Own-property lookup: an account key such as "constructor" must never
+// resolve to something inherited.
+function savedFolderNameFor(savedFolderNames, accountKey) {
+  if (!savedFolderNames || !Object.prototype.hasOwnProperty.call(savedFolderNames, accountKey)) {
+    return null;
+  }
+  const name = savedFolderNames[accountKey];
+  return typeof name === "string" && name ? name : null;
 }
 
 function forEach3PaneDocument(callback) {
@@ -828,8 +846,11 @@ var oceanmailMailFolders = class extends ExtensionAPI {
          *   keys returned by `oceanmailAccounts.ensureAccount()`. Only
          *   these accounts are ever touched — never inferred from generic
          *   IMAP-ness (project-lead correction, PR #7 review).
+         * @param {Object<string, string>} [savedFolderNames] - account key to
+         *   the name of that account's marked Saved folder (#97). An
+         *   account without an entry gets no Saved row positioned.
          */
-        async syncFolders(oceanmailAccountIds) {
+        async syncFolders(oceanmailAccountIds, savedFolderNames) {
           const { MailServices } = ChromeUtils.importESModule(
             "resource:///modules/MailServices.sys.mjs"
           );
@@ -859,7 +880,7 @@ var oceanmailMailFolders = class extends ExtensionAPI {
           const docErrors = [];
           const { windowCount, tabCount } = forEach3PaneDocument((doc, win) => {
             try {
-              rowsInserted += processDocument(doc, win, accounts, extensionBaseURL, MailServices, MailE10SUtils);
+              rowsInserted += processDocument(doc, win, accounts, savedFolderNames, extensionBaseURL, MailServices, MailE10SUtils);
             } catch (err) {
               docErrors.push(String(err) + (err?.stack ? `\n${err.stack}` : ""));
             }

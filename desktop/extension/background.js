@@ -155,26 +155,184 @@ export async function ensureOceanMailSpaces() {
 // account in the profile, including any unrelated Gmail/IMAP account a
 // user has configured in the same Thunderbird install, and this must never
 // create a Saved folder under one of those.
-export async function ensureSavedFolders(accountIds) {
-  const idSet = new Set(accountIds);
-  const accounts = (await browser.accounts.list()).filter((account) => idSet.has(account.id));
-  const results = [];
-  for (const account of accounts) {
-    const existingFolders = await browser.folders.query({ accountId: account.id });
-    const hasSaved = existingFolders.some(
-      (f) => f.name === "Saved" && f.path === "/Saved"
-    );
-    if (hasSaved) {
-      results.push({ account: account.name, created: false });
+//
+// Ownership marker (#20 part 2, #97). A folder is OceanMail's Saved folder
+// only if it carries OceanMail's marker; a name match alone is never
+// enough. The marker lives in `storage.local`, keyed by account id plus
+// folder path, because the public `folders` API has no folder property to
+// write one into and this needs no Experiment API.
+//
+//   - A folder OceanMail creates is marked right after `folders.create()`.
+//   - A pre-existing unmarked `/Saved` is never adopted. OceanMail creates
+//     its own folder named `OceanMail Saved` beside it (or `OceanMail Saved
+//     2`, and so on, if that name is also taken by an unmarked folder) and
+//     marks that one. The user is not prompted, so first run stays silent.
+//   - Legacy migration, once per account: folders created by versions
+//     before the marker carry no marker. The first time this code sees an
+//     account, an existing unmarked `/Saved` is marked if, and only if,
+//     OceanMail created that account (`accountOrigins`, see
+//     `recordAccountOrigins()`). In an account OceanMail reused, the rule
+//     above applies. The migration is recorded per account, so it never
+//     runs again for that account, even if the folder is later removed.
+//   - A marker whose folder is gone when this runs is dropped. Limit: if the
+//     user deletes the marked folder and makes a new one at the same path
+//     between two runs, the new folder keeps the old marker; nothing this
+//     code can see tells the two apart.
+export const SAVED_FOLDER_NAME = "Saved";
+export const OWN_SAVED_FOLDER_NAME = "OceanMail Saved";
+export const SAVED_MARKERS_KEY = "oceanmailSavedFolderMarkers";
+export const SAVED_MIGRATION_KEY = "oceanmailSavedMarkerMigrated";
+export const ACCOUNT_ORIGINS_KEY = "oceanmailAccountOrigins";
+
+/** The storage key of one marker: account id plus folder path, unambiguous. */
+export function savedMarkerKey(accountId, path) {
+  return JSON.stringify([accountId, path]);
+}
+
+async function readStoredObject(key) {
+  const stored = await browser.storage.local.get(key);
+  const value = stored ? stored[key] : undefined;
+  return value && typeof value === "object" ? { ...value } : {};
+}
+
+// Records, once per account, whether OceanMail created it or reused an
+// account that already existed. The first answer for an account stands.
+//
+// `created: true` from `ensureAccount()` means OceanMail created it. For
+// `created: false`, versions before this record did not keep one, so
+// `priorOceanMailRun` (see `hadPriorOceanMailRun()`) decides: if an earlier
+// OceanMail start ran in this profile, that start provisioned the account
+// ("created-legacy"). Limit: an earlier start that itself reused a
+// pre-existing account looks the same, and cannot be told apart now.
+// Without that evidence, the account existed before OceanMail ever ran
+// here: "reused".
+export async function recordAccountOrigins(ensureAccountResults, { priorOceanMailRun = false } = {}) {
+  const origins = await readStoredObject(ACCOUNT_ORIGINS_KEY);
+  let changed = false;
+  for (const result of ensureAccountResults) {
+    if (origins[result.accountId]) {
       continue;
     }
-    await browser.folders.create(account.rootFolder.id, "Saved");
-    results.push({ account: account.name, created: true });
+    if (result.created) {
+      origins[result.accountId] = "created";
+    } else {
+      origins[result.accountId] = priorOceanMailRun ? "created-legacy" : "reused";
+    }
+    changed = true;
+  }
+  if (changed) {
+    await browser.storage.local.set({ [ACCOUNT_ORIGINS_KEY]: origins });
+  }
+  return origins;
+}
+
+function isOceanMailCreated(origin) {
+  return origin === "created" || origin === "created-legacy";
+}
+
+function freeOwnFolderName(rootPaths) {
+  let name = OWN_SAVED_FOLDER_NAME;
+  for (let n = 2; rootPaths.has(`/${name}`); n++) {
+    name = `${OWN_SAVED_FOLDER_NAME} ${n}`;
+  }
+  return name;
+}
+
+/**
+ * @param {string[]} accountIds - exact OceanMail account ids.
+ * @param {{accountOrigins?: Record<string, string>}} [options]
+ * @returns {Promise<Array<{account: string, accountId: string, path: string,
+ *   name: string, created: boolean, migrated?: boolean}>>}
+ */
+export async function ensureSavedFolders(accountIds, { accountOrigins = {} } = {}) {
+  const idSet = new Set(accountIds);
+  const accounts = (await browser.accounts.list()).filter((account) => idSet.has(account.id));
+  const markers = await readStoredObject(SAVED_MARKERS_KEY);
+  const migrated = await readStoredObject(SAVED_MIGRATION_KEY);
+  let markersChanged = false;
+  let migratedChanged = false;
+  const results = [];
+
+  for (const account of accounts) {
+    const existingFolders = await browser.folders.query({ accountId: account.id });
+    // Saved lives directly under the account root, so only root-level
+    // folders are candidates.
+    const rootFolders = existingFolders.filter(
+      (f) => typeof f.path === "string" && f.path.lastIndexOf("/") === 0
+    );
+    const rootPaths = new Set(rootFolders.map((f) => f.path));
+
+    // Drop this account's markers for folders that no longer exist, so a
+    // folder the user removed is never treated as Saved again.
+    for (const key of Object.keys(markers)) {
+      const [markedAccount, markedPath] = JSON.parse(key);
+      if (markedAccount === account.id && !rootPaths.has(markedPath)) {
+        delete markers[key];
+        markersChanged = true;
+      }
+    }
+
+    let saved = rootFolders.find((f) => markers[savedMarkerKey(account.id, f.path)]);
+    let migratedNow = false;
+
+    if (!saved && !migrated[account.id]) {
+      migrated[account.id] = true;
+      migratedChanged = true;
+      const legacy = rootFolders.find((f) => f.path === `/${SAVED_FOLDER_NAME}`);
+      if (legacy && isOceanMailCreated(accountOrigins[account.id])) {
+        markers[savedMarkerKey(account.id, legacy.path)] = true;
+        markersChanged = true;
+        saved = legacy;
+        migratedNow = true;
+      }
+    }
+
+    if (saved) {
+      results.push({
+        account: account.name,
+        accountId: account.id,
+        path: saved.path,
+        name: saved.name,
+        created: false,
+        ...(migratedNow ? { migrated: true } : {})
+      });
+      continue;
+    }
+
+    const name = rootPaths.has(`/${SAVED_FOLDER_NAME}`)
+      ? freeOwnFolderName(rootPaths)
+      : SAVED_FOLDER_NAME;
+    const createdFolder = await browser.folders.create(account.rootFolder.id, name);
+    const path = createdFolder && typeof createdFolder.path === "string" ? createdFolder.path : `/${name}`;
+    markers[savedMarkerKey(account.id, path)] = true;
+    markersChanged = true;
+    results.push({ account: account.name, accountId: account.id, path, name, created: true });
+  }
+
+  const updates = {};
+  if (markersChanged) {
+    updates[SAVED_MARKERS_KEY] = markers;
+  }
+  if (migratedChanged) {
+    updates[SAVED_MIGRATION_KEY] = migrated;
+  }
+  if (Object.keys(updates).length > 0) {
+    await browser.storage.local.set(updates);
   }
   return results;
 }
 
+/** Maps each account id to its marked Saved folder's name, for syncFolders(). */
+export function savedFolderNamesByAccount(savedResults) {
+  const names = {};
+  for (const result of savedResults) {
+    names[result.accountId] = result.name;
+  }
+  return names;
+}
+
 let currentOceanMailAccountIds = [];
+let currentSavedFolderNames = {};
 
 // local verification workstation live-defect correction (PR #7): a fresh/cold `dev-launch.sh`
 // launch left Station, Emergency, Available, and the Sent column all
@@ -252,11 +410,37 @@ export async function ensureWelcomeShown() {
   return "shown";
 }
 
+// Whether an earlier OceanMail start ran in this profile: one of OceanMail's
+// own Spaces already exists (every version since the first creates them on
+// every start), or one of its first-run keys is already stored. Used only
+// for the Saved marker's legacy migration (see `recordAccountOrigins()`).
+// Must be read before this start creates Spaces or writes those keys.
+export async function hadPriorOceanMailRun() {
+  const ownSpaces = await browser.spaces.query({ isSelfOwned: true });
+  if (ownSpaces.length > 0) {
+    return true;
+  }
+  if (!browser.storage || !browser.storage.local) {
+    return false;
+  }
+  const stored = await browser.storage.local.get([WELCOME_SHOWN_KEY, THEME_DEFAULT_KEY]);
+  return Boolean(stored && (stored[WELCOME_SHOWN_KEY] || stored[THEME_DEFAULT_KEY]));
+}
+
 export function initializeOceanMail() {
   if (initializeOceanMailPromise) {
     return initializeOceanMailPromise;
   }
   initializeOceanMailPromise = (async () => {
+    // Read before the steps below create Spaces or write first-run keys:
+    // it must say whether an earlier OceanMail start ran in this profile.
+    let priorOceanMailRun = false;
+    try {
+      priorOceanMailRun = await hadPriorOceanMailRun();
+    } catch (err) {
+      console.error("[OceanMail] could not read first-run state:", err);
+    }
+
     try {
       console.log("[OceanMail] theme default:", await ensureOceanMailThemeDefault());
     } catch (err) {
@@ -289,7 +473,10 @@ export function initializeOceanMail() {
     // the accounts to exist first, and both must be scoped to exactly
     // these ids — never inferred from generic IMAP-ness.
     try {
-      console.log("[OceanMail] Saved folders:", await ensureSavedFolders(currentOceanMailAccountIds));
+      const accountOrigins = await recordAccountOrigins(accountResults, { priorOceanMailRun });
+      const savedResults = await ensureSavedFolders(currentOceanMailAccountIds, { accountOrigins });
+      currentSavedFolderNames = savedFolderNamesByAccount(savedResults);
+      console.log("[OceanMail] Saved folders:", savedResults);
     } catch (err) {
       console.error("[OceanMail] failed to ensure Saved folders:", err);
     }
@@ -324,7 +511,7 @@ initializeOceanMail();
 // above for that.
 function syncMailFolders() {
   browser.oceanmailMailFolders
-    .syncFolders(currentOceanMailAccountIds)
+    .syncFolders(currentOceanMailAccountIds, currentSavedFolderNames)
     .then((result) => console.log("[OceanMail] mail folders synced:", result))
     .catch((err) => console.error("[OceanMail] failed to sync mail folders:", err));
 }

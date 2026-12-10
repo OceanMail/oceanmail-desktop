@@ -47,6 +47,22 @@ Profiles: Linux `~/.local/share/oceanmail-desktop/profile`, Windows
 `%LOCALAPPDATA%\OceanMail\Desktop\Profile`. Uninstall keeps the profile
 (it holds mail) unless the user removes it.
 
+## Extension update manifest
+
+`packaging/make-extension-updates.js` writes the `updates.json` that the
+update server hosts at the extension's `update_url` (ADR-018, desktop #102):
+extension ID, version, `update_link` and an `update_hash` of
+`sha256:<hex>` over the `.xpi` exactly as it will be served.
+
+```sh
+node packaging/make-extension-updates.js --xpi oceanmail-0.3.6.xpi --version 0.3.6 --out updates.json
+```
+
+`--version` must equal `version` in `extension/manifest.json`, or the script
+refuses. Without `--link`, the `.xpi` is expected next to `updates.json`
+(`oceanmail-<version>.xpi` resolved against `update_url`); a link must be
+`https`. The script uploads nothing; hosting is tracked in #45.
+
 ## Choices made here (minor, reversible)
 
 - Profile-scoped `user.js` + proxy files, the mechanism already proven by

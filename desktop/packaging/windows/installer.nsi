@@ -28,6 +28,10 @@ RequestExecutionLevel user
 ; shortcuts carry the same ID, so the running window groups with them.
 !define AUMID "OceanMail.Desktop"
 !define TASKBAR_KEY "Software\Mozilla\Thunderbird\TaskBarIDs"
+; The value name must equal the folder GetModuleFileNameW reports for
+; thunderbird.exe, so an install path given as an 8.3 short name or with
+; ".." (/D=) is made full and long first; see TaskbarValueName.
+Var TaskbarName
 
 Name "${APPNAME}"
 OutFile "${OUTFILE}"
@@ -140,6 +144,23 @@ Function SetShortcutAUMID
   Pop $R0
 FunctionEnd
 
+; Set $TaskbarName to "$INSTDIR\thunderbird" as a full, long path
+; (GetFullPathNameW, then GetLongPathNameW). Keeps the input if a call fails.
+; Uses $0 and $1. The folder must exist (call before removing it).
+!macro TaskbarValueName
+  StrCpy $TaskbarName "$INSTDIR\thunderbird"
+  System::Call 'kernel32::GetFullPathNameW(w "$TaskbarName", i ${NSIS_MAX_STRLEN}, w .r0, p 0) i .r1'
+  ${If} $1 > 0
+  ${AndIf} $1 < ${NSIS_MAX_STRLEN}
+    StrCpy $TaskbarName $0
+  ${EndIf}
+  System::Call 'kernel32::GetLongPathNameW(w "$TaskbarName", w .r0, i ${NSIS_MAX_STRLEN}) i .r1'
+  ${If} $1 > 0
+  ${AndIf} $1 < ${NSIS_MAX_STRLEN}
+    StrCpy $TaskbarName $0
+  ${EndIf}
+!macroend
+
 VIProductVersion "${VERSION}"
 VIAddVersionKey "ProductName" "${APPNAME}"
 VIAddVersionKey "FileDescription" "${APPNAME} installer"
@@ -160,7 +181,8 @@ Section "OceanMail Desktop" SecMain
   CreateShortCut "$SMPROGRAMS\${APPNAME}.lnk" "$INSTDIR\OceanMail.exe" "" "$INSTDIR\OceanMail.exe" 0
   !insertmacro SetShortcutAUMID "$SMPROGRAMS\${APPNAME}.lnk"
   ; Gecko reads this per-user value for our copy only (see TASKBAR_KEY above).
-  WriteRegStr HKCU "${TASKBAR_KEY}" "$INSTDIR\thunderbird" "${AUMID}"
+  !insertmacro TaskbarValueName
+  WriteRegStr HKCU "${TASKBAR_KEY}" "$TaskbarName" "${AUMID}"
 
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${APPNAME}"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
@@ -183,6 +205,8 @@ Section "Desktop shortcut" SecDesktop
 SectionEnd
 
 Section "Uninstall"
+  ; Before the thunderbird folder is removed: GetLongPathNameW needs it.
+  !insertmacro TaskbarValueName
   Delete "$SMPROGRAMS\${APPNAME}.lnk"
   Delete "$DESKTOP\${APPNAME}.lnk"
   ; Remove only files this installer put there, never the whole folder
@@ -201,6 +225,12 @@ Section "Uninstall"
   DeleteRegKey HKCU "${UNINST_KEY}"
   ; Remove only our TaskBarIDs value; the key goes only if nothing else is in
   ; it (a stock Thunderbird install keeps its own value there).
+  DeleteRegValue HKCU "${TASKBAR_KEY}" "$TaskbarName"
   DeleteRegValue HKCU "${TASKBAR_KEY}" "$INSTDIR\thunderbird"
+  ; Then each key up to Software\Mozilla, only if nothing else is in it.
+  ; Not /ifempty: that ignores values, and a stock Thunderbird keeps values
+  ; in Software\Mozilla\Thunderbird.
   DeleteRegKey /ifnosubkeys /ifnovalues HKCU "${TASKBAR_KEY}"
+  DeleteRegKey /ifnosubkeys /ifnovalues HKCU "Software\Mozilla\Thunderbird"
+  DeleteRegKey /ifnosubkeys /ifnovalues HKCU "Software\Mozilla"
 SectionEnd

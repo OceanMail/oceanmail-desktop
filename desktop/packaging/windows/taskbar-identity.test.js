@@ -24,9 +24,13 @@ test("the AppUserModelID and Gecko's TaskBarIDs key are defined once", () => {
 
 test("install writes the TaskBarIDs value for our thunderbird folder only, per user", () => {
   const writes = lines.filter((l) => l.includes("${TASKBAR_KEY}") && l.startsWith("WriteReg"));
-  assert.deepEqual(writes, ['WriteRegStr HKCU "${TASKBAR_KEY}" "$INSTDIR\\thunderbird" "${AUMID}"']);
-  assert.ok(section("OceanMail Desktop").includes(writes[0]));
-  assert.ok(!/HKLM/.test(nsi), "no machine-wide registry writes");
+  assert.deepEqual(writes, ['WriteRegStr HKCU "${TASKBAR_KEY}" "$TaskbarName" "${AUMID}"']);
+  const main = section("OceanMail Desktop");
+  const at = main.indexOf(writes[0]);
+  assert.ok(at > 0);
+  assert.equal(main[at - 1], "!insertmacro TaskbarValueName", "value name normalised first");
+  // Code lines only: comments may mention Gecko's HKLM-first lookup.
+  assert.ok(!lines.some((l) => /^(WriteReg|DeleteReg)\S*\s+HKLM\b/.test(l)), "no machine-wide registry changes");
 });
 
 test("both shortcuts get the AppUserModelID right after they are created", () => {
@@ -49,9 +53,21 @@ test("the helper sets PKEY_AppUserModel_ID as VT_LPWSTR and saves the shortcut",
   assert.match(nsi, /\$2->6\(p 0, i 1\)/, "IPersistFile::Save");
 });
 
-test("uninstall removes our value and never the whole Mozilla key", () => {
+test("the value name is made full and long, as GetModuleFileNameW reports it", () => {
+  assert.match(nsi, /kernel32::GetFullPathNameW\(w "\$TaskbarName"/);
+  assert.match(nsi, /kernel32::GetLongPathNameW\(w "\$TaskbarName"/);
+});
+
+test("uninstall removes our value and only empty Mozilla keys", () => {
   const body = section("Uninstall");
+  const name = body.indexOf("!insertmacro TaskbarValueName");
+  assert.ok(name > 0 && name < body.indexOf('RMDir /r "$INSTDIR\\thunderbird"'), "computed before the folder is removed");
+  assert.ok(body.includes('DeleteRegValue HKCU "${TASKBAR_KEY}" "$TaskbarName"'));
   assert.ok(body.includes('DeleteRegValue HKCU "${TASKBAR_KEY}" "$INSTDIR\\thunderbird"'));
   const keyDeletes = body.filter((l) => l.startsWith("DeleteRegKey") && /Mozilla|TASKBAR_KEY/.test(l));
-  assert.deepEqual(keyDeletes, ['DeleteRegKey /ifnosubkeys /ifnovalues HKCU "${TASKBAR_KEY}"']);
+  assert.deepEqual(keyDeletes, [
+    'DeleteRegKey /ifnosubkeys /ifnovalues HKCU "${TASKBAR_KEY}"',
+    'DeleteRegKey /ifnosubkeys /ifnovalues HKCU "Software\\Mozilla\\Thunderbird"',
+    'DeleteRegKey /ifnosubkeys /ifnovalues HKCU "Software\\Mozilla"'
+  ]);
 });

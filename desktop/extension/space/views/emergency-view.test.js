@@ -18,37 +18,82 @@ afterEach(() => {
   globalThis.browser = originalBrowser;
 });
 
+// The view builds its markup with DOM APIs (Desktop #68). This double keeps
+// the tree, finds nodes by id and serializes it as innerHTML, reflecting the
+// boolean properties the view sets, so the assertions below read the same
+// markup a browser would produce.
+const BOOLEAN_PROPS = { disabled: "disabled", hidden: "hidden", readOnly: "readonly" };
+const PROP_ATTRS = { id: "id", className: "class", type: "type" };
+
 class Element {
   constructor(tag) {
     this.tag = tag;
-    this.children = [];
+    this.childNodes = [];
     this.style = {};
     this.attributes = {};
     this.listeners = {};
-    this.textContent = "";
-    this.nodes = new Map();
+  }
+  get children() {
+    return this.childNodes.filter((node) => node instanceof Element);
+  }
+  append(...nodes) {
+    for (const node of nodes) {
+      this.childNodes.push(typeof node === "string" ? new Text(node) : node);
+    }
   }
   appendChild(child) {
-    this.children.push(child);
+    this.childNodes.push(child);
+  }
+  replaceChildren(...nodes) {
+    this.childNodes = [];
+    this.append(...nodes);
   }
   setAttribute(key, value) {
-    this.attributes[key] = value;
+    this.attributes[key] = String(value);
   }
   addEventListener(name, fn) {
     this.listeners[name] = fn;
   }
   select() {}
-  set innerHTML(value) {
-    this.html = value;
-    this.nodes = new Map(
-      [...value.matchAll(/id="([^"]+)"/g)].map((match) => ["#" + match[1], new Element("div")])
-    );
+  get textContent() {
+    return this.childNodes.map((node) => node.textContent).join("");
+  }
+  set textContent(value) {
+    this.childNodes = [new Text(String(value))];
   }
   get innerHTML() {
-    return this.html ?? this.textContent;
+    return this.childNodes.map((node) => node.outerHTML).join("");
+  }
+  get outerHTML() {
+    const attrs = [];
+    for (const [prop, name] of Object.entries(PROP_ATTRS)) {
+      if (this[prop] !== undefined) attrs.push(`${name}="${this[prop]}"`);
+    }
+    for (const [name, value] of Object.entries(this.attributes)) {
+      attrs.push(`${name}="${value}"`);
+    }
+    for (const [prop, name] of Object.entries(BOOLEAN_PROPS)) {
+      if (this[prop]) attrs.push(name);
+    }
+    const open = [this.tag, ...attrs].join(" ");
+    return `<${open}>${this.innerHTML}</${this.tag}>`;
   }
   querySelector(selector) {
-    return this.nodes.get(selector);
+    for (const child of this.children) {
+      if ("#" + child.id === selector) return child;
+      const found = child.querySelector(selector);
+      if (found) return found;
+    }
+    return undefined;
+  }
+}
+
+class Text {
+  constructor(text) {
+    this.textContent = text;
+  }
+  get outerHTML() {
+    return this.textContent;
   }
 }
 
@@ -114,8 +159,7 @@ test("the ordinary fallback opens compose but labels itself ordinary mail, never
 
   // The fallback is disabled until a situation is chosen, so a user cannot
   // fire off an unlabelled message with no context. The initial disabled state
-  // is authored into the markup (the stub does not reflect HTML attributes
-  // onto element properties, so assert it on the rendered markup).
+  // is set when the view is built, so assert it on the rendered markup.
   assert.match(
     container.innerHTML,
     /id="emergency-ordinary-btn"[^>]*\bdisabled\b/,

@@ -65,52 +65,73 @@ export function mountEmergencyView(container) {
 
   render();
 
+  // Built with DOM APIs, never innerHTML (Desktop #68): every string below
+  // reaches the page as a text node, so this safety-critical view cannot
+  // carry markup injection. Text and behaviour match the earlier markup.
   function render() {
-    container.innerHTML = `
-      <h1>Emergency</h1>
-      <div class="emergency-banner">
-        OceanMail Emergency OMail does <strong>not</strong> replace DSC, GMDSS,
-        EPIRB, VHF/MF/HF distress procedures, satellite distress systems, or
-        other regulated maritime safety services. If you are in immediate
-        danger, use your vessel's official distress equipment now.
-      </div>
+    const templatesEl = el("div", { className: "emergency-templates", id: "emergency-templates" });
+    const hint = el(
+      "p",
+      { className: "placeholder-copy", id: "emergency-draft-hint" },
+      "Choose a situation above to see a local draft preview."
+    );
+    const draftText = el("textarea", {
+      className: "station-result",
+      id: "emergency-draft-text",
+      readOnly: true,
+      hidden: true
+    });
+    draftText.setAttribute("style", "width:100%;min-height:10em;");
+    const selectBtn = el(
+      "button",
+      { className: "btn btn-sm emergency-copy-btn", id: "emergency-select-btn", type: "button", hidden: true },
+      "Select all text to copy"
+    );
+    const ordinaryBtn = el(
+      "button",
+      { className: "btn", id: "emergency-ordinary-btn", type: "button", disabled: true },
+      "Open ordinary email (not Emergency OMail)"
+    );
+    const resultEl = el(
+      "pre",
+      { className: "station-result", id: "emergency-ordinary-result" },
+      "Not opened yet."
+    );
 
-      <div class="notice notice-warning" role="note">
-        <span class="badge badge-warning">Does not transmit</span>
-        <span>This is a <strong>non-transmitting</strong> preview. The Station
-        has no Emergency sending path yet, so nothing is sent from this
-        screen. Choosing a situation only builds a draft you can read and
-        copy. It never opens a send-ready Emergency message, because sending
-        today would be ordinary email with no Emergency priority behind it.</span>
-      </div>
+    container.replaceChildren(
+      el("h1", {}, "Emergency"),
+      el(
+        "div",
+        { className: "emergency-banner" },
+        "OceanMail Emergency OMail does ",
+        el("strong", {}, "not"),
+        " replace DSC, GMDSS, EPIRB, VHF/MF/HF distress procedures, satellite " +
+          "distress systems, or other regulated maritime safety services. If you " +
+          "are in immediate danger, use your vessel's official distress equipment now."
+      ),
+      noticeEl(),
+      el("h2", {}, "1. Choose a situation"),
+      templatesEl,
+      el("h2", {}, "2. Local draft preview"),
+      hint,
+      draftText,
+      " ",
+      selectBtn,
+      el("h2", {}, "3. Ordinary email fallback (not Emergency OMail)"),
+      el(
+        "p",
+        { className: "placeholder-copy" },
+        "If you need to send something now and accept it will be handled as " +
+          "ordinary mail with no Emergency handling, you may open a normal native " +
+          "compose window pre-filled with a subject and body that say so " +
+          "explicitly. This is not styled or labeled as Emergency OMail."
+      ),
+      ordinaryBtn,
+      resultEl
+    );
 
-      <h2>1. Choose a situation</h2>
-      <div class="emergency-templates" id="emergency-templates"></div>
-
-      <h2>2. Local draft preview</h2>
-      <p class="placeholder-copy" id="emergency-draft-hint">Choose a situation above to see a local draft preview.</p>
-      <textarea id="emergency-draft-text" class="station-result" style="width:100%;min-height:10em;" readonly hidden></textarea>
-      <button id="emergency-select-btn" class="btn btn-sm emergency-copy-btn" type="button" hidden>Select all text to copy</button>
-
-      <h2>3. Ordinary email fallback (not Emergency OMail)</h2>
-      <p class="placeholder-copy">
-        If you need to send something now and accept it will be handled as
-        ordinary mail with no Emergency handling, you may open a normal
-        native compose window pre-filled with a subject and body that say so
-        explicitly. This is not styled or labeled as Emergency OMail.
-      </p>
-      <button id="emergency-ordinary-btn" class="btn" type="button" disabled>
-        Open ordinary email (not Emergency OMail)
-      </button>
-      <pre id="emergency-ordinary-result" class="station-result">Not opened yet.</pre>
-    `;
-
-    const templatesEl = container.querySelector("#emergency-templates");
     for (const template of TEMPLATES) {
-      const btn = document.createElement("button");
-      btn.className = "emergency-template-btn";
-      btn.type = "button";
-      btn.textContent = template.label;
+      const btn = el("button", { className: "emergency-template-btn", type: "button" }, template.label);
       btn.setAttribute("aria-pressed", String(selectedTemplate === template.id));
       btn.addEventListener("click", () => {
         selectedTemplate = template.id;
@@ -118,11 +139,6 @@ export function mountEmergencyView(container) {
       });
       templatesEl.appendChild(btn);
     }
-
-    const hint = container.querySelector("#emergency-draft-hint");
-    const draftText = container.querySelector("#emergency-draft-text");
-    const selectBtn = container.querySelector("#emergency-select-btn");
-    const ordinaryBtn = container.querySelector("#emergency-ordinary-btn");
 
     if (selectedTemplate) {
       const template = TEMPLATES.find((t) => t.id === selectedTemplate);
@@ -139,7 +155,6 @@ export function mountEmergencyView(container) {
 
     ordinaryBtn.addEventListener("click", async () => {
       const template = TEMPLATES.find((t) => t.id === selectedTemplate);
-      const resultEl = container.querySelector("#emergency-ordinary-result");
       resultEl.textContent = "Opening native compose (ordinary mail)…";
       try {
         const tab = await browser.compose.beginNew(undefined, {
@@ -152,4 +167,39 @@ export function mountEmergencyView(container) {
       }
     });
   }
+}
+
+function noticeEl() {
+  return el(
+    "div",
+    { className: "notice notice-warning", role: "note" },
+    el("span", { className: "badge badge-warning" }, "Does not transmit"),
+    " ",
+    el(
+      "span",
+      {},
+      "This is a ",
+      el("strong", {}, "non-transmitting"),
+      " preview. The Station has no Emergency sending path yet, so nothing is " +
+        "sent from this screen. Choosing a situation only builds a draft you can " +
+        "read and copy. It never opens a send-ready Emergency message, because " +
+        "sending today would be ordinary email with no Emergency priority behind it."
+    )
+  );
+}
+
+// Creates an element, sets the given properties (role as an attribute) and
+// appends children; strings become text nodes. The " " children keep the
+// spaces the old markup put between inline elements.
+function el(tag, props, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key === "role") {
+      node.setAttribute(key, value);
+    } else {
+      node[key] = value;
+    }
+  }
+  node.append(...children);
+  return node;
 }

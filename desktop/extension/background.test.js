@@ -573,10 +573,10 @@ test("startup: if the prior-run check fails, an upgraded profile's old Saved is 
     }
   });
   const query = globalThis.browser.spaces.query;
-  let failNext = true;
+  let failures = 2; // the first read and its retry
   globalThis.browser.spaces.query = async (...args) => {
-    if (failNext) {
-      failNext = false;
+    if (failures > 0) {
+      failures--;
       throw new Error("spaces not ready");
     }
     return query(...args);
@@ -600,6 +600,76 @@ test("startup: if the prior-run check fails, an upgraded profile's old Saved is 
   });
   assert.deepEqual(results.map((r) => r.migrated), [true, true]);
   assert.deepEqual(mock.calls.foldersCreate, []);
+});
+
+test("startup: if the prior-run check fails twice in a pre-existing account, the next start still leaves the user's Saved alone", async () => {
+  const mock = installBrowserMock({
+    existingAccounts: [SHIP],
+    accountCreated: false,
+    foldersByAccount: { [SHIP.id]: [{ name: "Saved", path: "/Saved" }] }
+  });
+  globalThis.browser.runtime.getURL = (path) => `moz-extension://test/${path}`;
+  globalThis.browser.tabs = { async create() { return { id: 1 }; } };
+  const query = globalThis.browser.spaces.query;
+  let failures = 2;
+  globalThis.browser.spaces.query = async (...args) => {
+    if (failures > 0) {
+      failures--;
+      throw new Error("spaces not ready");
+    }
+    return query(...args);
+  };
+  const first = await freshImport();
+  await first.initializeOceanMail();
+  assert.deepEqual(mock.calls.spacesCreate, [], "no Spaces created on the failed start");
+  assert.equal("oceanmailWelcomeShown" in mock.storage, false, "no first-run key written on the failed start");
+  assert.equal(mock.storage.oceanmailAccountOrigins, undefined);
+  assert.deepEqual(mock.calls.foldersCreate, []);
+
+  // Next start (a fresh background page), with the check working.
+  const second = await freshImport();
+  await second.initializeOceanMail();
+  assert.deepEqual(mock.storage.oceanmailAccountOrigins, { [SHIP.id]: "reused", [BOB.id]: "reused" });
+  assert.deepEqual(mock.calls.foldersCreate, [{ rootFolderId: "root-ship", name: "OceanMail Saved" }]);
+  assert.deepEqual(mock.storage.oceanmailSavedFolderMarkers, { [SHIP_OWN_KEY]: true }, "the user's Saved stays unmarked");
+  assert.equal(mock.calls.spacesCreate.length, 2, "Spaces created on the next start");
+});
+
+test("startup: one failed prior-run read is retried before anything is skipped", async () => {
+  const mock = installBrowserMock({ existingAccounts: [SHIP], accountCreated: false });
+  const query = globalThis.browser.spaces.query;
+  let failures = 1;
+  globalThis.browser.spaces.query = async (...args) => {
+    if (failures > 0) {
+      failures--;
+      throw new Error("spaces not ready");
+    }
+    return query(...args);
+  };
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+  assert.equal(mock.calls.spacesCreate.length, 2);
+  assert.deepEqual(mock.storage.oceanmailAccountOrigins, { [SHIP.id]: "reused", [BOB.id]: "reused" });
+});
+
+test("Saved marker: a failed storage write is reported for that account and the others go on", async () => {
+  const { mod, calls } = await savedMarkerFixture({ accounts: [SHIP, BOB] });
+  const set = globalThis.browser.storage.local.set;
+  let failNext = true;
+  globalThis.browser.storage.local.set = async (values) => {
+    if (failNext) {
+      failNext = false;
+      throw new Error("quota");
+    }
+    return set(values);
+  };
+  const results = await mod.ensureSavedFolders([SHIP.id, BOB.id], {
+    accountOrigins: { [SHIP.id]: "created", [BOB.id]: "created" }
+  });
+  assert.match(results[0].error, /storage write failed: Error: quota/);
+  assert.equal(results[1].created, true);
+  assert.deepEqual(calls.foldersCreate.map((c) => c.rootFolderId), ["root-ship", "root-bob"]);
+  assert.deepEqual(mod.savedFolderNamesByAccount(results), { [BOB.id]: "Saved" });
 });
 
 test("startup: in accounts that existed before OceanMail first ran, a user's Saved is left alone", async () => {

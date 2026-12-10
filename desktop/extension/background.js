@@ -282,7 +282,17 @@ export async function ensureSavedFolders(accountIds, { accountOrigins = {} } = {
       results.push({ account: account.name, accountId: account.id, error: String(err) });
     } finally {
       if (changed) {
-        await browser.storage.local.set({ [SAVED_MARKERS_KEY]: markers, [SAVED_MIGRATION_KEY]: migrated });
+        try {
+          await browser.storage.local.set({ [SAVED_MARKERS_KEY]: markers, [SAVED_MIGRATION_KEY]: migrated });
+        } catch (err) {
+          // Reported in this account's result; the other accounts go on.
+          const last = results[results.length - 1];
+          results[results.length - 1] = {
+            account: account.name,
+            accountId: account.id,
+            error: last?.error ? `${last.error}; storage write failed: ${err}` : `storage write failed: ${err}`
+          };
+        }
       }
     }
   }
@@ -465,30 +475,43 @@ export function initializeOceanMail() {
   initializeOceanMailPromise = (async () => {
     // Read before the steps below create Spaces or write first-run keys:
     // it must say whether an earlier OceanMail start ran in this profile.
-    // null: unknown on this start (see recordAccountOrigins()).
+    // null: unknown on this start (see recordAccountOrigins()). Tried
+    // twice before giving up.
     let priorOceanMailRun = null;
-    try {
-      priorOceanMailRun = await hadPriorOceanMailRun();
-    } catch (err) {
-      console.error("[OceanMail] could not read first-run state:", err);
+    for (let attempt = 1; attempt <= 2 && priorOceanMailRun === null; attempt++) {
+      try {
+        priorOceanMailRun = await hadPriorOceanMailRun();
+      } catch (err) {
+        console.error(`[OceanMail] could not read first-run state (attempt ${attempt}):`, err);
+      }
     }
 
-    try {
-      console.log("[OceanMail] theme default:", await ensureOceanMailThemeDefault());
-    } catch (err) {
-      console.error("[OceanMail] failed to apply the OceanMail theme:", err);
-    }
+    // The theme, Spaces and welcome steps write exactly the evidence
+    // hadPriorOceanMailRun() reads. If it could not be read, skip them on
+    // this start: otherwise the next start would see "an earlier OceanMail
+    // ran here" in any profile, and record a pre-existing account as
+    // OceanMail-created (adopting a user's own Saved). They run on the
+    // next start.
+    if (priorOceanMailRun === null) {
+      console.warn("[OceanMail] first-run state unknown: theme, Spaces and welcome wait for the next start");
+    } else {
+      try {
+        console.log("[OceanMail] theme default:", await ensureOceanMailThemeDefault());
+      } catch (err) {
+        console.error("[OceanMail] failed to apply the OceanMail theme:", err);
+      }
 
-    try {
-      console.log("[OceanMail] spaces ready:", await ensureOceanMailSpaces());
-    } catch (err) {
-      console.error("[OceanMail] failed to create spaces:", err);
-    }
+      try {
+        console.log("[OceanMail] spaces ready:", await ensureOceanMailSpaces());
+      } catch (err) {
+        console.error("[OceanMail] failed to create spaces:", err);
+      }
 
-    try {
-      console.log("[OceanMail] welcome:", await ensureWelcomeShown());
-    } catch (err) {
-      console.error("[OceanMail] failed to open the welcome page:", err);
+      try {
+        console.log("[OceanMail] welcome:", await ensureWelcomeShown());
+      } catch (err) {
+        console.error("[OceanMail] failed to open the welcome page:", err);
+      }
     }
 
     let accountResults;

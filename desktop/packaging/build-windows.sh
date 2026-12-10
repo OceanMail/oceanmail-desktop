@@ -60,6 +60,8 @@ mkdir -p "$STAGE/extension"
 (cd "$DESKTOP_DIR/extension" && find . -type f ! -name '*.test.js' -exec cp --parents {} "$STAGE/extension/" \;)
 cp -r "$PKG_DIR/theme" "$STAGE/theme"
 cp "$PKG_DIR/common/oceanmail-user.js" "$STAGE/"
+# Gecko app-data override, passed by OceanMail.exe as -override (#126).
+sed 's/$/\r/' "$PKG_DIR/windows/oceanmail-app.ini" > "$STAGE/oceanmail-app.ini"
 sed 's/$/\r/' "$PKG_DIR/common/README-package.txt" > "$STAGE/README.txt"
 sed 's/$/\r/' "$DESKTOP_DIR/../LICENSE" > "$STAGE/LICENSE-OceanMail-AGPL-3.0.txt"
 

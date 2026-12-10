@@ -28,6 +28,9 @@ echo "Removed OceanMail Desktop application files."
 if [ "$PURGE" = 1 ]; then
     DATA_HOME=${XDG_DATA_HOME:-"$HOME/.local/share"}
     rm -rf "$DATA_HOME/oceanmail-desktop"
+    # Gecko's own app-data folder (crash-report and ping markers only),
+    # set by oceanmail-app.ini with MOZ_LEGACY_HOME=1.
+    rm -rf "$HOME/.oceanmail-desktop"
     echo "Removed OceanMail profile and local mail data."
 else
     echo "Kept your OceanMail profile and mail (use --purge to delete it)."

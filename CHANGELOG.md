@@ -8,6 +8,8 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 
 ### Fixed
 
+- Packages no longer write Gecko's crash-report and ping markers into stock Thunderbird's folders: both launchers pass `-override oceanmail-app.ini` (`[App] Profile`, `RemotingName`), moving them to `~/.oceanmail-desktop` and `%APPDATA%\OceanMail\Desktop`; package CI now fails if `~/.thunderbird` or `%APPDATA%\Thunderbird` is created (#126).
+
 - Watch view reads the Station only through the paired device client: link state and recent link attempts from `/api/v1/link` and `/api/v1/link/attempts`; "Not paired" with no Station reads when unpaired; 401 (re-pair) and 403 (missing permission) shown as authorization problems, distinct from unreachable, a Station error or a local error; outbound queue shown as "not reported" (no unauthenticated loopback reads) (#81).
 
 ## [0.3.6] — baseline, 2026-12-07 (not tagged)

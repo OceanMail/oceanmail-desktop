@@ -102,6 +102,14 @@ marker file. Not fixed here (would mean patching Gecko's crash-reporter
 init, which is out of scope); documented so it isn't silently missed
 against Decision 0005's isolation bar.
 
+**Packaged builds (#126):** the launchers pass Gecko's `-override` with
+`packaging/{linux,windows}/oceanmail-app.ini`, whose `[App] Profile=` moves
+this user app-data folder (and `Pending Pings/`) to `~/.oceanmail-desktop`
+or `%APPDATA%\OceanMail\Desktop` without editing Mozilla's files. The
+package CI fails if `~/.thunderbird` or `%APPDATA%\Thunderbird` appears.
+`scripts/dev-launch.sh` does not use the override, so the gap remains for
+development runs.
+
 ## Thunderbird Experiment APIs (Tranche 2: account bootstrap)
 
 Confirmed by reading this exact build's `omni.ja` and by empirical testing

@@ -51,13 +51,18 @@ jobs:
           grep -q '"AppUpdateURL": "https://updates.oceanmail.fyi/' "$HOME/.local/lib/oceanmail-desktop/thunderbird/distribution/policies.json"
           if grep -q DisableAppUpdate "$HOME/.local/lib/oceanmail-desktop/thunderbird/distribution/policies.json"; then exit 1; fi
           test -w "$HOME/.local/lib/oceanmail-desktop/thunderbird"
+          # Gecko app-data override (#126): ships next to the launcher.
+          grep -qx 'Profile=oceanmail-desktop' "$HOME/.local/lib/oceanmail-desktop/oceanmail-app.ini"
+          TB_BEFORE=0; if [ -e "$HOME/.thunderbird" ]; then TB_BEFORE=1; fi
           timeout -k 15 90 "$HOME/.local/bin/oceanmail-desktop" --headless || test $? -eq 124
           node packaging/smoke-check.mjs "$HOME/.local/share/oceanmail-desktop/profile"
-          if [ -e "$HOME/.thunderbird" ]; then
-            echo "::warning::stock Thunderbird directory ~/.thunderbird was created"; find "$HOME/.thunderbird" | head -20
-          else
-            echo "PASS no ~/.thunderbird created"
+          # oceanmail-app.ini moves Gecko's crash-report/ping markers to
+          # ~/.oceanmail-desktop, so a new ~/.thunderbird is a failure (#126).
+          if [ "$TB_BEFORE" = 0 ] && [ -e "$HOME/.thunderbird" ]; then
+            echo "::error::stock Thunderbird directory ~/.thunderbird was created"; find "$HOME/.thunderbird" | head -20; exit 1
           fi
+          echo "PASS no ~/.thunderbird created"
+          echo "Gecko app-data folder ~/.oceanmail-desktop:"; find "$HOME/.oceanmail-desktop" 2>/dev/null | head -20 || true
           # Screenshot of a real (virtual-display) window for visual review.
           xvfb-run -a -s "-screen 0 1440x900x24" sh -c '"$HOME/.local/bin/oceanmail-desktop" & sleep 40; import -window root /tmp/oceanmail-linux.png; pkill -f "[o]ceanmail-desktop/thunderbird/" || true' || true
           if [ -f /tmp/oceanmail-linux.png ]; then
@@ -78,6 +83,7 @@ jobs:
           test -d "$HOME/.local/share/oceanmail-desktop/profile"
           /tmp/om/oceanmail-desktop-*/uninstall.sh --purge
           test ! -e "$HOME/.local/share/oceanmail-desktop"
+          test ! -e "$HOME/.oceanmail-desktop"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: screenshot-linux
@@ -160,6 +166,7 @@ jobs:
           $inst = Join-Path $env:LOCALAPPDATA "Programs\OceanMail Desktop"
           if (-not (Test-Path "$inst\OceanMail.exe")) { throw "OceanMail.exe not installed" }
           if (-not (Test-Path "$inst\thunderbird\thunderbird.exe")) { throw "bundled Thunderbird missing" }
+          if (-not (Select-String -Path "$inst\oceanmail-app.ini" -Pattern '^Profile=OceanMail\\Desktop$' -Quiet)) { throw "oceanmail-app.ini missing or without Profile (#126)" }
           if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\OceanMail Desktop.lnk")) { throw "Start menu shortcut missing" }
           if (-not (Test-Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\OceanMailDesktop")) { throw "uninstall entry missing" }
           if (-not (Test-Path ([Environment]::GetFolderPath("Desktop") + "\OceanMail Desktop.lnk"))) { throw "desktop shortcut missing (default on)" }
@@ -179,10 +186,15 @@ jobs:
           Start-Sleep -Seconds 3
           node desktop/packaging/smoke-check.mjs (Join-Path $env:LOCALAPPDATA "OceanMail\Desktop\Profile")
           if ($LASTEXITCODE -ne 0) { throw "smoke check failed" }
+          # oceanmail-app.ini moves Gecko's crash-report/ping markers to
+          # %APPDATA%\OceanMail\Desktop, so a new %APPDATA%\Thunderbird is a failure (#126).
           if (-not $tbBefore -and (Test-Path "$env:APPDATA\Thunderbird")) {
-            Write-Output "::warning::stock Thunderbird directory %APPDATA%\Thunderbird was created"
             Get-ChildItem -Recurse "$env:APPDATA\Thunderbird" | Select-Object -First 20 | ForEach-Object { $_.FullName }
-          } else { Write-Output "PASS no %APPDATA%\Thunderbird created" }
+            throw "stock Thunderbird directory %APPDATA%\Thunderbird was created"
+          }
+          Write-Output "PASS no %APPDATA%\Thunderbird created"
+          Write-Output "Gecko app-data folder %APPDATA%\OceanMail\Desktop:"
+          Get-ChildItem -Recurse "$env:APPDATA\OceanMail\Desktop" -ErrorAction SilentlyContinue | Select-Object -First 20 | ForEach-Object { $_.FullName }
           # Screenshot of a real window for visual review.
           Start-Process -FilePath "$inst\OceanMail.exe"
           Start-Sleep -Seconds 45

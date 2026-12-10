@@ -8,8 +8,10 @@
  *
  * On every start it copies oceanmail-user.js into the profile as user.js
  * and writes extension proxy files pointing at <install dir>\extension and
- * <install dir>\theme,
- * exactly like desktop/packaging/linux/oceanmail-desktop.
+ * <install dir>\theme, and passes -override <install dir>\oceanmail-app.ini
+ * so Gecko's own app-data folder is %APPDATA%\OceanMail\Desktop rather
+ * than %APPDATA%\Thunderbird (desktop #126), like
+ * desktop/packaging/linux/oceanmail-desktop.
  *
  * Build: x86_64-w64-mingw32-gcc -municode -mwindows -O2 launcher.c res.o
  *        -lshell32 -lole32 -luuid -o OceanMail.exe
@@ -32,7 +34,7 @@
 #define EXTENSION_ID L"oceanmail@oceanmail.dev"
 #define THEME_ID L"oceanmail-theme@oceanmail.dev"
 
-static wchar_t app_dir[BUF], profile[BUF], path[BUF], target[BUF], cmdline[BUF];
+static wchar_t app_dir[BUF], profile[BUF], path[BUF], target[BUF], app_ini[BUF], cmdline[BUF];
 
 static int write_utf8(const wchar_t *file, const wchar_t *text)
 {
@@ -65,6 +67,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show)
     if (!slash) return fail(L"Unexpected launcher path.");
     *slash = L'\0';
 
+    /* Gecko app-data override (Profile, RemotingName); Mozilla's own
+     * application.ini stays untouched (ADR-018). */
+    swprintf(app_ini, BUF, L"%ls\\oceanmail-app.ini", app_dir);
+    if (GetFileAttributesW(app_ini) == INVALID_FILE_ATTRIBUTES)
+        return fail(L"OceanMail's oceanmail-app.ini is missing; reinstall OceanMail Desktop.");
+
     DWORD env = GetEnvironmentVariableW(L"OCEANMAIL_PROFILE", profile, BUF);
     if (env == 0 || env >= BUF) {
         PWSTR local = NULL;
@@ -96,7 +104,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show)
     SetEnvironmentVariableW(L"MOZ_CRASHREPORTER_DISABLE", L"1");
 
     swprintf(path, BUF, L"%ls\\thunderbird\\thunderbird.exe", app_dir);
-    swprintf(cmdline, BUF, L"\"%ls\" -no-remote -profile \"%ls\" %ls", path, profile, args ? args : L"");
+    swprintf(cmdline, BUF, L"\"%ls\" -no-remote -override \"%ls\" -profile \"%ls\" %ls",
+             path, app_ini, profile, args ? args : L"");
 
     STARTUPINFOW si;
     PROCESS_INFORMATION pi;

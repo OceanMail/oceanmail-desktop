@@ -64,13 +64,17 @@ Profiles: Linux `~/.local/share/oceanmail-desktop/profile`, Windows
 
 ## Known gaps
 
-- Gecko still writes crash-report and ping markers (`Crash Reports/`,
-  `Pending Pings/`) under `~/.thunderbird` (Windows: `%APPDATA%\Thunderbird`)
-  regardless of `-profile`; CI prints them as a warning. No profile, mail or
-  settings are touched. This is the known isolation gap in
-  `docs/THUNDERBIRD_BASELINE.md`. A possible fix is giving OceanMail's copy
-  its own application name in `application.ini`; that changes the app's
-  identity and needs a decision.
+- Gecko writes crash-report and ping markers (`Crash Reports/`,
+  `Pending Pings/`) into its user app-data folder regardless of `-profile`.
+  Both launchers pass `-override oceanmail-app.ini` (`linux/`, `windows/`),
+  whose `[App] Profile=` moves that folder to `~/.oceanmail-desktop`
+  (the Linux launcher sets `MOZ_LEGACY_HOME=1`) and
+  `%APPDATA%\OceanMail\Desktop`, instead of `~/.thunderbird` and
+  `%APPDATA%\Thunderbird`; Mozilla's `application.ini` is untouched and
+  `Name`/`Vendor`/`ID`/`Version` are not overridden (#32, #126). CI fails if
+  a stock Thunderbird folder is created. `uninstall.sh --purge` removes
+  `~/.oceanmail-desktop`; Windows uninstall keeps `%APPDATA%\OceanMail\Desktop`
+  like the profile. Not yet shown: that a restart keeps the override.
 - Window titles, About dialog and process name still say Thunderbird.
   Rebranding the binary is out of scope without a project decision.
 - Unsigned: Windows SmartScreen warns on first run; no code-signing

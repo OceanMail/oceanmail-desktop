@@ -6,7 +6,8 @@
 ; entry. Never touches a stock Thunderbird installation, its profiles,
 ; machine-wide policies or protocol handlers (Decision 0005). The OceanMail
 ; profile (%LOCALAPPDATA%\OceanMail\Desktop\Profile) holds mail and is kept
-; on uninstall.
+; on uninstall, and so is Gecko's own app-data folder
+; (%APPDATA%\OceanMail\Desktop: crash-report and ping markers only).
 ;
 ; makensis -DVERSION=x.y.z.build -DSTAGE=<dir> -DART=<dir> -DOUTFILE=<exe> installer.nsi
 ;
@@ -107,6 +108,7 @@ Section "Uninstall"
   RMDir /r "$INSTDIR\icons"
   Delete "$INSTDIR\OceanMail.exe"
   Delete "$INSTDIR\oceanmail-user.js"
+  Delete "$INSTDIR\oceanmail-app.ini"
   Delete "$INSTDIR\oceanmail.ico"
   Delete "$INSTDIR\README.txt"
   Delete "$INSTDIR\LICENSE-OceanMail-AGPL-3.0.txt"

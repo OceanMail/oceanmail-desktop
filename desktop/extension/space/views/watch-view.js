@@ -45,17 +45,19 @@ export async function mountWatchView(container, isCurrent = () => true, { status
   if (!client) {
     station = { state: "not_paired" };
   } else {
-    container.innerHTML = `<p class="placeholder-copy">Loading Watch view…</p>`;
+    container.replaceChildren(el("p", "placeholder-copy", "Loading Watch view…"));
     station = await readStation(client);
     if (!isCurrent()) {
       return;
     }
   }
 
-  container.innerHTML = renderWatch(station, {
-    internetOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
-    nowUnix: Math.floor(Date.now() / 1000)
-  });
+  container.replaceChildren(
+    renderWatch(station, {
+      internetOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
+      nowUnix: Math.floor(Date.now() / 1000)
+    })
+  );
 }
 
 // Reads link and recent attempts in parallel. Each read fails on its own;
@@ -129,51 +131,51 @@ const STATION_TILE = Object.freeze({
   local: { value: "Not read", sub: "This computer could not make the request (a local error); the Station was not reached." }
 });
 
+// Built with DOM APIs, never innerHTML (Desktop #105): Station strings
+// reach the page only as text nodes, so they cannot inject markup.
 export function renderWatch(station, { internetOnline, nowUnix }) {
   const stationTile = STATION_TILE[station.state] || STATION_TILE.error;
   const availableCount = getAllFixtureAvailableRows().filter((r) => r.eligible).length;
-  return `
-    <div class="watch-view" data-station-state="${station.state}">
-      <div class="watch-tile">
-        <div class="watch-tile-label">Station</div>
-        <div class="watch-tile-value">${stationTile.value}</div>
-        <div class="watch-tile-sub">${escapeHtml(stationTile.sub)}</div>
-      </div>
+  const root = el("div", "watch-view");
+  root.setAttribute("data-station-state", station.state);
+  root.append(
+    tile("Station", [value(stationTile.value), sub(stationTile.sub)]),
+    tile("Radio link", linkTile(station, nowUnix)),
+    tile("Recent link attempts", attemptsTile(station, nowUnix)),
+    tile("Outbound queue", [
+      value("Not reported"),
+      sub("The Station does not yet serve queue size or history to paired computers.")
+    ]),
+    tile("Internet (this device, unverified)", [value(internetOnline ? "Unverified" : "Offline")]),
+    tile(
+      ["Available OMail (all accounts) ", el("span", "badge badge-fixture", "Demo")],
+      [
+        value(`${availableCount} waiting`),
+        sub("Per-account detail: open Available under each account's Mail folder")
+      ]
+    ),
+    tile("OChat", [value("Not implemented"), sub("Deferred to a later tranche")])
+  );
+  return root;
+}
 
-      <div class="watch-tile">
-        <div class="watch-tile-label">Radio link</div>
-        ${linkTile(station, nowUnix)}
-      </div>
+function el(tag, className, ...children) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  node.append(...children);
+  return node;
+}
 
-      <div class="watch-tile">
-        <div class="watch-tile-label">Recent link attempts</div>
-        ${attemptsTile(station, nowUnix)}
-      </div>
+function tile(label, body) {
+  return el("div", "watch-tile", el("div", "watch-tile-label", ...[label].flat()), ...body);
+}
 
-      <div class="watch-tile">
-        <div class="watch-tile-label">Outbound queue</div>
-        <div class="watch-tile-value">Not reported</div>
-        <div class="watch-tile-sub">The Station does not yet serve queue size or history to paired computers.</div>
-      </div>
+function value(text) {
+  return el("div", "watch-tile-value", text);
+}
 
-      <div class="watch-tile">
-        <div class="watch-tile-label">Internet (this device, unverified)</div>
-        <div class="watch-tile-value">${internetOnline ? "Unverified" : "Offline"}</div>
-      </div>
-
-      <div class="watch-tile">
-        <div class="watch-tile-label">Available OMail (all accounts) <span class="badge badge-fixture">Demo</span></div>
-        <div class="watch-tile-value">${availableCount} waiting</div>
-        <div class="watch-tile-sub">Per-account detail: open Available under each account's Mail folder</div>
-      </div>
-
-      <div class="watch-tile">
-        <div class="watch-tile-label">OChat</div>
-        <div class="watch-tile-value">Not implemented</div>
-        <div class="watch-tile-sub">Deferred to a later tranche</div>
-      </div>
-    </div>
-  `;
+function sub(text) {
+  return el("div", "watch-tile-sub", text);
 }
 
 function notShown(station) {
@@ -183,21 +185,18 @@ function notShown(station) {
 function linkTile(station, nowUnix) {
   const link = station.link;
   if (!link) {
-    return `<div class="watch-tile-value">—</div><div class="watch-tile-sub">${notShown(station)}</div>`;
+    return [value("—"), sub(notShown(station))];
   }
   const systems = link.remote_systems;
   const lastStarted = systems.reduce((max, s) => Math.max(max, s.last_started_at_unix), -1);
-  const value = !link.transport_recorder_present
+  const text = !link.transport_recorder_present
     ? "No recorder"
     : systems.length === 0
       ? "No attempts"
       : `${systems.length} remote system${systems.length === 1 ? "" : "s"}`;
-  const sub = lastStarted >= 0 ? `Last attempt started ${ago(lastStarted, nowUnix)}` : "No attempt recorded";
-  return `
-    <div class="watch-tile-value">${value}</div>
-    <div class="watch-tile-sub">${escapeHtml(sub)} · Radio: ${escapeHtml(radioText(link.radio))}</div>`;
+  const started = lastStarted >= 0 ? `Last attempt started ${ago(lastStarted, nowUnix)}` : "No attempt recorded";
+  return [value(text), sub(`${started} · Radio: ${radioText(link.radio)}`)];
 }
-
 function radioText(radio) {
   if (radio.observer === "not_configured") return "not observed";
   if (radio.last_snapshot === null) return "no reading yet";
@@ -215,16 +214,18 @@ const ATTEMPT_LABELS = Object.freeze({
 function attemptsTile(station, nowUnix) {
   const attempts = station.attempts;
   if (!attempts) {
-    return `<div class="watch-tile-value">—</div><div class="watch-tile-sub">${notShown(station)}</div>`;
+    return [value("—"), sub(notShown(station))];
   }
   if (attempts.length === 0) {
-    return `<div class="watch-tile-value">None recorded</div>`;
+    return [value("None recorded")];
   }
   const latest = attempts.reduce((a, b) => (b.started_at_unix > a.started_at_unix ? b : a));
   const failures = attempts.filter((a) => a.recorded_state === "process_exit_failure").length;
-  return `
-    <div class="watch-tile-value">${attempts.length} recent, ${failures} failed</div>
-    <div class="watch-tile-sub">Latest: ${escapeHtml(latest.remote_system)}, ${escapeHtml(ATTEMPT_LABELS[latest.recorded_state] || latest.recorded_state)}, ${escapeHtml(ago(latest.started_at_unix, nowUnix))}. Process success is not delivery.</div>`;
+  const label = ATTEMPT_LABELS[latest.recorded_state] || latest.recorded_state;
+  return [
+    value(`${attempts.length} recent, ${failures} failed`),
+    sub(`Latest: ${latest.remote_system}, ${label}, ${ago(latest.started_at_unix, nowUnix)}. Process success is not delivery.`)
+  ];
 }
 
 function ago(unix, nowUnix) {
@@ -235,15 +236,4 @@ function ago(unix, nowUnix) {
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
   return `${Math.floor(s / 86400)} d ago`;
-}
-
-// String-only escaping (no DOM), so Station strings cannot inject markup and
-// the view stays testable under node.
-function escapeHtml(text) {
-  return String(text)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
 }

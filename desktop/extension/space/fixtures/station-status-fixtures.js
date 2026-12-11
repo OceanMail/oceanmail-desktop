@@ -33,6 +33,18 @@ export function linkFixture() {
       last_snapshot: { observed_at_unix: 995, frequency_hz: 8414500, mode: "USB", passband_hz: 2400,
         ptt_active: null, command_errors: ["get_ptt: RPRT -11"] },
       last_snapshot_age_seconds: 5, note: "radio only" },
-    not_available: ["mercury_modem_state: x"], note: "n"
+    ocp_spool: {
+      state_dir_readable: true,
+      custody_received: { file_present: true, records: 3, custody_stored: 2, malformed_lines: 1,
+        truncated: false, latest_record_at_unix: 980 },
+      custody_given: { file_present: false, records: 0, custody_stored: 0, malformed_lines: 0,
+        truncated: false, latest_record_at_unix: null },
+      handed_to_postfix: { file_present: true, records: 4, malformed_lines: 0,
+        truncated: true, latest_record_at_unix: 970 },
+      max_bytes_read_per_file: 4194304, max_lines_read_per_file: 20000
+    },
+    not_available: ["mercury_modem_state: x"],
+    warnings: ["legacy_answered_call_custody: custody-given.jsonl exists at the OCP spool root"],
+    note: "n"
   };
 }

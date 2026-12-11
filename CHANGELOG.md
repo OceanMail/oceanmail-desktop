@@ -10,6 +10,8 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 
 - Watch view reads the Station only through the paired device client: link state and recent link attempts from `/api/v1/link` and `/api/v1/link/attempts`; "Not paired" with no Station reads when unpaired; 401 (re-pair) and 403 (missing permission) shown as authorization problems, distinct from unreachable, a Station error or a local error; outbound queue shown as "not reported" (no unauthenticated loopback reads) (#81).
 
+- Station link status: the link parser reads and validates the Station's `ocp_spool` counts (custody given, handed to Postfix, custody received; stored, unreadable lines, read-cap truncation) and `warnings`, and the link status view shows both. A Station that sends neither shows them as not reported, never as zero or "no warnings". The UUCP caller wording is gone (#132).
+
 ## [0.3.6] — baseline, 2026-12-07 (not tagged)
 
 Version history starts here. Earlier changes are recorded in the git log and merged pull requests.

@@ -6,6 +6,10 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 
 ## [Unreleased]
 
+### Added
+
+- Desktop preview shell (`?page=preview`): one page-local list of links reaching every preview screen (Welcome, Dashboard, Available and Sent status for a sample account, Emergency draft, and the Station preview screens when the build includes them, through a guarded import). Each screen states its data source; keyboard and screen-reader navigation (labelled nav landmark, `aria-current`, skip link, focus moves to the screen heading). Reached from a link on the Station page, not from the native Spaces toolbar. `npm run preview` serves the extension on 127.0.0.1 for viewing in an ordinary browser.
+
 ### Fixed
 
 - Station evidence trail: the parser follows the Station's current nine-step trail (OCP custody and hand-off steps; `uucp_job_created` and `queued_at_transport_attempt_start` removed; remote mailbox receipt and returned receipt now have no recorder) and accepts the vessel-wide `ocp-spool-only` trail, instead of rejecting every current Station response. OCP records are checked: only a stored, non-conflicting record fills a step (#130).

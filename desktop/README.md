@@ -99,6 +99,90 @@ one from the `oceanmail-station` repo (see its `scripts/phase4a-station-service.
 or run the daemon directly) and use the "Check Station connection" button —
 it calls the real `/api/v1/health` and `/api/v1/station` endpoints.
 
+## Desktop preview
+
+The Desktop preview is one page, `space/index.html?page=preview`, that
+reaches every preview screen from a single list of links. It lets a
+reviewer walk the Desktop screens without a Station or a configured
+account. It is a page-local table of contents, not a second application
+shell: Thunderbird's native Spaces toolbar stays the only primary
+navigation (Decision 0007), and the real destinations still open from it.
+
+### Real versus placeholder
+
+| Screen | Status | Where the data comes from |
+| --- | --- | --- |
+| Welcome | Real | Static first-run text; no data. |
+| Dashboard | Real, with gaps | Reads a Station on this computer (`/api/v1/health`, `/station`, outbound queue and observer, storage security) when one answers; anything the Station does not report says so. Its "Show sample preview" switch fills the rest with marked demo values. |
+| Station: link and radio | Placeholder (sample data) | Invented values shaped like the Station link status API. Shown only when the build includes `views/station-preview-view.js`. |
+| Station: evidence trail | Placeholder (sample data) | Invented nine-step trails. Same condition. |
+| Station: waiting for approval | Placeholder (sample data) | Invented approval items and rules; every control is disabled. Same condition. |
+| Available | Placeholder (demo data) | Fixture rows for a sample account (`preview@example.test`). The Station has no Available/manifest API yet. The reorder and selection controls work on the fixture rows only. |
+| Sent status | Placeholder (demo data) | Fixture rows for the sample account. The Station cannot yet filter delivery evidence by account. |
+| Emergency draft | Real, local only | Builds a read-only draft on this computer. It does not send Emergency OMail; the separate ordinary-mail fallback opens native compose in Thunderbird only. |
+
+Every screen shows its data source above the view (Sample data, Reads the
+local Station, Local only, Static text). When the Station preview screens
+are not in the build, the list shows one "Link, evidence and approvals"
+entry marked **Not in this build** and every other screen still works.
+
+### Install
+
+```bash
+cd desktop
+npm ci
+./scripts/fetch-thunderbird.sh   # only for the Thunderbird path below
+```
+
+### Build and run
+
+There is no build step; the extension runs from `desktop/extension/` as is.
+
+In the pinned Thunderbird (the product path):
+
+```bash
+cd desktop
+./scripts/dev-launch.sh
+```
+
+Open **Station** in the left Spaces toolbar and choose **Open the Desktop
+preview** at the bottom of the page. The preview opens in a new tab.
+
+In an ordinary browser (layout and keyboard review only):
+
+```bash
+cd desktop
+npm run preview   # prints http://127.0.0.1:8765/space/index.html?page=preview
+```
+
+Outside Thunderbird there is no `browser` API: the night-mode choice is
+not kept, the ordinary-mail fallback in Emergency does nothing, and the
+status pill and Dashboard show the Station as unreachable unless one runs
+on this computer. Add `#<screen>` to open one screen directly, for example
+`#available` or `#station-evidence`.
+
+### Keyboard and screen readers
+
+The list of screens is a navigation landmark named "Preview screens", with
+one labelled list per group. The current screen's link carries
+`aria-current="page"`. Choosing a screen moves focus to its heading, and a
+"Skip to screen" link is the first stop in the page. The links are plain
+links, so Tab, Shift+Tab and Enter work as usual.
+
+### Known blockers
+
+- The Station link/radio, evidence trail and approval screens arrive with
+  PR #129; until it merges the preview shows them as not in this build.
+- The live Station page cannot yet show a current Station's nine-step
+  evidence trail or its OCP spool counts and warnings (#130, #132). The
+  preview's Station screens use sample data and are not affected.
+- The Station has no Available/manifest API and no account-scoped delivery
+  evidence (see `docs/STATION_API_CONTRACT_GAPS.md`), so Available and Sent
+  status stay on demo data.
+- The preview has been checked in headless Chromium only. It still needs a
+  pass in the pinned Thunderbird build, including focus behaviour inside a
+  Thunderbird tab.
+
 ## Test / lint
 
 ```bash

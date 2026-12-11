@@ -88,6 +88,7 @@ test("wording: labelled estimate, approximate, nominal, never final", () => {
   const text = formatComposeEstimate(estimateComposeSize({ body: "Hello" }));
   assert.match(text, /estimate/i);
   assert.match(text, /≈ [\d,]+ bytes/);
+  assert.match(text, /before compression/);
   assert.match(text, /≈ .*at a nominal \d+ B\/s/);
   assert.doesNotMatch(text, /~/);
   assert.doesNotMatch(text, /\b(charged|cost|budget|credit|sent|delivered)\b/i);

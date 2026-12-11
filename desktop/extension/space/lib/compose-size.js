@@ -214,8 +214,9 @@ export function formatComposeEstimate(estimate) {
   const bytes = estimate.totalBytes.toLocaleString("en-US");
   const time = formatDuration(estimate.estimatedSeconds).replace(/^~/, "");
   return (
-    `Size estimate: ≈ ${bytes} bytes encoded (UTF-8), ` +
+    `Size estimate: ≈ ${bytes} bytes encoded (UTF-8), before compression, ` +
     `≈ ${time} at a nominal ${estimate.rateBytesPerSecond} B/s. ` +
+    "The Station compresses before sending, so the item on air is usually smaller. " +
     "Estimate only, not Station accounting."
   );
 }

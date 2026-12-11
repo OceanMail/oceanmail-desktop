@@ -387,7 +387,7 @@ test("Compose estimate: an OceanMail account's compose shows an approximate byte
   assert.match(state.badges.at(-1).text, /^≈\d+B$/);
   const title = state.titles.at(-1).title;
   assert.match(title, /^Mark Important\n/);
-  assert.match(title, /Size estimate: ≈ [\d,]+ bytes encoded \(UTF-8\), ≈ .* at a nominal \d+ B\/s\. Estimate only/);
+  assert.match(title, /Size estimate: ≈ [\d,]+ bytes encoded \(UTF-8\), before compression, ≈ .* at a nominal \d+ B\/s\. .*Estimate only/);
 
   // Typing more multi-byte text raises the badge by bytes, not characters.
   const before = Number(state.badges.at(-1).text.slice(1, -1));

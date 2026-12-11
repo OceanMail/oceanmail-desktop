@@ -8,7 +8,7 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 
 ### Added
 
-- Compose shows a live encoded-size estimate for OceanMail accounts: a "≈1.2K" badge on the compose toolbar button and, in its tooltip, the UTF-8 encoded byte count and an approximate time at a nominal rate, labelled "estimate". Bytes are counted encoded, not as characters. Grid cost and send budget are not shown yet.
+- Compose shows a live encoded-size estimate for OceanMail accounts: a "≈1.2K" badge on the compose toolbar button and, in its tooltip, the UTF-8 encoded byte count before compression and an approximate time at a nominal rate, labelled "estimate". Bytes are counted encoded, not as characters. Grid cost and send budget are not shown yet.
 
 ### Fixed
 

@@ -1,16 +1,20 @@
 // Opt-in cross-repository integration for the Station read-only link/radio
 // status and evidence-trail routes. The caller supplies an already-built
-// Station: OCEANMAIL_STATION_BINARY, with the oceanmail-uucp-evidence and
-// oceanmail-returned-receipt-evidence recorder binaries in the same directory.
-// No radio, modem or rigctld is involved. INTEGRATION evidence only.
+// Station: OCEANMAIL_STATION_BINARY. Evidence comes from the daemon's own
+// Postfix queue observer and from OCP spool files written here in the
+// format oceanmail-ocp writes them; the only SQL is the Message-ID map row,
+// which has no recorder on a current Station (as in the Station's own
+// scripts/test-status-api.py). No radio, modem, Mercury or rigctld is
+// involved. INTEGRATION evidence only.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, writeFile, readFile, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile, readFile, readdir, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join, resolve, dirname } from "node:path";
-import { spawn, execFileSync } from "node:child_process";
+import { join, resolve } from "node:path";
+import { spawn } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import { createLabAuthClient } from "../extension/station/station-client.js";
 
@@ -18,11 +22,12 @@ if (!process.env.OCEANMAIL_STATION_BINARY) {
   throw new Error("Set OCEANMAIL_STATION_BINARY to the built Station binary");
 }
 const binary = resolve(process.env.OCEANMAIL_STATION_BINARY);
-const binDir = dirname(binary);
 const directory = await mkdtemp(join(tmpdir(), "oceanmail-client-status-"));
 const db = join(directory, "station.db");
 const tokens = { status: randomBytes(32).toString("hex"), evidence: randomBytes(32).toString("hex") };
+const ocpState = join(directory, "ocp-state");
 const MESSAGE_ID = "<desktop-status-integration@stationa.test>";
+const SPOOL_ONLY_ID = "<desktop-spool-only@stationc.test>";
 let child;
 let exited;
 let logs = "";
@@ -50,7 +55,7 @@ try {
   const baseUrl = `http://127.0.0.1:${port}`;
   child = spawn(binary, [], { env: { ...process.env, OCEANMAIL_BIND: `127.0.0.1:${port}`,
     OCEANMAIL_STATE_DB: db, OCEANMAIL_POSTQUEUE: postqueue, OCEANMAIL_QUEUE_POLL_SECONDS: "1",
-    OCEANMAIL_LAB_AUTH_FILE: authFile }, stdio: ["ignore", "pipe", "pipe"] });
+    OCEANMAIL_LAB_MODE: "1", OCEANMAIL_LAB_AUTH_FILE: authFile, OCEANMAIL_OCP_STATE_DIR: ocpState }, stdio: ["ignore", "pipe", "pipe"] });
   exited = once(child, "exit");
   exited.catch(() => {});
   child.stdout.on("data", (d) => { logs += d; });
@@ -75,28 +80,65 @@ try {
   await assert.rejects(statusClient.messageEvidenceByMessageId(MESSAGE_ID), { code: "forbidden" });
   await assert.rejects(evidenceClient.messageEvidenceByMessageId(MESSAGE_ID), { code: "not_found" });
 
-  // Wait for the daemon's own observer to record the job, then record the
-  // Message-ID map and a UUCP job with the real recorder binaries.
+  // No spool directory yet: no recorder, no attempts.
+  assert.equal(link.transport_recorder_present, false);
+  assert.deepEqual(await statusClient.linkAttempts({ remoteSystem: "stationb" }), []);
+
+  // Wait for the daemon's own observer to record the job, then map its
+  // Message-ID and write OCP spool records for it.
   for (let i = 0; i < 100; i++) {
-    const history = await (await fetch(`${baseUrl}/api/v1/queues/outbound/history`)).json();
-    if (history.jobs.length) break;
+    const history = await (await fetch(`${baseUrl}/api/v1/queues/outbound/history`,
+      { headers: { Authorization: `Bearer ${tokens.status}` } })).json();
+    if (history.jobs?.length) break;
     await delay(100);
   }
-  const record = (name, ...args) => execFileSync(join(binDir, name), [...args, "--state-db", db]);
-  record("oceanmail-returned-receipt-evidence", "message-record", "--postfix-queue-id", "ABC123", "--message-id", MESSAGE_ID);
-  record("oceanmail-uucp-evidence", "record", "--postfix-queue-id", "ABC123", "--remote-system", "stationb",
-    "--uucp-job-id", "J0001", "--command", "rmail", "--queued-bytes", "600");
-  record("oceanmail-uucp-evidence", "attempt-start", "--attempt-id", "A1", "--remote-system", "stationb",
-    "--adapter", "hermes-mercury");
+  const sql = new DatabaseSync(db);
+  sql.exec("CREATE TABLE IF NOT EXISTS observed_message_identities (message_id TEXT PRIMARY KEY," +
+    " observation_id TEXT UNIQUE, postfix_queue_id TEXT, observed_at_unix INTEGER)");
+  sql.prepare("INSERT INTO observed_message_identities VALUES (?, ?, 'ABC123', ?)")
+    .run(MESSAGE_ID, `${stationId}:postfix:ABC123:1700000000`, Math.floor(Date.now() / 1000));
+  sql.close();
+  await mkdir(ocpState);
+  const jsonl = (...rows) => rows.map((r) => JSON.stringify(r) + "\n").join("");
+  await writeFile(join(ocpState, "handed-to-postfix.jsonl"), jsonl(
+    { fp: "ab12", sender: "carol@stationc.test", rcpts: ["alice@stationa.test"], evidence: "handed_to_postfix",
+      message_id: MESSAGE_ID, ts: 1700000010.5 },
+    { fp: "cd34", sender: "carol@stationc.test", rcpts: ["alice@stationa.test"], evidence: "handed_to_postfix",
+      message_id: SPOOL_ONLY_ID, ts: 1700000200.0 }));
+  await writeFile(join(ocpState, "custody-given.jsonl"), jsonl(
+    { peer: "stationc", fp: "ab12", status: 0, ts: 1700000005.0 },
+    { peer: "stationc", fp: "cd34", status: 0, message_id: "<elsewhere@stationc.test>", ts: 1700000190.0 }));
+  await writeFile(join(ocpState, "custody-received.jsonl"), jsonl(
+    { peer: "stationb", name: "q1", fp: "ab12", status: 0, message_id: MESSAGE_ID, ts: 1700000300.0 },
+    { peer: "stationb", name: "q1", fp: "ab12", status: 2, message_id: MESSAGE_ID, ts: 1700000290.0 }));
 
+  // Observed job: all nine steps, each filled only by its own record.
   const trail = await evidenceClient.messageEvidenceByMessageId(MESSAGE_ID);
+  assert.equal(trail.source, "station-sqlite-evidence");
+  assert.equal(trail.steps.length, 9);
   assert.deepEqual(trail.steps.filter((s) => s.recorded).map((s) => s.step),
-    ["accepted_into_station_postfix", "uucp_job_created"]);
-  assert.equal(JSON.stringify(trail).includes("alice@stationa.test"), false, "addresses dropped client-side");
+    ["ocp_custody_given", "handed_to_postfix", "accepted_into_station_postfix", "ocp_custody_received_by_next_hop"]);
+  assert.equal(trail.strongest_recorded_step, "ocp_custody_received_by_next_hop");
+  const given = trail.steps.find((s) => s.step === "ocp_custody_given");
+  assert.deepEqual(given.ocp_records.map((r) => r.joined_by), ["fingerprint"]);
+  const received = trail.steps.find((s) => s.step === "ocp_custody_received_by_next_hop");
+  assert.deepEqual(received.ocp_records.map((r) => [r.status, r.fills]).sort(), [[0, true], [2, false]]);
+  for (const leak of ["alice@stationa.test", "bob@stationb.test", "carol@stationc.test", "ab12"]) {
+    assert.equal(JSON.stringify(trail).includes(leak), false, `${leak} dropped client-side`);
+  }
 
-  const attempts = await statusClient.linkAttempts({ remoteSystem: "stationb" });
-  assert.deepEqual(attempts.map((a) => [a.attempt_id, a.recorded_state]), [["A1", "no_finish_recorded"]]);
-  assert.equal((await statusClient.link()).remote_systems[0].attempts_without_finish, 1);
+  // No observation for this Message-ID: vessel-wide spool-only trail. The
+  // custody record shares the fingerprint but names another Message-ID.
+  const spool = await evidenceClient.messageEvidenceByMessageId(SPOOL_ONLY_ID);
+  assert.equal(spool.source, "ocp-spool-only");
+  assert.equal(spool.observation_id, null);
+  assert.deepEqual(spool.steps.map((s) => [s.step, s.recorded]),
+    [["ocp_custody_given", false], ["handed_to_postfix", true], ["ocp_custody_received_by_next_hop", false]]);
+  assert.deepEqual(spool.steps[0].ocp_records.map((r) => r.message_id_conflict), [true]);
+  assert.equal(JSON.stringify(spool).includes("<elsewhere@stationc.test>"), false);
+
+  assert.equal((await statusClient.link()).transport_recorder_present, true);
+  assert.deepEqual(await statusClient.linkAttempts({ remoteSystem: "stationb" }), []);
 
   child.kill("SIGINT");
   await exited;

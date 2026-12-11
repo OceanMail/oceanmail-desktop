@@ -4,17 +4,37 @@
 // are dropped, results are frozen, and nothing missing is filled in. An empty
 // evidence step stays empty here and in every renderer.
 
+// Step order as the Station serves it (oceanmail-station status_api.rs
+// TRAIL_STEPS). Order is presentation only; no step implies another.
 export const TRAIL_STEPS = Object.freeze([
+  "ocp_custody_given",
+  "handed_to_postfix",
   "accepted_into_station_postfix",
   "left_postfix_queue",
-  "uucp_job_created",
-  "queued_at_transport_attempt_start",
+  "sent_over_link",
+  "ocp_custody_received_by_next_hop",
+  "remote_mailbox_receipt_observed",
+  "returned_remote_receipt_observed",
+  "read_by_recipient"
+]);
+// The three steps read from the OCP spool. A spool-only trail lists only these.
+export const OCP_TRAIL_STEPS = Object.freeze([
+  "ocp_custody_given",
+  "handed_to_postfix",
+  "ocp_custody_received_by_next_hop"
+]);
+const OCP_STEPS = new Set(OCP_TRAIL_STEPS);
+const OCP_CUSTODY_STEPS = new Set(["ocp_custody_given", "ocp_custody_received_by_next_hop"]);
+// Steps the Station has no recorder for: always empty.
+const NO_RECORDER = new Set([
   "sent_over_link",
   "remote_mailbox_receipt_observed",
   "returned_remote_receipt_observed",
   "read_by_recipient"
 ]);
-const NO_RECORDER = new Set(["sent_over_link", "read_by_recipient"]);
+const OCP_CUSTODY_STATUSES = new Set([0, 1, 2]); // stored, mismatch, refused
+const OCP_JOINS = new Set(["message_id", "fingerprint"]);
+const QUEUE_EVENTS = new Set(["left_postfix_queue", "reappeared"]);
 const ATTEMPT_STATES = new Set(["no_finish_recorded", "process_exit_success", "process_exit_failure"]);
 const OBSERVERS = new Set(["not_configured", "rigctld_read_only"]);
 
@@ -99,38 +119,102 @@ export function parseAttempts(value) {
   }));
 }
 
-export function parseEvidenceTrail(value) {
-  if (!isObj(value) || value.source !== "station-sqlite-evidence") fail();
-  const steps = arr(value.steps, TRAIL_STEPS.length);
-  if (steps.length !== TRAIL_STEPS.length) fail();
-  const parsed = steps.map((s, index) => {
-    if (!isObj(s) || s.step !== TRAIL_STEPS[index]) fail();
-    const recorded = bool(s.recorded);
-    const records = arr(s.records, 1000);
-    const first = optInt(s.first_observed_at_unix);
-    // Internal consistency: a recorded step has rows and a time; an empty
-    // step has neither. Steps without a recorder can never be recorded.
-    if (recorded !== records.length > 0 || recorded !== (first !== null)) fail();
-    if (NO_RECORDER.has(s.step) && (recorded || bool(s.recorder_exists))) fail();
-    const trust = s.step === "returned_remote_receipt_observed"
-      ? Object.freeze(records.map((r) => str(isObj(r) ? r.trust_state : null, 128)))
-      : Object.freeze([]);
-    return Object.freeze({
-      step: s.step,
-      recorded,
-      first_observed_at_unix: first,
-      record_count: records.length,
-      recorder_exists: bool(s.recorder_exists),
-      recorder_table_present: bool(s.recorder_table_present),
-      trust_states: trust,
-      proves: str(s.proves),
-      does_not_prove: str(s.does_not_prove)
-    });
+// One OCP spool record of a trail step. Fingerprint and peer are dropped:
+// nothing here renders them. `fills` says whether this record alone can make
+// its step recorded (status_api.rs ocp_trail_step).
+function ocpRecord(r, step) {
+  if (!isObj(r) || !OCP_JOINS.has(r.joined_by)) fail();
+  const custody = OCP_CUSTODY_STEPS.has(step);
+  const status = custody ? int(r.status) : null;
+  if (custody && !OCP_CUSTODY_STATUSES.has(status)) fail();
+  if (r.message_id_conflict !== undefined && r.message_id_conflict !== true) fail();
+  const conflict = r.message_id_conflict === true;
+  return Object.freeze({
+    observed_at_unix: int(r.observed_at_unix),
+    status,
+    joined_by: r.joined_by,
+    message_id_conflict: conflict,
+    fills: !conflict && (!custody || status === 0)
   });
+}
+
+function trailStep(s, expectedStep) {
+  if (!isObj(s) || s.step !== expectedStep) fail();
+  const step = s.step;
+  const recorded = bool(s.recorded);
+  const records = arr(s.records, 1000);
+  const first = optInt(s.first_observed_at_unix);
+  const recorderExists = bool(s.recorder_exists);
+  // A recorded step has a time; an empty step has none. A step without a
+  // recorder is never recorded and carries no records.
+  if (recorded !== (first !== null)) fail();
+  if (NO_RECORDER.has(step) && (recorded || recorderExists || records.length)) fail();
+  let ocp = Object.freeze([]);
+  let reappeared = 0;
+  if (OCP_STEPS.has(step)) {
+    // Recorded only by a record that fills the step. An empty OCP step may
+    // still list records, but only ones that name a different Message-ID.
+    ocp = Object.freeze(records.map((r) => ocpRecord(r, step)));
+    if (recorded !== ocp.some((r) => r.fills)) fail();
+    if (!recorded && ocp.some((r) => !r.message_id_conflict)) fail();
+  } else {
+    if (recorded !== records.length > 0) fail();
+    if (step === "left_postfix_queue") {
+      // A 'reappeared' row alone is not a departure.
+      const events = records.map((r) => (isObj(r) && QUEUE_EVENTS.has(r.event_type) ? r.event_type : fail()));
+      if (recorded && !events.includes("left_postfix_queue")) fail();
+      reappeared = events.filter((e) => e === "reappeared").length;
+    }
+  }
+  return Object.freeze({
+    step,
+    recorded,
+    first_observed_at_unix: first,
+    record_count: records.length,
+    recorder_exists: recorderExists,
+    recorder_table_present: bool(s.recorder_table_present),
+    ocp_records: ocp,
+    reappeared_count: reappeared,
+    proves: str(s.proves),
+    does_not_prove: str(s.does_not_prove)
+  });
+}
+
+// Accepts both trail sources the Station serves:
+// - "station-sqlite-evidence": an observed Postfix job, all nine steps;
+// - "ocp-spool-only": the vessel-wide Message-ID lookup found no observation
+//   but the OCP spool has records; only the three OCP steps, no queue id.
+// Sender and recipients (and a per-account submission_account) are dropped.
+export function parseEvidenceTrail(value) {
+  if (!isObj(value)) fail();
+  const spoolOnly = value.source === "ocp-spool-only";
+  if (!spoolOnly && value.source !== "station-sqlite-evidence") fail();
+  const order = spoolOnly ? OCP_TRAIL_STEPS : TRAIL_STEPS;
+  const steps = arr(value.steps, order.length);
+  if (steps.length !== order.length) fail();
+  const parsed = steps.map((s, index) => trailStep(s, order[index]));
   const strongest = value.strongest_recorded_step ?? null;
   const expected = [...parsed].reverse().find((s) => s.recorded)?.step ?? null;
   if (strongest !== expected) fail();
+  if (spoolOnly) {
+    // Station answers spool-only only when an OCP step is recorded.
+    if (strongest === null || value.observation_id !== null ||
+        value.postfix_observation_recorded !== false) fail();
+    return Object.freeze({
+      source: value.source,
+      postfix_observation_recorded: false,
+      observation_id: null,
+      message_id: str(value.message_id, 998),
+      postfix_queue_id: null,
+      currently_present_in_postfix: null,
+      strongest_recorded_step: strongest,
+      steps: Object.freeze(parsed),
+      note: str(value.note)
+    });
+  }
   return Object.freeze({
+    source: value.source,
+    postfix_observation_recorded: true,
     observation_id: str(value.observation_id, 512),
     message_id: optStr(value.message_id, 998),
     postfix_queue_id: str(value.postfix_queue_id, 128),

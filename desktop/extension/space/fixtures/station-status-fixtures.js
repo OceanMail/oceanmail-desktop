@@ -1,24 +1,57 @@
 // TEST FIXTURES ONLY. Synthetic Station status/evidence responses shaped like
 // oceanmail-station docs/STATION_STATUS_API.md. Never shown as real data.
-import { TRAIL_STEPS } from "../../station/status-parse.js";
+import { OCP_TRAIL_STEPS, TRAIL_STEPS } from "../../station/status-parse.js";
 
-export function trailFixture(recorded = {}) {
-  const steps = TRAIL_STEPS.map((step) => {
+const NO_RECORDER = ["sent_over_link", "remote_mailbox_receipt_observed",
+  "returned_remote_receipt_observed", "read_by_recipient"];
+const OCP_FILES = { ocp_custody_given: "custody-given.jsonl", handed_to_postfix: "handed-to-postfix.jsonl",
+  ocp_custody_received_by_next_hop: "custody-received.jsonl" };
+
+// One record of the kind the Station lists for `step` (status_api.rs).
+export function stepRecord(step, at, extra = {}) {
+  if (OCP_FILES[step]) {
+    return { observed_at_unix: at, fp: "ab12", peer: "stationb",
+      ...(step === "handed_to_postfix" ? {} : { status: 0 }),
+      evidence_source: `ocp-spool:${OCP_FILES[step]}`, joined_by: "message_id", ...extra };
+  }
+  if (step === "left_postfix_queue") {
+    return { observed_at_unix: at, event_type: "left_postfix_queue", last_queue_name: "active",
+      last_delivery_state: null, ...extra };
+  }
+  return { observed_at_unix: at, evidence_source: "postfix-postqueue", ...extra };
+}
+
+function steps(order, recorded) {
+  return order.map((step) => {
     const at = recorded[step];
-    const noRecorder = step === "sent_over_link" || step === "read_by_recipient";
+    const noRecorder = NO_RECORDER.includes(step);
     return {
       step, recorded: at !== undefined, first_observed_at_unix: at ?? null,
       recorder_exists: !noRecorder, recorder_table_present: !noRecorder,
       proves: "p", does_not_prove: "d",
-      records: at === undefined ? [] : [{ observed_at_unix: at,
-        ...(step === "returned_remote_receipt_observed" ? { trust_state: "lab_peer_transport_unverified" } : {}) }]
+      records: at === undefined ? [] : [stepRecord(step, at)]
     };
   });
-  const strongest = [...steps].reverse().find((s) => s.recorded)?.step ?? null;
+}
+
+const strongestOf = (list) => [...list].reverse().find((s) => s.recorded)?.step ?? null;
+
+// `recorded` maps step -> unix time for the steps that have their own record.
+export function trailFixture(recorded = {}) {
+  const list = steps(TRAIL_STEPS, recorded);
   return {
     source: "station-sqlite-evidence", observation_id: "st:postfix:ABC:1", message_id: "<m@a.test>",
     postfix_queue_id: "ABC", sender: "alice@a.test", recipients: [{ address: "bob@b.test" }],
-    currently_present_in_postfix: false, strongest_recorded_step: strongest, steps, note: "n"
+    currently_present_in_postfix: false, strongest_recorded_step: strongestOf(list), steps: list, note: "n"
+  };
+}
+
+// Vessel-wide Message-ID lookup with no Postfix observation: OCP steps only.
+export function spoolOnlyTrailFixture(recorded = { handed_to_postfix: 200 }) {
+  const list = steps(OCP_TRAIL_STEPS, recorded);
+  return {
+    source: "ocp-spool-only", observation_id: null, message_id: "<m@a.test>",
+    postfix_observation_recorded: false, strongest_recorded_step: strongestOf(list), steps: list, note: "n"
   };
 }
 

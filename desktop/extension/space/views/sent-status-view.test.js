@@ -154,7 +154,7 @@ test("every data row is marked as demo and every queue-mutation action is disabl
 // below ties every badge to the row that produced it.
 const EXPECTED_STATE_BADGES = {
   "ship@station.test": [
-    ["Weather report", "Waiting"],
+    ["Weather report", "Queued at Station"],
     ["Arrival notice", "Delivered"]
   ],
   "bob@station.test": [

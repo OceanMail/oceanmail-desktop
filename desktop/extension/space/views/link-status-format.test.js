@@ -2,18 +2,41 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { formatEvidenceTrail, formatLinkStatus } from "./link-status-format.js";
 import { parseEvidenceTrail, parseLinkSummary } from "../../station/status-parse.js";
-import { linkFixture, trailFixture } from "../fixtures/station-status-fixtures.js";
+import { linkFixture, spoolOnlyTrailFixture, stepRecord, trailFixture } from "../fixtures/station-status-fixtures.js";
 
 test("evidence text marks only recorded steps", () => {
   const text = formatEvidenceTrail(parseEvidenceTrail(trailFixture({
-    accepted_into_station_postfix: 100, remote_mailbox_receipt_observed: 200
+    accepted_into_station_postfix: 100, ocp_custody_received_by_next_hop: 200
   })), 300);
   const lines = text.split("\n");
+  assert.match(text, /Currently in Station mail queue: no/);
   assert.ok(lines.some((l) => l.startsWith("[x] Accepted into Station mail queue: RECORDED")));
+  assert.ok(lines.some((l) => l.startsWith("[x] Stored by the next hop: RECORDED")));
   assert.ok(lines.some((l) => l.startsWith("[ ] Left Station mail queue: no record")));
   assert.ok(lines.some((l) => l.startsWith("[ ] Sent over the link: no record (OceanMail has no way")));
+  assert.ok(lines.some((l) => l.startsWith("[ ] Reached the recipient's mailbox: no record (OceanMail has no way")));
   assert.ok(lines.some((l) => l.startsWith("[ ] Read by recipient: no record")));
   assert.equal(lines.filter((l) => l.startsWith("[x]")).length, 2);
+  assert.equal(lines.filter((l) => /^\[[ x]\] /.test(l)).length, 9);
+});
+
+test("evidence text explains spool-only trails and OCP records that fill nothing", () => {
+  const spool = spoolOnlyTrailFixture({ handed_to_postfix: 200 });
+  spool.steps[0].records = [stepRecord("ocp_custody_given", 190, { joined_by: "fingerprint", message_id_conflict: true })];
+  const text = formatEvidenceTrail(parseEvidenceTrail(spool), 300);
+  assert.match(text, /mail queue has no record of this message/);
+  assert.doesNotMatch(text, /Currently in Station mail queue/);
+  assert.match(text, /\[ \] Taken in from another station: no record \[1 record with this fingerprint name a different Message-ID\]/);
+  assert.match(text, /\[x\] Handed to this Station's mail server: RECORDED/);
+  assert.equal(text.split("\n").filter((l) => /^\[[ x]\] /.test(l)).length, 3);
+
+  const t = trailFixture({ ocp_custody_given: 10, left_postfix_queue: 20 });
+  t.steps[0].records = [stepRecord("ocp_custody_given", 10, { joined_by: "fingerprint" }),
+    stepRecord("ocp_custody_given", 9, { status: 1 })];
+  t.steps[3].records.push(stepRecord("left_postfix_queue", 25, { event_type: "reappeared" }));
+  const notes = formatEvidenceTrail(parseEvidenceTrail(t), 300);
+  assert.match(notes, /1 custody record not stored \(mismatch or refused\); matched by fingerprint, not Message-ID/);
+  assert.match(notes, /Left Station mail queue: RECORDED .*\[reappeared in the queue 1 time\]/);
 });
 
 test("link text says unknown, never idle or off, when not observed", () => {

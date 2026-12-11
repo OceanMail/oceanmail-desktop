@@ -10,8 +10,12 @@ import {
   itemStateText,
   stepLabel
 } from "./station-preview-view.js";
+import { parseEvidenceTrail } from "../../station/status-parse.js";
+import { trailFixture, spoolOnlyTrailFixture } from "../fixtures/station-status-fixtures.js";
+import { TRAIL_STEP_LABELS } from "./link-status-format.js";
 import {
   STATION_TRAIL_STEPS,
+  STATION_OCP_STEPS,
   NO_RECORDER_STEPS,
   sampleEvidenceTrails,
   sampleApprovals,
@@ -46,10 +50,14 @@ const tabs = (root) => all(root).filter((n) => n.attributes.role === "tab");
 
 // ------------------------------------------------------------- fixtures
 
-test("sample trails use the Station's nine steps in order and never fill a step without its record", () => {
+test("sample trails use the Station's steps in order and never fill a step without its record", () => {
   for (const t of sampleEvidenceTrails()) {
-    assert.equal(t.source, "station-sqlite-evidence");
-    assert.deepEqual(t.steps.map((s) => s.step), STATION_TRAIL_STEPS);
+    if (t.source === "ocp-spool-only") {
+      assert.deepEqual(t.steps.map((s) => s.step), STATION_OCP_STEPS);
+    } else {
+      assert.equal(t.source, "station-sqlite-evidence");
+      assert.deepEqual(t.steps.map((s) => s.step), STATION_TRAIL_STEPS);
+    }
     for (const s of t.steps) {
       assert.equal(s.recorded, s.records.length > 0);
       assert.equal(s.recorded, s.first_observed_at_unix !== null);
@@ -61,6 +69,15 @@ test("sample trails use the Station's nine steps in order and never fill a step 
     const strongest = [...t.steps].reverse().find((s) => s.recorded)?.step ?? null;
     assert.equal(t.strongest_recorded_step, strongest);
   }
+});
+
+test("sample trails pass Desktop's evidence-trail validator", () => {
+  for (const t of sampleEvidenceTrails()) assert.doesNotThrow(() => parseEvidenceTrail(t));
+});
+
+test("sample left-queue records use the Station's field names", () => {
+  const rec = sampleEvidenceTrails()[0].steps.find((s) => s.step === "left_postfix_queue").records[0];
+  assert.deepEqual(Object.keys(rec).sort(), ["event_type", "last_delivery_state", "last_queue_name", "observed_at_unix"]);
 });
 
 test("sample link view carries no sender, recipient, Message-ID, fingerprint or peer", () => {
@@ -172,11 +189,35 @@ test("evidence screen: a gap before a recorded step stays a gap", () => {
 test("evidence screen: picking another message shows its trail", () => {
   const root = withDom((r) => mountEvidenceScreen(r));
   const pick = all(root).filter((n) => n.tag === "button");
-  assert.equal(pick.length, 3);
+  assert.deepEqual(pick.map((b) => b.textContent), sampleEvidenceTrails().map((t) => t.message_id));
   pick[1].listeners.click();
-  assert.deepEqual(pick.map((b) => b.attributes["aria-pressed"]), ["false", "true", "false"]);
+  assert.deepEqual(pick.map((b) => b.attributes["aria-pressed"]), ["false", "true", "false", "false"]);
   assert.match(text(root), /In the Station mail queue now\nYes/);
-  assert.match(text(root), /family@example\.test, friend@example\.test/);
+  assert.match(text(root), /Message-ID\n<sample-2@example\.test>/);
+});
+
+test("evidence screen shows no sender or recipients", () => {
+  const t = text(withDom((r) => mountEvidenceScreen(r)));
+  assert.doesNotMatch(t, /\nFrom\n|\nTo\n|crew@example\.test|harbour-office@example\.test/);
+});
+
+test("evidence screen takes trails validated by parseEvidenceTrail, including spool-only", () => {
+  const trails = [
+    parseEvidenceTrail(trailFixture({ accepted_into_station_postfix: 100 })),
+    parseEvidenceTrail({ ...spoolOnlyTrailFixture({ handed_to_postfix: 200 }), message_id: "<spool@a.test>" })
+  ];
+  const data = { ...sampleData(), trails };
+  const root = withDom((r) => mountEvidenceScreen(r, { data, selected: trails[1].message_id }));
+  const pick = all(root).filter((n) => n.tag === "button");
+  assert.deepEqual(pick.map((b) => b.attributes["aria-pressed"]), ["false", "true"]);
+  const t = text(root);
+  assert.match(t, /In the Station mail queue now\nNot recorded/);
+  assert.match(t, /Only the Station's OCP link records matched/);
+  assert.equal(all(root).filter((n) => n.tag === "li").length, STATION_OCP_STEPS.length);
+});
+
+test("evidence screen uses the same step labels as the text renderer", () => {
+  for (const step of STATION_TRAIL_STEPS) assert.equal(stepLabel(step), TRAIL_STEP_LABELS[step]);
 });
 
 // ------------------------------------------------------------- approvals
@@ -209,8 +250,14 @@ test("approvals screen: rules are read-only and unset size limits are explained"
 test("approval history lists each recorded change", () => {
   const t = text(withDom((r) => mountApprovalsScreen(r)));
   assert.match(t, /Notice arrived/);
-  assert.match(t, /Waiting → Approved \(by you\), from device_key_token/);
+  assert.match(t, /Waiting → Approved \(by you\),/);
+  assert.doesNotMatch(t, /device_key_token/);
   assert.match(t, /Approved → Downloading/);
+});
+
+test("approvals screen notes that approved is not final", () => {
+  const t = text(withDom((r) => mountApprovalsScreen(r)));
+  assert.match(t, /An approved message can still be declined until any of it has come over the link/);
 });
 
 test("itemStateText covers every state", () => {

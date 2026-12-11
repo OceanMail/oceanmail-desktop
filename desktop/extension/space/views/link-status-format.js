@@ -3,7 +3,9 @@
 // inject markup. Empty evidence steps are rendered as "no record" and are
 // never upgraded because a later step is recorded.
 
-const STEP_LABELS = Object.freeze({
+// One label per evidence step, shared by every Desktop view of the trail
+// (this plain-text renderer and the Station preview screens).
+export const TRAIL_STEP_LABELS = Object.freeze({
   ocp_custody_given: "Taken in from another station",
   handed_to_postfix: "Handed to this Station's mail server",
   accepted_into_station_postfix: "Accepted into Station mail queue",
@@ -14,6 +16,10 @@ const STEP_LABELS = Object.freeze({
   returned_remote_receipt_observed: "Receipt returned to this Station",
   read_by_recipient: "Read by recipient"
 });
+
+export function trailStepLabel(step) {
+  return TRAIL_STEP_LABELS[step] ?? step;
+}
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -90,7 +96,7 @@ export function formatEvidenceTrail(trail, nowUnix = Math.floor(Date.now() / 100
   }
   lines.push("");
   for (const step of trail.steps) {
-    const label = STEP_LABELS[step.step] ?? step.step;
+    const label = trailStepLabel(step.step);
     let state;
     if (step.recorded) {
       state = `RECORDED ${when(step.first_observed_at_unix, nowUnix)}`;

@@ -39,7 +39,10 @@ export const NO_RECORDER_STEPS = Object.freeze([
   "read_by_recipient"
 ]);
 
-const OCP_STEPS = new Set(["ocp_custody_given", "handed_to_postfix", "ocp_custody_received_by_next_hop"]);
+// The three steps read from the OCP spool, in the Station's order. A
+// spool-only trail lists only these.
+export const STATION_OCP_STEPS = Object.freeze(["ocp_custody_given", "handed_to_postfix", "ocp_custody_received_by_next_hop"]);
+const OCP_STEPS = new Set(STATION_OCP_STEPS);
 
 const STEP_TEXT = {
   ocp_custody_given: [
@@ -101,12 +104,12 @@ function recordFor(step, at) {
   if (step === "accepted_into_station_postfix") {
     return { observed_at_unix: at, evidence_source: "postfix-postqueue" };
   }
-  return { observed_at_unix: at, event_type: "left_postfix_queue", queue_name: "active", delivery_state: null };
+  return { observed_at_unix: at, event_type: "left_postfix_queue", last_queue_name: "active", last_delivery_state: null };
 }
 
 // `recorded` maps step -> unix time for the steps that have their own record.
-function trail({ observationId, messageId, queueId, sender, recipients, present, recorded, steps = STATION_TRAIL_STEPS }) {
-  const built = steps.map((step) => {
+function buildSteps(steps, recorded) {
+  return steps.map((step) => {
     const at = recorded[step];
     const noRecorder = NO_RECORDER_STEPS.includes(step);
     return {
@@ -120,6 +123,15 @@ function trail({ observationId, messageId, queueId, sender, recipients, present,
       records: at === undefined ? [] : [recordFor(step, at)]
     };
   });
+}
+
+const strongestOf = (built) => [...built].reverse().find((s) => s.recorded)?.step ?? null;
+
+// The Station also serves sender and recipients here; Desktop's validator
+// (station/status-parse.js parseEvidenceTrail) drops them, so the preview
+// screens never read them.
+function trail({ observationId, messageId, queueId, sender, recipients, present, recorded }) {
+  const built = buildSteps(STATION_TRAIL_STEPS, recorded);
   return {
     source: "station-sqlite-evidence",
     observation_id: observationId,
@@ -128,9 +140,24 @@ function trail({ observationId, messageId, queueId, sender, recipients, present,
     sender,
     recipients: recipients.map((address) => ({ address })),
     currently_present_in_postfix: present,
-    strongest_recorded_step: [...built].reverse().find((s) => s.recorded)?.step ?? null,
+    strongest_recorded_step: strongestOf(built),
     steps: built,
     note: "Each step is filled only from its own recorded evidence. An empty step means no record, never 'probably happened'."
+  };
+}
+
+// The Message-ID lookup found no Postfix observation, but the OCP spool has
+// records: the Station lists only the three OCP steps and no queue state.
+function spoolOnlyTrail({ messageId, recorded }) {
+  const built = buildSteps(STATION_OCP_STEPS, recorded);
+  return {
+    source: "ocp-spool-only",
+    postfix_observation_recorded: false,
+    observation_id: null,
+    message_id: messageId,
+    strongest_recorded_step: strongestOf(built),
+    steps: built,
+    note: "Only OCP link records matched this Message-ID. This Station's mail queue has no record of it."
   };
 }
 
@@ -182,7 +209,8 @@ export function sampleLinkSummary() {
 
 // GET /api/v1/messages/evidence?message_id=: three sample outbound
 // messages at different points, including one with an empty step before a
-// recorded one (a gap the screen must show as a gap).
+// recorded one (a gap the screen must show as a gap), and one inbound
+// message the Station knows only from its OCP link records.
 export function sampleEvidenceTrails() {
   return [
     trail({
@@ -216,6 +244,10 @@ export function sampleEvidenceTrails() {
       present: false,
       // Left the queue with no custody record: the gap stays a gap.
       recorded: { accepted_into_station_postfix: ago(10000), left_postfix_queue: ago(9400) }
+    }),
+    spoolOnlyTrail({
+      messageId: "<sample-4@example.test>",
+      recorded: { ocp_custody_given: ago(2400), handed_to_postfix: ago(2390) }
     })
   ];
 }

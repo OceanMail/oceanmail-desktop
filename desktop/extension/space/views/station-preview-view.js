@@ -3,10 +3,20 @@
 //
 // These are placeholder screens for the runnable preview. They read nothing
 // from a Station and send nothing: every screen carries the "Sample data"
-// notice, and the approve/decline and rule controls are disabled. The data
-// shapes follow the Station's current read APIs (see
-// fixtures/station-preview-fixtures.js), so a later change can pass real,
-// validated responses in through `data` instead of the samples.
+// notice, and the approve/decline and rule controls are disabled. The samples
+// follow the Station's current read APIs (see
+// fixtures/station-preview-fixtures.js). The evidence screen reads trails in
+// the validated shape (station/status-parse.js parseEvidenceTrail): no sender
+// or recipients, and possibly spool-only. sampleData() runs the sample trails
+// through that validator, so a later change can pass validated trails in
+// through `data`. The link and approvals screens read the samples as served;
+// a later change still has to validate those responses before passing them.
+//
+// Placeholder gaps the app shell must not treat as final:
+//  - Approve and Decline are not wired to the Station.
+//  - The Station also allows declining an `approved` item while none of it
+//    has come over the link (withdrawing approval). The "Already decided"
+//    list shows no control for that yet, so approved is not final there.
 //
 // Navigation between OceanMail destinations stays with the app shell
 // (Decision 0007). The three screens here are one Station destination with
@@ -23,6 +33,8 @@ import {
   sampleApprovalEvidence,
   sampleApprovalRules
 } from "../fixtures/station-preview-fixtures.js";
+import { parseEvidenceTrail } from "../../station/status-parse.js";
+import { trailStepLabel } from "./link-status-format.js";
 
 export const STATION_PREVIEW_SCREENS = Object.freeze([
   Object.freeze({ id: "link", title: "Link and radio", mount: (c, o) => mountLinkScreen(c, o) }),
@@ -34,7 +46,7 @@ export function sampleData() {
   return {
     nowUnix: SAMPLE_NOW_UNIX,
     link: sampleLinkSummary(),
-    trails: sampleEvidenceTrails(),
+    trails: sampleEvidenceTrails().map(parseEvidenceTrail),
     approvals: sampleApprovals(),
     approvalEvidence: sampleApprovalEvidence,
     rules: sampleApprovalRules()
@@ -163,26 +175,15 @@ export function mountLinkScreen(container, { data = sampleData() } = {}) {
 
 // ---------------------------------------------------------------- evidence
 
-const STEP_LABELS = Object.freeze({
-  ocp_custody_given: "Taken in from another station",
-  handed_to_postfix: "Handed to this Station's mail server",
-  accepted_into_station_postfix: "Accepted into the Station mail queue",
-  left_postfix_queue: "Left the Station mail queue",
-  sent_over_link: "Sent over the radio link",
-  ocp_custody_received_by_next_hop: "Stored by the next hop",
-  remote_mailbox_receipt_observed: "Reached the recipient's mailbox",
-  returned_remote_receipt_observed: "Receipt returned to this Station",
-  read_by_recipient: "Read by the recipient"
-});
-
+// One label table for every Desktop view of the trail (link-status-format.js).
 export function stepLabel(step) {
-  return STEP_LABELS[step] ?? step;
+  return trailStepLabel(step);
 }
 
 export function mountEvidenceScreen(container, { data = sampleData(), selected } = {}) {
   container.replaceChildren();
   container.appendChild(el("p", "page-lead",
-    "For a Station operator: what the Station recorded about one outgoing message, step by step. Each step is filled only by its own record."));
+    "For a Station operator: what the Station recorded about one message, step by step. Each step is filled only by its own record."));
   const { trails, nowUnix } = data;
   if (!trails.length) {
     container.appendChild(el("p", "", "No messages to show."));
@@ -197,20 +198,28 @@ export function mountEvidenceScreen(container, { data = sampleData(), selected }
   detail.setAttribute("aria-live", "polite");
   container.appendChild(detail);
 
-  const buttons = trails.map((t) => {
-    const b = el("button", "btn btn-sm", `To ${t.recipients.map((r) => r.address).join(", ")}`);
+  // Validated trails carry no sender or recipients, so a message is named by
+  // its Message-ID (always present on a spool-only trail).
+  const buttons = trails.map((t, i) => {
+    const b = el("button", "btn btn-sm", t.message_id ?? `Message ${i + 1} (no Message-ID recorded)`);
     b.setAttribute("type", "button");
-    b.addEventListener("click", () => show(t.observation_id));
+    b.addEventListener("click", () => show(i));
     picker.appendChild(b);
     return b;
   });
 
-  function show(observationId) {
-    const index = Math.max(0, trails.findIndex((t) => t.observation_id === observationId));
+  function show(index) {
     buttons.forEach((b, i) => b.setAttribute("aria-pressed", String(i === index)));
     renderTrail(detail, trails[index], nowUnix);
   }
-  show(selected ?? trails[0].observation_id);
+  // `selected` is a Message-ID or an observation id.
+  const first = selected === undefined ? -1 : trails.findIndex((t) => t.message_id === selected || t.observation_id === selected);
+  show(Math.max(0, first));
+}
+
+function queueText(trail) {
+  if (trail.currently_present_in_postfix === null) return "Not recorded: this Station's mail queue has no record of this message";
+  return trail.currently_present_in_postfix ? "Yes" : "No";
 }
 
 function renderTrail(container, trail, nowUnix) {
@@ -218,11 +227,12 @@ function renderTrail(container, trail, nowUnix) {
   const box = card("Message");
   box.appendChild(fields([
     ["Message-ID", trail.message_id ?? "No Message-ID recorded"],
-    ["From", trail.sender],
-    ["To", trail.recipients.map((r) => r.address).join(", ")],
-    ["In the Station mail queue now", trail.currently_present_in_postfix ? "Yes" : "No"],
+    ["In the Station mail queue now", queueText(trail)],
     ["Furthest recorded step", trail.strongest_recorded_step ? stepLabel(trail.strongest_recorded_step) : "None"]
   ]));
+  if (!trail.postfix_observation_recorded) {
+    box.appendChild(el("p", "gap-note", "Only the Station's OCP link records matched this Message-ID, so only those steps are listed."));
+  }
 
   const list = el("ol", "trail-steps");
   for (const step of trail.steps) {
@@ -297,6 +307,8 @@ export function mountApprovalsScreen(container, { data = sampleData() } = {}) {
   const decidedCard = card("Already decided");
   if (!decided.length) decidedCard.appendChild(el("p", "", "Nothing decided yet."));
   else decidedCard.appendChild(itemTable(decided, nowUnix, approvalEvidence, false));
+  decidedCard.appendChild(el("p", "gap-note",
+    "An approved message can still be declined until any of it has come over the link. This preview has no control for that yet."));
   container.appendChild(decidedCard);
 
   const rulesCard = card("Approve automatically when");
@@ -367,7 +379,7 @@ function historyDetails(evidence, nowUnix) {
     let text = e.to_state === "notice_received" ? "Notice arrived" : `${stateWord(e.from_state)} → ${stateWord(e.to_state)}`;
     if (e.approved_by === "rule") text += ` (rule: ${RULE_LABELS[e.rule] ?? e.rule})`;
     else if (e.approved_by === "user") text += " (by you)";
-    if (e.actor) text += `, from ${e.actor}`;
+    // `actor` is an internal principal string, not a name for people: not shown.
     list.appendChild(el("li", "", `${text}, ${whenText(e.at_unix, nowUnix)}`));
   }
   details.appendChild(list);

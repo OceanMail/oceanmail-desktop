@@ -18,6 +18,11 @@
 // density toggle). It never renders navigation between pages/accounts;
 // that is exclusively the native Spaces toolbar's and native folder pane's
 // job.
+//
+// One exception, for review only: `?page=preview` mounts the Desktop preview
+// (views/preview-shell.js), a page-local list of links to every preview
+// screen. It is reached from a link on the Station page, not from the native
+// Spaces toolbar, and it does not replace any native destination.
 
 import { Implemented } from "../station/station-client.js";
 import { createPreferencesStore, createInMemoryStorageArea } from "./lib/preferences.js";
@@ -32,8 +37,15 @@ import { mountWelcomeView } from "./views/welcome-view.js";
 import { mountStationPreview } from "./views/station-preview-view.js";
 import { mountStationPairing } from "./views/station-pairing-view.js";
 import { createPairingService } from "../station/pairing-service.js";
+import {
+  BUILT_IN_SCREENS,
+  loadStationPreviewScreens,
+  mountPreviewShell,
+  orderScreens
+} from "./views/preview-shell.js";
 
 const PAGE_TITLES = {
+  preview: "Desktop preview",
   available: "Available",
   sent: "Sent status",
   station: "Station",
@@ -95,7 +107,9 @@ async function init() {
 
 async function mountPage() {
   const root = document.getElementById("page-root");
-  if (page === "available") {
+  if (page === "preview") {
+    await mountPreviewPage(root);
+  } else if (page === "available") {
     mountAvailableView(root, requireAccount());
   } else if (page === "sent") {
     await mountSentStatusView(root, requireAccount());
@@ -114,6 +128,40 @@ async function mountPage() {
   } else {
     await mountStationPage(root);
   }
+}
+
+// Desktop preview: every preview screen behind one page-local list of links
+// (views/preview-shell.js). The URL hash names the screen.
+async function mountPreviewPage(root) {
+  const station = await loadStationPreviewScreens();
+  if (station.status === "missing") {
+    console.info("[OceanMail] Station preview screens not in this build:", station.error);
+  }
+  const shell = mountPreviewShell(root, {
+    screens: orderScreens(BUILT_IN_SCREENS, station.screens),
+    hash: window.location.hash,
+    onNavigate: (id) => history.replaceState(null, "", `#${id}`)
+  });
+  window.addEventListener("hashchange", () => {
+    if (window.location.hash.slice(1) !== shell.current()) shell.show(window.location.hash, { focus: true });
+  });
+  await shell.ready;
+}
+
+// Opens the Desktop preview in a new tab. A plain link is the fallback
+// outside Thunderbird.
+function wirePreviewLink(root) {
+  const link = root.querySelector("#open-preview");
+  if (!link) return;
+  link.addEventListener("click", async (event) => {
+    if (typeof browser === "undefined" || !browser.tabs) return;
+    event.preventDefault();
+    try {
+      await browser.tabs.create({ url: browser.runtime.getURL("space/index.html?page=preview") });
+    } catch (err) {
+      console.error("[OceanMail] failed to open Desktop preview:", err);
+    }
+  });
 }
 
 // Closes the tab this page is in (the first-run welcome tab).
@@ -150,7 +198,10 @@ async function mountStationPage(root) {
     <div id="station-section"></div>
     <hr class="section-divider" />
     <div id="station-dashboard-section"></div>
+    <p class="gap-note"><a id="open-preview" href="index.html?page=preview" target="_blank" rel="noopener">Open the Desktop preview</a>:
+      every preview screen in one place, most of them on sample data.</p>
   `;
+  wirePreviewLink(root);
   // ADR-013 device client, set by the pairing card once paired/restored.
   // Module-level so the Dashboard mount (renderStationDashboardSection) reads
   // through the same paired client.

@@ -8,6 +8,7 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 
 ### Added
 
+- Desktop preview shell (`?page=preview`): one page-local list of links reaching every preview screen (Welcome, Dashboard, Available and Sent status for a sample account, Emergency draft, and the Station preview screens when the build includes them, through a guarded import). Each screen states its data source; keyboard and screen-reader navigation (labelled nav landmark, `aria-current`, skip link, focus moves to the screen heading). Reached from a link on the Station page, not from the native Spaces toolbar. `npm run preview` serves the extension on 127.0.0.1 for viewing in an ordinary browser.
 - Desktop preview: Station screens for link/radio status, the per-message evidence trail and mail waiting for approval before transit, on clearly marked sample data only (`?page=station-preview`, `#link`, `#evidence`, `#approvals`). Nothing is read from or sent to a Station; approve, decline and rule controls are disabled. The evidence screen reads trails in the shape Desktop's validator returns (no sender or recipients; spool-only trails show the queue state as not recorded) and uses the same step labels as the text renderer.
 
 ### Fixed

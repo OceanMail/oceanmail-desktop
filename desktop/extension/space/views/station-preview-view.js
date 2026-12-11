@@ -181,7 +181,7 @@ export function mountLinkScreen(container, { data = sampleData(), overview = tru
 
 // ---------------------------------------------------------------- overview
 
-// "At a glance": is mail moving, last Grid contact, what's waiting
+// "At a glance": is mail moving, Grid, what's waiting
 // (models/station-overview-model.js). Each answer is words first; the tone
 // class only repeats it.
 export function overviewSection(data = sampleData()) {

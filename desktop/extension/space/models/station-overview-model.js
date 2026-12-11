@@ -5,7 +5,7 @@
 // Design source: the Station overview answers practical operator questions
 // before protocol details (0.1-prototype@5761fdf, USER-INTERFACE-DESIGN.md:227;
 // oceanmail-project docs/requirements/station-ui-traceability.md UI-62,
-// UI-04). The three questions are "Is mail moving?", "Last Grid contact" and
+// UI-04). The three answers are "Is mail moving?", "Grid" and
 // "What's waiting?".
 //
 // Truthfulness rules (AGENTS.md "Evidence and Station/API boundaries"):
@@ -16,10 +16,13 @@
 //    records the answer is "not reported", never "No": the Station keeps no
 //    record of link sessions. The radio reading is not message evidence and
 //    is not used here.
-//  - Last Grid contact: "Not reported". The Station serves no Grid freshness
-//    field (`grid_peer_state` is in `not_available`, `remote_systems` is
-//    always empty), the same as the link status bar
-//    (link-status-bar-model.js). Never "Grid Connected".
+//  - Grid: "Not reported". The Station serves no Grid freshness field
+//    (`grid_peer_state` is in `not_available`, `remote_systems` is always
+//    empty), the same as the link status bar (link-status-bar-model.js).
+//    Primary's Grid ruling (squad-ops #3): never "connected", "last contact"
+//    or "no contact recorded"; if a time is shown later, it reads "last
+//    custody record HH:MMZ", because a custody record is not proof of
+//    contact.
 //  - What's waiting: incoming notices waiting for the operator's approval,
 //    and approved items not yet over the link, from the account's approvals
 //    list. The outgoing queue is "not reported": no outbound-queue read is
@@ -75,8 +78,8 @@ function movingAnswer(link, nowUnix) {
 }
 
 function gridAnswer() {
-  return answer("grid", "Last Grid contact", "Not reported", "none", [
-    "The Station does not observe Grid contact yet, so no time can be shown."
+  return answer("grid", "Grid", "Not reported", "none", [
+    "The Station does not report the Grid yet, so no time can be shown."
   ]);
 }
 

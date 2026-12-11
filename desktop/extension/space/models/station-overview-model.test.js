@@ -14,7 +14,7 @@ const sample = () => byId(buildStationOverview({ nowUnix: NOW, link: sampleLinkS
 test("answers the three operator questions, in order", () => {
   const o = buildStationOverview({ nowUnix: NOW, link: sampleLinkSummary(), approvals: sampleApprovals() });
   assert.deepEqual(o.answers.map((a) => a.id), OVERVIEW_QUESTION_IDS);
-  assert.deepEqual(o.answers.map((a) => a.question), ["Is mail moving?", "Last Grid contact", "What's waiting?"]);
+  assert.deepEqual(o.answers.map((a) => a.question), ["Is mail moving?", "Grid", "What's waiting?"]);
   for (const a of o.answers) assert.ok(a.value.length > 0, `${a.id} has a value in words`);
 });
 
@@ -64,11 +64,11 @@ test("mail moving: a missing file is ignored even if a time is present", () => {
   assert.equal(moving.value, "Last link record 57 min ago");
 });
 
-test("last Grid contact is not reported, never connected", () => {
+test("Grid is not reported, never connected or a contact claim", () => {
   for (const link of [sampleLinkSummary(), null]) {
     const grid = byId(buildStationOverview({ nowUnix: NOW, link })).grid;
     assert.equal(grid.value, "Not reported");
-    assert.doesNotMatch(all(grid), /connected|online|\bago\b/i);
+    assert.doesNotMatch(`${grid.question}\n${all(grid)}`, /connected|online|contact|\bago\b/i);
   }
 });
 

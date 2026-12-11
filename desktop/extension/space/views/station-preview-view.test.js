@@ -161,7 +161,7 @@ test("overview: three questions, in words, before the radio and OCP cards", () =
   const root = withDom((r) => mountLinkScreen(r));
   assert.equal(root.children[0].className, "station-overview");
   const questions = all(root).filter((n) => n.className === "station-overview-question").map((n) => n.textContent);
-  assert.deepEqual(questions, ["Is mail moving?", "Last Grid contact", "What's waiting?"]);
+  assert.deepEqual(questions, ["Is mail moving?", "Grid", "What's waiting?"]);
   const t = text(root.children[0]);
   assert.match(t, /Last link record 21 min ago/);
   assert.match(t, /2 to approve/);

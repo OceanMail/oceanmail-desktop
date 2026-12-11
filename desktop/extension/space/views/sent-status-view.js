@@ -46,7 +46,7 @@
 // doesn't persist anywhere would be exactly the kind of untruthful UI this
 // project avoids.
 
-import { combineSentStatusRows, validNextActions } from "../models/sent-status-model.js";
+import { combineSentStatusRows, sentStateLabel, validNextActions } from "../models/sent-status-model.js";
 import { getSentStatusFixturesForAccount } from "../fixtures/sent-status-fixtures.js";
 import { normalizeImportance } from "../lib/importance.js";
 import { formatBytes, formatTimestamp } from "../lib/freshness.js";
@@ -60,17 +60,6 @@ const STATE_BADGE = {
   failed: "badge-danger",
   cancelled: "badge-neutral",
   unknown: "badge-neutral"
-};
-
-const STATE_LABEL = {
-  queued: "Waiting",
-  transmitting: "Transmitting",
-  left_local_queue: "Left local queue — downstream unconfirmed",
-  remote_accepted: "Remotely accepted — receipt unconfirmed",
-  delivered: "Delivered",
-  failed: "Failed",
-  cancelled: "Cancelled",
-  unknown: "Unknown / unconfirmed"
 };
 
 const ACTION_LABEL = { cancel: "Cancel", retry: "Retry", restart: "Restart" };
@@ -95,7 +84,8 @@ export async function mountSentStatusView(container, account) {
       after it left this computer. Your Sent folder stays exactly as it is;
       this adds delivery status next to it. Handing a message to the Station
       happens almost at once, but local acceptance is not remote delivery:
-      a message is delivered only when the evidence says so.
+      a message the Station has accepted reads "Queued at Station", and it
+      is delivered only when the evidence says so.
     </p>
     <div class="notice notice-warning" role="note">
       <span class="badge badge-warning">Real delivery evidence unavailable</span>
@@ -174,7 +164,7 @@ function buildRow(row) {
   const stateCell = document.createElement("td");
   const stateBadge = document.createElement("span");
   stateBadge.className = `badge ${STATE_BADGE[row.state] || "badge-neutral"}`;
-  stateBadge.textContent = STATE_LABEL[row.state] || row.state;
+  stateBadge.textContent = sentStateLabel(row.state);
   stateCell.appendChild(stateBadge);
   tr.appendChild(stateCell);
 

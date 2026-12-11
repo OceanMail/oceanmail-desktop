@@ -5,7 +5,9 @@ import {
   buildRealSentStatusRows,
   sortForDisplay,
   validNextActions,
-  combineSentStatusRows
+  combineSentStatusRows,
+  SENT_STATE_LABEL,
+  sentStateLabel
 } from "./sent-status-model.js";
 
 test("mapStationHistoryEntryToRow maps a still-queued Postfix entry to state=queued", () => {
@@ -174,4 +176,35 @@ test("combineSentStatusRows marks fixture rows and applies display ordering acro
   assert.equal(combined[0].id, "fixture-emergency");
   assert.equal(combined[0].isFixture, true, "fixture rows must always be marked");
   assert.equal(combined[1].isFixture, false);
+});
+
+// DT-09: a message the Station accepted is queued there, not sent or delivered.
+test("a message accepted by the Station reads \"Queued at Station\", never Sent or Delivered", () => {
+  const accepted = mapStationHistoryEntryToRow({
+    observation_id: "obs-q",
+    present_in_postfix: true,
+    sender: "ship@station.test",
+    recipients: [{ address: "harbor.office@example.test" }]
+  });
+  assert.equal(accepted.state, "queued");
+  const label = sentStateLabel(accepted.state);
+  assert.equal(label, "Queued at Station");
+  assert.doesNotMatch(label, /\bsent\b|delivered/i);
+});
+
+test("only the delivered state says Delivered, and no state reads plain Sent", () => {
+  for (const [state, label] of Object.entries(SENT_STATE_LABEL)) {
+    assert.doesNotMatch(label, /\bsent\b/i, `${state} must not read "Sent"`);
+    if (state !== "delivered") {
+      assert.doesNotMatch(label, /delivered/i, `${state} must not read "Delivered"`);
+    }
+  }
+});
+
+test("Station acceptance never upgrades to a sent or delivered label as evidence weakens", () => {
+  const leftQueue = mapStationHistoryEntryToRow({ observation_id: "obs-l", present_in_postfix: false, left_postfix_at_unix: 5 });
+  assert.doesNotMatch(sentStateLabel(leftQueue.state), /\bsent\b|delivered/i);
+  const nothingKnown = mapStationHistoryEntryToRow({ observation_id: "obs-u", present_in_postfix: false });
+  assert.equal(sentStateLabel(nothingKnown.state), "Unknown / unconfirmed");
+  assert.equal(sentStateLabel("made_up_state"), "Unknown / unconfirmed");
 });

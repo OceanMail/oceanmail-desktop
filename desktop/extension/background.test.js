@@ -361,3 +361,48 @@ test("Important toggle: a closed compose tab changes nothing and does not throw"
   assert.deepEqual(state.set, []);
   assert.deepEqual(state.icons, []);
 });
+
+// Compose size estimate (DT-07): the Important button also carries a live
+// encoded-size estimate, but only for a message from an OceanMail account.
+function installEstimateMock({ identityAccountId, body, attachments = [] }) {
+  const state = installComposeMock("normal");
+  state.badges = [];
+  state.details = { priority: "normal", identityId: "id-1", to: ["a@station.test"], subject: "Hi", plainTextBody: body };
+  globalThis.browser.compose.getComposeDetails = async (tabId) => {
+    if (tabId !== 7) throw new Error("no such tab");
+    return { ...state.details };
+  };
+  globalThis.browser.compose.listAttachments = async () => attachments;
+  globalThis.browser.composeAction.setBadgeText = async (arg) => { state.badges.push(arg); };
+  globalThis.browser.identities = { async get(id) { return { id, accountId: identityAccountId }; } };
+  return state;
+}
+
+test("Compose estimate: an OceanMail account's compose shows an approximate byte badge and an estimate tooltip", async () => {
+  const state = installEstimateMock({ identityAccountId: "acct-ship@station.test", body: "Bientôt ⛵" });
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+  await state.listeners.stateChanged({ id: 7 });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.match(state.badges.at(-1).text, /^≈\d+B$/);
+  const title = state.titles.at(-1).title;
+  assert.match(title, /^Mark Important\n/);
+  assert.match(title, /Size estimate: ≈ [\d,]+ bytes encoded \(UTF-8\), ≈ .* at a nominal \d+ B\/s\. Estimate only/);
+
+  // Typing more multi-byte text raises the badge by bytes, not characters.
+  const before = Number(state.badges.at(-1).text.slice(1, -1));
+  state.details.plainTextBody += "⛵⛵";
+  await state.listeners.stateChanged({ id: 7 });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(Number(state.badges.at(-1).text.slice(1, -1)) - before, 6);
+});
+
+test("Compose estimate: another account's compose gets no badge and the plain Important title", async () => {
+  const state = installEstimateMock({ identityAccountId: "acct-gmail", body: "Hello" });
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+  await state.listeners.stateChanged({ id: 7 });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(state.titles.at(-1), { tabId: 7, title: "Mark Important" });
+  assert.ok(state.badges.every((badge) => badge.text === ""));
+});

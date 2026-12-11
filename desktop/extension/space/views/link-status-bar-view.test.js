@@ -27,7 +27,7 @@ test("writes each field's text and tone, and an accessible summary", () => {
   assert.equal(doc.els.get("status-label-grid").textContent, "Grid: not reported");
   assert.equal(doc.els.get("status-label-queue").textContent, "Queued: not reported");
   assert.equal(doc.els.get("status-dot-radio").className, "status-dot is-ok");
-  assert.match(doc.els.get("status-pill").attrs["aria-label"], /^Link status: Internet: unverified, Radio: .*, Grid: not reported, Queued: not reported\. Open Station\.$/);
+  assert.match(doc.els.get("status-pill").attrs["aria-label"], /^Link status: Internet: unverified, Radio: .*, Grid: not reported, Queued: not reported\. Open Dashboard\.$/);
 });
 
 test("Station text cannot become markup", () => {

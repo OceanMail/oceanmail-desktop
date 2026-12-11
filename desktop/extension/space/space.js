@@ -21,7 +21,8 @@
 
 import { Implemented } from "../station/station-client.js";
 import { createPreferencesStore, createInMemoryStorageArea } from "./lib/preferences.js";
-import { formatFreshness } from "./lib/freshness.js";
+import { buildLinkStatusBar } from "./models/link-status-bar-model.js";
+import { applyLinkStatusBar } from "./views/link-status-bar-view.js";
 import { mountAvailableView } from "./views/available-view.js";
 import { mountSentStatusView } from "./views/sent-status-view.js";
 import { mountDashboardView } from "./views/dashboard-view.js";
@@ -160,6 +161,7 @@ async function mountStationPage(root) {
       onClient: (client) => {
         if (client === deviceClient) return;
         deviceClient = client;
+        refreshStatusPill().catch(() => {});
         // Results shown so far belong to the previous Station (or to none).
         stationView.resetLinkPanels();
         if (dashboardSectionGeneration > 0) {
@@ -262,16 +264,16 @@ function wireTopbar() {
 }
 
 // ---------------------------------------------------------------------------
-// Persistent status pill
+// Persistent link status bar
 //
-// Truthfulness corrections (PR #7 review):
+// Four fields (models/link-status-bar-model.js): Internet, Radio, Grid last
+// contact, queued count. Radio and Grid come from Station's /api/v1/link
+// through the paired device client; queued count from
+// /api/v1/queues/outbound. A read that fails or is not possible (not paired)
+// leaves its fields as "not reported"/"not observed", never filled in.
 //  - navigator.onLine is device/OS network-availability, not verified
-//    Internet reachability — labeled "unverified", never a confident "Online".
-//  - GRID freshness must never be derived from the Postfix queue-observer's
-//    observed_at_unix; Station exposes no Grid/link freshness at all, so
-//    this always reads an explicit gap until such an endpoint exists.
-//  - The queue-observer count/freshness is shown as its own honestly-labeled
-//    segment, never blended into "GRID".
+//    Internet reachability: "unverified", never a confident "Online".
+//  - Grid reads "last contact N min ago", never "Grid Connected".
 // ---------------------------------------------------------------------------
 
 function wireStatusPill() {
@@ -287,32 +289,51 @@ function wireStatusPill() {
   });
 }
 
-async function refreshStatusPill() {
-  const internetDot = document.getElementById("status-dot-internet");
-  const internetLabel = document.getElementById("status-label-internet");
-  const online = typeof navigator !== "undefined" ? navigator.onLine : true;
-  internetDot.className = `status-dot ${online ? "is-neutral" : "is-down"}`;
-  internetLabel.textContent = online ? "Internet: unverified" : "Internet: offline";
-
-  const stationDot = document.getElementById("status-dot-station");
-  const stationLabel = document.getElementById("status-label-station");
-  const gridLabel = document.getElementById("status-label-grid");
-  const queueLabel = document.getElementById("status-label-queue");
-
-  // GRID/link freshness has no Station API yet — always an explicit gap,
-  // regardless of Station reachability or queue-observer freshness.
-  gridLabel.textContent = "Grid: not reported";
-
-  try {
-    const [, outboundQueue] = await Promise.all([Implemented.health(), Implemented.outboundQueue()]);
-    stationDot.className = "status-dot is-ok";
-    stationLabel.textContent = "Station: reachable";
-    const now = Math.floor(Date.now() / 1000);
-    const entryCount = (outboundQueue.entries || []).length;
-    queueLabel.textContent = `Queue: ${entryCount} in Postfix (${formatFreshness(now, outboundQueue.observed_at_unix)})`;
-  } catch {
-    stationDot.className = "status-dot is-down";
-    stationLabel.textContent = "Station: unreachable";
-    queueLabel.textContent = "Queue: not observed";
+// On the Station page the pairing card supplies the client (deviceClient).
+// Other pages restore the saved pairing once, read-only, just for this bar.
+let statusBarClientPromise = null;
+function statusBarClient() {
+  if (page === "station") return Promise.resolve(deviceClient);
+  if (!statusBarClientPromise) {
+    statusBarClientPromise = (async () => {
+      if (typeof browser === "undefined" || !browser.oceanmailStationTrust || !browser.permissions) return null;
+      const service = createPairingService({
+        storage: browser.storage.local,
+        idb: indexedDB,
+        permissions: browser.permissions,
+        trust: browser.oceanmailStationTrust,
+        fetchImpl: (...args) => fetch(...args),
+        subtle: crypto.subtle
+      });
+      const restored = await service.restore();
+      return restored && restored.client ? restored.client : null;
+    })().catch(() => null);
   }
+  return statusBarClientPromise;
+}
+
+async function readOrNull(read) {
+  try {
+    return await read();
+  } catch {
+    return null;
+  }
+}
+
+let statusBarGeneration = 0;
+async function refreshStatusPill() {
+  const generation = ++statusBarGeneration;
+  const client = await statusBarClient();
+  const [link, outboundQueue] = await Promise.all([
+    client ? readOrNull(() => client.link()) : null,
+    readOrNull(() => Implemented.outboundQueue())
+  ]);
+  if (generation !== statusBarGeneration) return;
+  const bar = buildLinkStatusBar({
+    nowUnix: Math.floor(Date.now() / 1000),
+    online: typeof navigator !== "undefined" ? navigator.onLine : undefined,
+    link,
+    outboundQueue
+  });
+  applyLinkStatusBar(document, bar);
 }

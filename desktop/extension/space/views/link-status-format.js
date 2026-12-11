@@ -3,7 +3,9 @@
 // inject markup. Empty evidence steps are rendered as "no record" and are
 // never upgraded because a later step is recorded.
 
-const STEP_LABELS = Object.freeze({
+// One label per evidence step, shared by every Desktop view of the trail
+// (this plain-text renderer and the Station preview screens).
+export const TRAIL_STEP_LABELS = Object.freeze({
   ocp_custody_given: "Taken in from another station",
   handed_to_postfix: "Handed to this Station's mail server",
   accepted_into_station_postfix: "Accepted into Station mail queue",
@@ -14,6 +16,10 @@ const STEP_LABELS = Object.freeze({
   returned_remote_receipt_observed: "Receipt returned to this Station",
   read_by_recipient: "Read by recipient"
 });
+
+export function trailStepLabel(step) {
+  return TRAIL_STEP_LABELS[step] ?? step;
+}
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -38,6 +44,17 @@ const when = (unix, now) => {
   return `${iso} (${age}s ago)`;
 };
 
+// Counts cover only the lines Station read (see the read caps).
+function ocpKindLines(label, k, nowUnix) {
+  if (!k.file_present) return [`  ${label}: no file, no records`];
+  let summary = `  ${label}: ${k.records} record(s)`;
+  if (k.custody_stored !== null) summary += `, ${k.custody_stored} stored`;
+  const out = [summary, `    latest record ${when(k.latest_record_at_unix, nowUnix)}`];
+  if (k.malformed_lines) out.push(`    ${k.malformed_lines} unreadable line(s) skipped`);
+  if (k.truncated) out.push("    Older lines not read (read cap reached); counts are partial.");
+  return out;
+}
+
 export function formatLinkStatus(link, nowUnix = Math.floor(Date.now() / 1000)) {
   const lines = [];
   const r = link.radio;
@@ -59,12 +76,18 @@ export function formatLinkStatus(link, nowUnix = Math.floor(Date.now() / 1000)) 
   }
   lines.push("  Radio readings are not message evidence.");
   lines.push("");
-  lines.push("LINK ATTEMPTS (UUCP caller process records)");
+  lines.push("LINK RECORDS (OCP spool on this Station)");
   if (!link.transport_recorder_present) {
-    lines.push("  No transport recorder has run on this Station.");
-  } else if (link.remote_systems.length === 0) {
-    lines.push("  No attempts recorded.");
+    lines.push("  No OCP spool state directory is readable on this Station. No link records can be shown.");
+  } else if (link.ocp_spool === null) {
+    lines.push("  This Station does not report OCP spool counts.");
+  } else {
+    const spool = link.ocp_spool;
+    lines.push(...ocpKindLines("Custody taken from a peer (custody-given)", spool.custody_given, nowUnix));
+    lines.push(...ocpKindLines("Handed to this Station's mail server (handed-to-postfix)", spool.handed_to_postfix, nowUnix));
+    lines.push(...ocpKindLines("Custody reported by the next hop (custody-received)", spool.custody_received, nowUnix));
   }
+  // Older Stations listed per-remote caller records here; a current one sends none.
   for (const s of link.remote_systems) {
     lines.push(`  ${s.remote_system}: ${s.attempts_recorded} attempt(s), ${s.attempts_without_finish} without a recorded finish`);
     lines.push(`    last started   ${when(s.last_started_at_unix, nowUnix)}`);
@@ -72,7 +95,16 @@ export function formatLinkStatus(link, nowUnix = Math.floor(Date.now() / 1000)) 
     lines.push(`    last process success ${when(s.last_process_success_at_unix, nowUnix)}`);
     lines.push(`    last process failure ${when(s.last_process_failure_at_unix, nowUnix)}`);
   }
-  lines.push("  Process success is not delivery. No recorded finish is not 'connected'.");
+  lines.push("  Custody and hand-off are not delivery, mailbox receipt or reading. Link sessions are not recorded, so no records is not proof that no call happened.");
+  if (link.warnings === null) {
+    lines.push("");
+    lines.push("STATION WARNINGS");
+    lines.push("  Not reported by this Station.");
+  } else if (link.warnings.length) {
+    lines.push("");
+    lines.push("STATION WARNINGS");
+    for (const w of link.warnings) lines.push(`  ! ${w}`);
+  }
   if (link.not_available.length) {
     lines.push("");
     lines.push("NOT AVAILABLE FROM STATION YET");
@@ -90,7 +122,7 @@ export function formatEvidenceTrail(trail, nowUnix = Math.floor(Date.now() / 100
   }
   lines.push("");
   for (const step of trail.steps) {
-    const label = STEP_LABELS[step.step] ?? step.step;
+    const label = trailStepLabel(step.step);
     let state;
     if (step.recorded) {
       state = `RECORDED ${when(step.first_observed_at_unix, nowUnix)}`;

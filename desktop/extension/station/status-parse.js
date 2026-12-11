@@ -77,11 +77,69 @@ function radio(value) {
   });
 }
 
+const count = (v) => (int(v) >= 0 ? v : fail());
+
+// One OCP spool file summary (status_api.rs OcpKindSummary). Counts cover only
+// the lines Station read. custody_stored exists for custody files only.
+function ocpKind(v, custody) {
+  if (!isObj(v)) fail();
+  const records = count(v.records);
+  const fileOk = bool(v.file_present);
+  let stored = null;
+  if (custody) {
+    stored = v.custody_stored === null || v.custody_stored === undefined ? null : count(v.custody_stored);
+    if (stored !== null && stored > records) fail();
+  } else if (v.custody_stored !== undefined) {
+    fail();
+  }
+  const latest = optInt(v.latest_record_at_unix);
+  // No file, nothing read. A time exists exactly when a record was read.
+  if (!fileOk && (records > 0 || count(v.malformed_lines) > 0)) fail();
+  if ((latest !== null) !== (records > 0)) fail();
+  return Object.freeze({
+    file_present: fileOk,
+    records,
+    custody_stored: stored,
+    malformed_lines: count(v.malformed_lines),
+    truncated: bool(v.truncated),
+    latest_record_at_unix: latest
+  });
+}
+
+// Aggregate OCP spool counts. A Station from before the OCP link view sends
+// no ocp_spool: that stays null ("not reported"), never zero counts.
+function ocpSpool(v, recorderPresent) {
+  if (v === null || v === undefined) return null;
+  if (!isObj(v)) fail();
+  const readable = bool(v.state_dir_readable);
+  // Station sets transport_recorder_present from the same directory check.
+  if (readable !== recorderPresent) fail();
+  const view = Object.freeze({
+    state_dir_readable: readable,
+    custody_received: ocpKind(v.custody_received, true),
+    custody_given: ocpKind(v.custody_given, true),
+    handed_to_postfix: ocpKind(v.handed_to_postfix, false),
+    max_bytes_read_per_file: count(v.max_bytes_read_per_file),
+    max_lines_read_per_file: count(v.max_lines_read_per_file)
+  });
+  if (!readable && [view.custody_received, view.custody_given, view.handed_to_postfix]
+    .some((k) => k.file_present)) fail();
+  return view;
+}
+
+// Fixed Station texts. Missing (older Station) stays null, not "no warnings".
+const warnings = (v) => (v === null || v === undefined
+  ? null
+  : Object.freeze(arr(v, 16).map((w) => str(w, 1024))));
+
 export function parseLinkSummary(value) {
   if (!isObj(value) || value.source !== "station-sqlite-transport-evidence") fail();
+  const recorderPresent = bool(value.transport_recorder_present);
   return Object.freeze({
     observed_at_unix: int(value.observed_at_unix),
-    transport_recorder_present: bool(value.transport_recorder_present),
+    transport_recorder_present: recorderPresent,
+    ocp_spool: ocpSpool(value.ocp_spool, recorderPresent),
+    warnings: warnings(value.warnings),
     remote_systems: Object.freeze(arr(value.remote_systems).map((s) => {
       if (!isObj(s)) fail();
       return Object.freeze({

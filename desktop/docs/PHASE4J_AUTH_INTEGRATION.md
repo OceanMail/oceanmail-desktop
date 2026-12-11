@@ -28,11 +28,16 @@ These client checks do not replace Station-side authorization.
 The adapter also reads the Station's read-only status routes: `link()`,
 `linkAttempts({ remoteSystem, limit })` and `messageEvidenceByMessageId(id)`
 (see [STATION_API_CONTRACT_GAPS.md](STATION_API_CONTRACT_GAPS.md)). Responses
-pass the allow-list in `extension/station/status-parse.js`; inconsistent
+pass the allow-list in `extension/station/status-parse.js`, which follows the
+Station's nine-step trail (OCP custody given, handed to Postfix, accepted into
+Postfix, left Postfix, sent over link, OCP custody received by the next hop,
+remote mailbox receipt, returned receipt, read) and also accepts the
+vessel-wide `ocp-spool-only` trail (the three OCP steps only). Inconsistent
 evidence (a step marked recorded without rows, steps out of order, a
-recorded step with no recorder) is rejected rather than shown.
+recorded step with no recorder, an OCP step filled only by a refused,
+mismatched or Message-ID-conflicting record) is rejected rather than shown.
 `scripts/station-status-integration.mjs` exercises these against a built
-Station binary and its evidence recorders.
+Station binary, with OCP spool files in the format `oceanmail-ocp` writes.
 
 Legacy `Implemented` observation calls are unchanged. Production
 `NotYetAvailable.authenticate`, Available, budget and Emergency methods still

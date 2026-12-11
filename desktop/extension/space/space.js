@@ -30,6 +30,7 @@ import { mountEmergencyView } from "./views/emergency-view.js";
 import { mountWatchView } from "./views/watch-view.js";
 import { mountStationView } from "./views/station-view.js";
 import { mountWelcomeView } from "./views/welcome-view.js";
+import { mountStationPreview } from "./views/station-preview-view.js";
 import { mountStationPairing } from "./views/station-pairing-view.js";
 import { createPairingService } from "../station/pairing-service.js";
 
@@ -38,7 +39,8 @@ const PAGE_TITLES = {
   sent: "Sent status",
   station: "Station",
   emergency: "Emergency",
-  welcome: "Welcome"
+  welcome: "Welcome",
+  "station-preview": "Station preview"
 };
 
 const storageArea =
@@ -102,6 +104,14 @@ async function mountPage() {
     mountWelcomeView(root, { closePage: closeThisTab });
   } else if (page === "emergency") {
     mountEmergencyView(root);
+  } else if (page === "station-preview") {
+    // Desktop preview: Station screens on sample data only. `#link`,
+    // `#evidence` or `#approvals` picks the screen.
+    const preview = mountStationPreview(root, {
+      screen: window.location.hash.slice(1),
+      onScreenChange: (id) => history.replaceState(null, "", `#${id}`)
+    });
+    window.addEventListener("hashchange", () => preview.show(window.location.hash.slice(1)));
   } else {
     await mountStationPage(root);
   }

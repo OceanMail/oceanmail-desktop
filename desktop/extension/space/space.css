@@ -810,6 +810,75 @@ table.data-table {
 .welcome-card p { margin: 0; color: var(--text-muted); line-height: 1.55; }
 
 /* ==========================================================================
+   Desktop preview shell (views/preview-shell.js, ?page=preview). A page-local
+   list of preview screens laid out as a strip above the screen, not a rail
+   beside it: the native Spaces toolbar stays the only primary navigation
+   (Decision 0007).
+   ========================================================================== */
+
+.preview-skip {
+  position: absolute;
+  left: 8px;
+  top: -40px;
+  padding: 6px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  z-index: 10;
+}
+.preview-skip:focus { top: 8px; }
+
+.preview-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 28px;
+  margin: 14px 0 18px;
+  padding: 12px 14px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.preview-nav-heading {
+  margin: 0 0 6px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.preview-nav-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.preview-nav-link {
+  display: inline-block;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  text-decoration: none;
+  font-size: 0.9rem;
+}
+.preview-nav-link:hover { border-color: var(--border-strong); background: var(--surface); }
+.preview-nav-link:focus-visible,
+.preview-skip:focus-visible,
+.preview-screen:focus-visible,
+.preview-screen-content [tabindex="-1"]:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.preview-nav-link[aria-current="page"] {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--brand-contrast);
+  font-weight: 600;
+}
+.preview-screen-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 12px;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+.preview-screen:focus { outline: none; }
+
+/* ==========================================================================
    Station pairing card (ADR-013)
    ========================================================================== */
 

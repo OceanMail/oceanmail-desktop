@@ -6,6 +6,10 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 
 ## [Unreleased]
 
+### Added
+
+- Desktop preview shell (`?page=preview`): one page-local list of links reaching every preview screen (Welcome, Dashboard, Available and Sent status for a sample account, Emergency draft, and the Station preview screens when the build includes them, through a guarded import). Each screen states its data source; keyboard and screen-reader navigation (labelled nav landmark, `aria-current`, skip link, focus moves to the screen heading). Reached from a link on the Station page, not from the native Spaces toolbar. `npm run preview` serves the extension on 127.0.0.1 for viewing in an ordinary browser.
+
 ### Fixed
 
 - Watch view reads the Station only through the paired device client: link state and recent link attempts from `/api/v1/link` and `/api/v1/link/attempts`; "Not paired" with no Station reads when unpaired; 401 (re-pair) and 403 (missing permission) shown as authorization problems, distinct from unreachable, a Station error or a local error; outbound queue shown as "not reported" (no unauthenticated loopback reads) (#81).

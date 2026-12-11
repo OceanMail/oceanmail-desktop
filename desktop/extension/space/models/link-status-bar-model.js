@@ -1,5 +1,5 @@
-// Pure model for the persistent link status bar: Internet, Radio, Grid last
-// contact, and queued count. No DOM/browser dependency so it is directly
+// Pure model for the persistent link status bar: Internet, Radio, Grid and
+// queued count. No DOM/browser dependency so it is directly
 // unit testable.
 //
 // Design source: the persistent network/status bar in the 0.1 prototype UI
@@ -14,12 +14,15 @@
 //    is "unverified" (device reports a network) or "offline".
 //  - Radio: from /api/v1/link `radio`, the read-only rig observer. A rig
 //    reading is not message evidence and "not observed" is not "idle".
-//  - Grid: "last contact N min ago" is the newest recorded successful UUCP
-//    exchange with any remote system (`last_process_success_at_unix` in
-//    /api/v1/link `remote_systems`). It is never "Grid Connected": the Grid
-//    is intermittent and process success is not delivery.
-//  - Queued: entries in the Station's outbound queue
-//    (/api/v1/queues/outbound). Unknown when that read fails.
+//  - Grid: "not reported". The Station serves no Grid freshness field:
+//    /api/v1/link `remote_systems` is always empty and `grid_peer_state` is
+//    listed in `not_available`. "No contact recorded" would be a negative
+//    claim the Station cannot back, and OCP spool custody times are link
+//    custody, not Grid contact. Never "Grid Connected".
+//  - Queued: "not reported". /api/v1/queues/outbound needs a
+//    StationStatusRead credential and Desktop makes no unauthenticated
+//    loopback reads (#81), so there is no count to show yet. A count needs
+//    an authenticated outbound-queue read on the device client.
 
 export const STATUS_FIELD_IDS = Object.freeze(["internet", "radio", "grid", "queue"]);
 
@@ -62,30 +65,12 @@ function radioField(link, nowUnix) {
   return field("radio", "Radio", `rig answering, read ${age}`, "ok");
 }
 
-/** Newest recorded successful exchange with any remote system, or null. */
-export function gridLastContactUnix(link) {
-  if (!link || !link.transport_recorder_present) return null;
-  let newest = null;
-  for (const s of link.remote_systems) {
-    const at = s.last_process_success_at_unix;
-    if (at !== null && (newest === null || at > newest)) newest = at;
-  }
-  return newest;
+function gridField() {
+  return field("grid", "Grid", "not reported", "none");
 }
 
-function gridField(link, nowUnix) {
-  if (!link) return field("grid", "Grid", "not reported", "none");
-  const last = gridLastContactUnix(link);
-  if (last === null) return field("grid", "Grid", "no contact recorded", "none");
-  return field("grid", "Grid", `last contact ${formatMinutesAgo(nowUnix, last)}`, "neutral");
-}
-
-function queueField(outboundQueue) {
-  if (!outboundQueue || !Array.isArray(outboundQueue.entries)) {
-    return field("queue", "Queued", "not observed", "none");
-  }
-  const count = outboundQueue.entries.length;
-  return field("queue", "Queued", String(count), "neutral", `↑ ${count} queued`);
+function queueField() {
+  return field("queue", "Queued", "not reported", "none");
 }
 
 /**
@@ -94,15 +79,14 @@ function queueField(outboundQueue) {
  * @param {boolean|undefined} input.online - navigator.onLine, if known
  * @param {object|null} input.link - parsed /api/v1/link summary
  *   (station/status-parse.js parseLinkSummary), or null if not read
- * @param {object|null} input.outboundQueue - /api/v1/queues/outbound, or null
  * @returns {{ fields: object[], summary: string }}
  */
-export function buildLinkStatusBar({ nowUnix, online, link = null, outboundQueue = null }) {
+export function buildLinkStatusBar({ nowUnix, online, link = null }) {
   const fields = [
     internetField(online),
     radioField(link, nowUnix),
-    gridField(link, nowUnix),
-    queueField(outboundQueue)
+    gridField(),
+    queueField()
   ];
   return Object.freeze({ fields: Object.freeze(fields), summary: fields.map((f) => f.text).join(", ") });
 }

@@ -8,6 +8,7 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 
 ### Added
 
+- Link status bar (DT-01): Internet, Radio, Grid and queued count, each stated in words with a matching dot, as one control that opens Station. Radio comes from the paired device client's `/api/v1/link` read. Grid and Queued read "not reported": the Station serves no Grid freshness field, and the outbound queue needs a credential, so the bar no longer makes the unauthenticated `/api/v1/queues/outbound` read.
 - Desktop preview: Station screens for link/radio status, the per-message evidence trail and mail waiting for approval before transit, on clearly marked sample data only (`?page=station-preview`, `#link`, `#evidence`, `#approvals`). Nothing is read from or sent to a Station; approve, decline and rule controls are disabled. The evidence screen reads trails in the shape Desktop's validator returns (no sender or recipients; spool-only trails show the queue state as not recorded) and uses the same step labels as the text renderer.
 
 ### Fixed

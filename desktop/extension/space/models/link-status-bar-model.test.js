@@ -1,29 +1,31 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildLinkStatusBar, formatMinutesAgo, gridLastContactUnix, STATUS_FIELD_IDS } from "./link-status-bar-model.js";
+import { buildLinkStatusBar, formatMinutesAgo, STATUS_FIELD_IDS } from "./link-status-bar-model.js";
 import {
-  FIXTURE_NOW_UNIX as NOW, healthyLinkFixture, unobservedLinkFixture, staleLinkFixture, outboundQueueFixture
+  FIXTURE_NOW_UNIX as NOW, healthyLinkFixture, unobservedLinkFixture, staleLinkFixture
 } from "../fixtures/link-status-bar-fixtures.js";
 
 const texts = (bar) => bar.fields.map((f) => f.text);
 
-test("healthy link: four fields in design order, Grid reads 'last contact N min ago'", () => {
-  const bar = buildLinkStatusBar({ nowUnix: NOW, online: true, link: healthyLinkFixture(), outboundQueue: outboundQueueFixture(2) });
+test("healthy link: four fields in design order", () => {
+  const bar = buildLinkStatusBar({ nowUnix: NOW, online: true, link: healthyLinkFixture() });
   assert.deepEqual(bar.fields.map((f) => f.id), [...STATUS_FIELD_IDS]);
   assert.deepEqual(texts(bar), [
     "Internet: unverified",
     "Radio: rig answering, read just now",
-    "Grid: last contact 7 min ago",
-    "↑ 2 queued"
+    "Grid: not reported",
+    "Queued: not reported"
   ]);
   assert.equal(bar.summary, texts(bar).join(", "));
 });
 
-test("Grid uses the newest recorded process success across remote systems", () => {
-  assert.equal(gridLastContactUnix(healthyLinkFixture()), NOW - 420);
-  assert.equal(gridLastContactUnix(staleLinkFixture()), null);
-  assert.equal(gridLastContactUnix(unobservedLinkFixture()), null);
-  assert.equal(gridLastContactUnix(null), null);
+test("Grid and Queued read 'not reported': Station serves no Grid freshness, and the queue read needs auth", () => {
+  for (const link of [healthyLinkFixture(), staleLinkFixture(), unobservedLinkFixture(), null]) {
+    const bar = buildLinkStatusBar({ nowUnix: NOW, online: true, link });
+    assert.equal(bar.fields[2].text, "Grid: not reported");
+    assert.equal(bar.fields[3].text, "Queued: not reported");
+    assert.doesNotMatch(bar.summary, /no contact recorded|queued$/);
+  }
 });
 
 test("Grid never claims a connected state", () => {
@@ -34,24 +36,23 @@ test("Grid never claims a connected state", () => {
 });
 
 test("nothing observed: every field says so in words", () => {
-  const bar = buildLinkStatusBar({ nowUnix: NOW, online: true, link: unobservedLinkFixture(), outboundQueue: null });
+  const bar = buildLinkStatusBar({ nowUnix: NOW, online: true, link: unobservedLinkFixture() });
   assert.deepEqual(texts(bar), [
-    "Internet: unverified", "Radio: not observed", "Grid: no contact recorded", "Queued: not observed"
+    "Internet: unverified", "Radio: not observed", "Grid: not reported", "Queued: not reported"
   ]);
 });
 
 test("no Station link read (unpaired or unreachable): not reported, not invented", () => {
-  const bar = buildLinkStatusBar({ nowUnix: NOW, online: false, link: null, outboundQueue: null });
+  const bar = buildLinkStatusBar({ nowUnix: NOW, online: false, link: null });
   assert.deepEqual(texts(bar), [
-    "Internet: offline", "Radio: not reported", "Grid: not reported", "Queued: not observed"
+    "Internet: offline", "Radio: not reported", "Grid: not reported", "Queued: not reported"
   ]);
 });
 
 test("stale rig reading is called stale, with its age", () => {
-  const bar = buildLinkStatusBar({ nowUnix: NOW, online: true, link: staleLinkFixture(), outboundQueue: outboundQueueFixture(0) });
+  const bar = buildLinkStatusBar({ nowUnix: NOW, online: true, link: staleLinkFixture() });
   assert.equal(bar.fields[1].text, "Radio: stale, last read 30 min ago");
   assert.equal(bar.fields[1].tone, "warn");
-  assert.equal(bar.fields[3].text, "↑ 0 queued");
 });
 
 test("every field carries state in text, not colour only", () => {

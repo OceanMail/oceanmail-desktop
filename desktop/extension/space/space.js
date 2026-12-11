@@ -19,7 +19,6 @@
 // that is exclusively the native Spaces toolbar's and native folder pane's
 // job.
 
-import { Implemented } from "../station/station-client.js";
 import { createPreferencesStore, createInMemoryStorageArea } from "./lib/preferences.js";
 import { buildLinkStatusBar } from "./models/link-status-bar-model.js";
 import { applyLinkStatusBar } from "./views/link-status-bar-view.js";
@@ -276,14 +275,16 @@ function wireTopbar() {
 // ---------------------------------------------------------------------------
 // Persistent link status bar
 //
-// Four fields (models/link-status-bar-model.js): Internet, Radio, Grid last
-// contact, queued count. Radio and Grid come from Station's /api/v1/link
-// through the paired device client; queued count from
-// /api/v1/queues/outbound. A read that fails or is not possible (not paired)
-// leaves its fields as "not reported"/"not observed", never filled in.
+// Four fields (models/link-status-bar-model.js): Internet, Radio, Grid,
+// queued count. Radio comes from Station's /api/v1/link through the paired
+// device client. A read that fails or is not possible (not paired) leaves
+// the field "not reported", never filled in.
 //  - navigator.onLine is device/OS network-availability, not verified
 //    Internet reachability: "unverified", never a confident "Online".
-//  - Grid reads "last contact N min ago", never "Grid Connected".
+//  - Grid reads "not reported": Station serves no Grid freshness field.
+//  - Queued reads "not reported": the outbound queue route needs a
+//    StationStatusRead credential, and there are no unauthenticated
+//    loopback reads (#81).
 // ---------------------------------------------------------------------------
 
 function wireStatusPill() {
@@ -301,6 +302,8 @@ function wireStatusPill() {
 
 // On the Station page the pairing card supplies the client (deviceClient).
 // Other pages restore the saved pairing once, read-only, just for this bar.
+// The result (or null) is cached for the life of the page, so a pairing made
+// or forgotten in another tab shows up here only after a reload.
 let statusBarClientPromise = null;
 function statusBarClient() {
   if (page === "station") return Promise.resolve(deviceClient);
@@ -334,16 +337,12 @@ let statusBarGeneration = 0;
 async function refreshStatusPill() {
   const generation = ++statusBarGeneration;
   const client = await statusBarClient();
-  const [link, outboundQueue] = await Promise.all([
-    client ? readOrNull(() => client.link()) : null,
-    readOrNull(() => Implemented.outboundQueue())
-  ]);
+  const link = client ? await readOrNull(() => client.link()) : null;
   if (generation !== statusBarGeneration) return;
   const bar = buildLinkStatusBar({
     nowUnix: Math.floor(Date.now() / 1000),
     online: typeof navigator !== "undefined" ? navigator.onLine : undefined,
-    link,
-    outboundQueue
+    link
   });
   applyLinkStatusBar(document, bar);
 }

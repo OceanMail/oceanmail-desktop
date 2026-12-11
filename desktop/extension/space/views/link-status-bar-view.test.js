@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { applyLinkStatusBar } from "./link-status-bar-view.js";
 import { buildLinkStatusBar } from "../models/link-status-bar-model.js";
-import { FIXTURE_NOW_UNIX as NOW, healthyLinkFixture, outboundQueueFixture } from "../fixtures/link-status-bar-fixtures.js";
+import { FIXTURE_NOW_UNIX as NOW, healthyLinkFixture } from "../fixtures/link-status-bar-fixtures.js";
 
 function fakeDoc() {
   const els = new Map();
@@ -20,14 +20,14 @@ function fakeDoc() {
 
 test("writes each field's text and tone, and an accessible summary", () => {
   const doc = fakeDoc();
-  const bar = buildLinkStatusBar({ nowUnix: NOW, online: true, link: healthyLinkFixture(), outboundQueue: outboundQueueFixture(2) });
+  const bar = buildLinkStatusBar({ nowUnix: NOW, online: true, link: healthyLinkFixture() });
   applyLinkStatusBar(doc, bar);
   assert.equal(doc.els.get("status-label-internet").textContent, "Internet: unverified");
   assert.equal(doc.els.get("status-label-radio").textContent, "Radio: rig answering, read just now");
-  assert.equal(doc.els.get("status-label-grid").textContent, "Grid: last contact 7 min ago");
-  assert.equal(doc.els.get("status-label-queue").textContent, "↑ 2 queued");
+  assert.equal(doc.els.get("status-label-grid").textContent, "Grid: not reported");
+  assert.equal(doc.els.get("status-label-queue").textContent, "Queued: not reported");
   assert.equal(doc.els.get("status-dot-radio").className, "status-dot is-ok");
-  assert.match(doc.els.get("status-pill").attrs["aria-label"], /^Link status: Internet: unverified, Radio: .*, Grid: last contact 7 min ago, ↑ 2 queued\. Open Station\.$/);
+  assert.match(doc.els.get("status-pill").attrs["aria-label"], /^Link status: Internet: unverified, Radio: .*, Grid: not reported, Queued: not reported\. Open Station\.$/);
 });
 
 test("Station text cannot become markup", () => {

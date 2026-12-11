@@ -4,15 +4,32 @@
 // never upgraded because a later step is recorded.
 
 const STEP_LABELS = Object.freeze({
+  ocp_custody_given: "Taken in from another station",
+  handed_to_postfix: "Handed to this Station's mail server",
   accepted_into_station_postfix: "Accepted into Station mail queue",
   left_postfix_queue: "Left Station mail queue",
-  uucp_job_created: "UUCP transfer job created",
-  queued_at_transport_attempt_start: "Queued when a link attempt started",
   sent_over_link: "Sent over the link",
-  remote_mailbox_receipt_observed: "Seen in recipient's mailbox (lab)",
+  ocp_custody_received_by_next_hop: "Stored by the next hop",
+  remote_mailbox_receipt_observed: "Reached the recipient's mailbox",
   returned_remote_receipt_observed: "Receipt returned to this Station",
   read_by_recipient: "Read by recipient"
 });
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+// Extra facts about one step's own records. Never upgrades the step.
+function stepNotes(step) {
+  const notes = [];
+  const custody = step.ocp_records.filter((r) => !r.message_id_conflict && r.status !== null && r.status !== 0);
+  if (custody.length) notes.push(`${plural(custody.length, "custody record")} not stored (mismatch or refused)`);
+  if (step.recorded && step.ocp_records.some((r) => r.fills && r.joined_by === "fingerprint")) {
+    notes.push("matched by fingerprint, not Message-ID");
+  }
+  const conflicts = step.ocp_records.filter((r) => r.message_id_conflict).length;
+  if (conflicts) notes.push(`${plural(conflicts, "record")} with this fingerprint name a different Message-ID`);
+  if (step.reappeared_count) notes.push(`reappeared in the queue ${plural(step.reappeared_count, "time")}`);
+  return notes.length ? ` [${notes.join("; ")}]` : "";
+}
 
 const when = (unix, now) => {
   if (unix === null) return "never recorded";
@@ -92,14 +109,17 @@ export function formatLinkStatus(link, nowUnix = Math.floor(Date.now() / 1000)) 
 
 export function formatEvidenceTrail(trail, nowUnix = Math.floor(Date.now() / 1000)) {
   const lines = [`Message ${trail.message_id ?? "(no Message-ID recorded)"}`];
-  lines.push(`Currently in Station mail queue: ${trail.currently_present_in_postfix ? "yes" : "no"}`);
+  if (trail.postfix_observation_recorded) {
+    lines.push(`Currently in Station mail queue: ${trail.currently_present_in_postfix ? "yes" : "no"}`);
+  } else {
+    lines.push("This Station's mail queue has no record of this message. Only the OCP link records below matched its Message-ID.");
+  }
   lines.push("");
   for (const step of trail.steps) {
     const label = STEP_LABELS[step.step] ?? step.step;
     let state;
     if (step.recorded) {
       state = `RECORDED ${when(step.first_observed_at_unix, nowUnix)}`;
-      if (step.trust_states.length) state += ` [trust: ${step.trust_states.join(", ")}]`;
     } else if (!step.recorder_exists) {
       state = "no record (OceanMail has no way to observe this yet)";
     } else if (!step.recorder_table_present) {
@@ -107,7 +127,7 @@ export function formatEvidenceTrail(trail, nowUnix = Math.floor(Date.now() / 100
     } else {
       state = "no record";
     }
-    lines.push(`${step.recorded ? "[x]" : "[ ]"} ${label}: ${state}`);
+    lines.push(`${step.recorded ? "[x]" : "[ ]"} ${label}: ${state}${stepNotes(step)}`);
   }
   lines.push("");
   lines.push("Each line is filled only by its own record. An empty line does not mean it failed, and a later line does not fill an earlier one.");

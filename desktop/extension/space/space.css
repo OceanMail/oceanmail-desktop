@@ -888,3 +888,56 @@ table.data-table {
 /* Development-only tools, collapsed by default. */
 .dev-details { margin-top: 24px; color: var(--text-muted); }
 .dev-details > summary { cursor: pointer; font-size: 0.9rem; margin-bottom: 8px; }
+
+/* ==========================================================================
+   Desktop preview: Station screens on sample data
+   (views/station-preview-view.js)
+   ========================================================================== */
+
+.preview-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 16px;
+}
+.preview-tab {
+  font: inherit;
+  padding: 8px 14px;
+  border: 1px solid transparent;
+  border-bottom: 3px solid transparent;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.preview-tab:hover { color: var(--text); }
+.preview-tab[aria-selected="true"] { color: var(--brand); border-bottom-color: var(--brand); font-weight: 600; }
+.preview-tab:focus-visible, .preview-panel:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.preview-panel { display: grid; gap: 14px; }
+.preview-panel .card { margin: 0; }
+.preview-panel dl.field-grid { margin: 0 0 10px; }
+.preview-panel dd.field-value { margin: 0; }
+.preview-badge-line { margin: 8px 0; color: var(--text-muted); }
+
+.preview-picker { display: flex; flex-wrap: wrap; gap: 6px; }
+.preview-picker .btn[aria-pressed="true"] { border-color: var(--brand); color: var(--brand); font-weight: 600; }
+
+.trail-steps { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 8px; }
+.trail-step {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-left-width: 4px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.trail-step.is-recorded { border-left-color: var(--success); }
+.trail-step.is-empty { border-left-style: dashed; color: var(--text-muted); }
+.trail-step-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.trail-step-label { font-weight: 600; }
+.trail-step-text { margin: 4px 0 0; font-size: 0.84rem; line-height: 1.45; color: var(--text-muted); }
+
+.preview-panel .data-table .btn + .btn { margin-left: 6px; }
+.preview-history > summary { cursor: pointer; color: var(--brand); }
+.preview-history-list { margin: 6px 0 0; padding-left: 18px; font-size: 0.82rem; color: var(--text-muted); }
+.preview-rules { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; }
+.preview-rule { display: flex; align-items: center; gap: 6px; }

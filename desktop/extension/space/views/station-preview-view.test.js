@@ -143,6 +143,38 @@ test("clicking and arrow keys switch screens and report the change", () => {
   tabs(root)[2].listeners.keydown({ key: "a", preventDefault() { throw new Error("not handled"); } });
 });
 
+// ------------------------------------------------------------- overview (DT-18)
+
+const overviews = (root) => all(root).filter((n) => n.className === "station-overview");
+
+test("the Station page answers the operator's questions above the tabs and every screen", () => {
+  for (const screen of ["link", "evidence", "approvals"]) {
+    const root = withDom((r) => mountStationPreview(r, { screen }));
+    assert.equal(overviews(root).length, 1, `one overview on ${screen}`);
+    const order = root.children.map((n) => n.className);
+    assert.ok(order.indexOf("station-overview") < order.indexOf("preview-tabs"));
+    assert.ok(order.indexOf("station-overview") < order.indexOf("preview-panel"));
+  }
+});
+
+test("overview: three questions, in words, before the radio and OCP cards", () => {
+  const root = withDom((r) => mountLinkScreen(r));
+  assert.equal(root.children[0].className, "station-overview");
+  const questions = all(root).filter((n) => n.className === "station-overview-question").map((n) => n.textContent);
+  assert.deepEqual(questions, ["Is mail moving?", "Last Grid contact", "What's waiting?"]);
+  const t = text(root.children[0]);
+  assert.match(t, /Last link record 21 min ago/);
+  assert.match(t, /2 to approve/);
+  assert.match(t, /not delivery/);
+  const headings = all(root).filter((n) => n.tag === "h2").map((n) => n.textContent);
+  assert.deepEqual(headings.slice(0, 3), ["At a glance", "Radio", "Link records (OCP)"]);
+});
+
+test("overview: the link screen can leave it out, as the tabbed page does", () => {
+  const root = withDom((r) => mountLinkScreen(r, { overview: false }));
+  assert.equal(overviews(root).length, 0);
+});
+
 // ------------------------------------------------------------- link
 
 test("link screen: an unanswered PTT reads unknown, and radio is not message evidence", () => {

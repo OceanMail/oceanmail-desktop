@@ -23,21 +23,29 @@
     <header class="page-topbar">
       <h1 class="page-topbar-title" id="page-title">OceanMail</h1>
 
+      <!--
+        Persistent link status bar (Internet, Radio, Grid, queued count). Every field states its state in words; the dots only
+        repeat it. The whole bar is one keyboard-focusable control that
+        opens Station.
+      -->
       <button
         class="status-pill"
         id="status-pill"
         type="button"
         title="Open Station"
+        aria-label="Link status: not read yet. Open Station."
       >
-        <span class="status-dot" id="status-dot-internet"></span>
-        <span id="status-label-internet">Internet</span>
-        <span class="status-sep">·</span>
-        <span class="status-dot" id="status-dot-station"></span>
-        <span id="status-label-station">Station</span>
-        <span class="status-sep">·</span>
+        <span class="status-dot is-none" id="status-dot-internet" aria-hidden="true"></span>
+        <span id="status-label-internet">Internet: not checked</span>
+        <span class="status-sep" aria-hidden="true">·</span>
+        <span class="status-dot is-none" id="status-dot-radio" aria-hidden="true"></span>
+        <span id="status-label-radio">Radio: not reported</span>
+        <span class="status-sep" aria-hidden="true">·</span>
+        <span class="status-dot is-none" id="status-dot-grid" aria-hidden="true"></span>
         <span id="status-label-grid">Grid: not reported</span>
-        <span class="status-sep">·</span>
-        <span id="status-label-queue">Queue: not observed</span>
+        <span class="status-sep" aria-hidden="true">·</span>
+        <span class="status-dot is-none" id="status-dot-queue" aria-hidden="true"></span>
+        <span id="status-label-queue">Queued: not reported</span>
       </button>
 
       <div class="topbar-spacer"></div>

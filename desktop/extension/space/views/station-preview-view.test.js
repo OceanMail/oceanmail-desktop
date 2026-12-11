@@ -1,0 +1,226 @@
+import { afterEach, test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  STATION_PREVIEW_SCREENS,
+  mountStationPreview,
+  mountLinkScreen,
+  mountEvidenceScreen,
+  mountApprovalsScreen,
+  sampleData,
+  itemStateText,
+  stepLabel
+} from "./station-preview-view.js";
+import {
+  STATION_TRAIL_STEPS,
+  NO_RECORDER_STEPS,
+  sampleEvidenceTrails,
+  sampleApprovals,
+  sampleApprovalEvidence,
+  sampleApprovalRules,
+  sampleLinkSummary
+} from "../fixtures/station-preview-fixtures.js";
+
+// STATIC / UNIT: a minimal DOM double checks what the preview Station
+// screens say and that they stay sample-only. Not layout, focus rendering
+// or Thunderbird behaviour.
+const originalDocument = globalThis.document;
+afterEach(() => { globalThis.document = originalDocument; });
+
+class Node {
+  constructor(tag) { this.tag = tag; this.children = []; this.attributes = {}; this.listeners = {}; this.textContent = ""; this.className = ""; }
+  appendChild(child) { this.children.push(child); return child; }
+  replaceChildren() { this.children = []; }
+  setAttribute(key, value) { this.attributes[key] = value; }
+  addEventListener(name, fn) { this.listeners[name] = fn; }
+}
+
+function all(node) { return [node, ...node.children.flatMap(all)]; }
+function text(node) { return all(node).map((n) => n.textContent).join("\n"); }
+function withDom(fn) {
+  globalThis.document = { createElement: (tag) => new Node(tag) };
+  const root = new Node("div");
+  fn(root);
+  return root;
+}
+const tabs = (root) => all(root).filter((n) => n.attributes.role === "tab");
+
+// ------------------------------------------------------------- fixtures
+
+test("sample trails use the Station's nine steps in order and never fill a step without its record", () => {
+  for (const t of sampleEvidenceTrails()) {
+    assert.equal(t.source, "station-sqlite-evidence");
+    assert.deepEqual(t.steps.map((s) => s.step), STATION_TRAIL_STEPS);
+    for (const s of t.steps) {
+      assert.equal(s.recorded, s.records.length > 0);
+      assert.equal(s.recorded, s.first_observed_at_unix !== null);
+      if (NO_RECORDER_STEPS.includes(s.step)) {
+        assert.equal(s.recorded, false, `${s.step} has no recorder`);
+        assert.equal(s.recorder_exists, false);
+      }
+    }
+    const strongest = [...t.steps].reverse().find((s) => s.recorded)?.step ?? null;
+    assert.equal(t.strongest_recorded_step, strongest);
+  }
+});
+
+test("sample link view carries no sender, recipient, Message-ID, fingerprint or peer", () => {
+  const link = sampleLinkSummary();
+  assert.equal(link.source, "station-sqlite-transport-evidence");
+  assert.deepEqual(link.remote_systems, []);
+  const json = JSON.stringify(link);
+  for (const leak of ["@", "<sample", "sample-peer", "fp"]) assert.equal(json.includes(leak), false, leak);
+});
+
+test("sample approvals use only the Station's states and rule names, with example.test senders", () => {
+  const states = new Set(["notice_received", "approved", "download_in_progress", "downloaded", "declined"]);
+  const rules = Object.keys(sampleApprovalRules().rules);
+  for (const item of sampleApprovals().items) {
+    assert.ok(states.has(item.state), item.state);
+    assert.match(item.fingerprint, /^[0-9a-f]{32}$/);
+    assert.match(item.notice.sender, /@example\.test$/);
+    if (item.by && item.by.by === "rule") assert.ok(rules.includes(item.by.rule));
+    const trail = sampleApprovalEvidence(item.fingerprint);
+    assert.equal(trail.evidence[0].to_state, "notice_received");
+    assert.equal(trail.evidence.at(-1).to_state, item.state);
+  }
+  assert.equal(sampleApprovalEvidence("ffffffffffffffffffffffffffffffff"), null);
+});
+
+test("fixture functions return fresh copies", () => {
+  const a = sampleApprovals();
+  a.items.length = 0;
+  assert.ok(sampleApprovals().items.length > 0);
+});
+
+// ------------------------------------------------------------- shell
+
+test("preview shows the sample-data notice and three tabs, first selected by default", () => {
+  const root = withDom((r) => mountStationPreview(r));
+  const badge = all(root).find((n) => n.className === "badge badge-fixture");
+  assert.equal(badge.textContent, "Sample data");
+  assert.match(text(root), /Nothing here was read from a Station/);
+  assert.deepEqual(tabs(root).map((t) => t.textContent), STATION_PREVIEW_SCREENS.map((s) => s.title));
+  assert.deepEqual(tabs(root).map((t) => t.attributes["aria-selected"]), ["true", "false", "false"]);
+  assert.deepEqual(tabs(root).map((t) => t.attributes.tabindex), ["0", "-1", "-1"]);
+});
+
+test("the screen argument picks the tab, and an unknown one falls back to the first", () => {
+  let root = withDom((r) => mountStationPreview(r, { screen: "approvals" }));
+  assert.equal(tabs(root)[2].attributes["aria-selected"], "true");
+  assert.match(text(root), /Waiting for your approval/);
+  root = withDom((r) => mountStationPreview(r, { screen: "nonsense" }));
+  assert.equal(tabs(root)[0].attributes["aria-selected"], "true");
+});
+
+test("clicking and arrow keys switch screens and report the change", () => {
+  const seen = [];
+  const root = withDom((r) => mountStationPreview(r, { onScreenChange: (id) => seen.push(id) }));
+  tabs(root)[1].listeners.click();
+  assert.match(text(root), /Furthest recorded step/);
+  let prevented = false;
+  tabs(root)[1].listeners.keydown({ key: "ArrowRight", preventDefault: () => { prevented = true; } });
+  assert.equal(prevented, true);
+  tabs(root)[2].listeners.keydown({ key: "ArrowRight", preventDefault() {} });
+  tabs(root)[0].listeners.keydown({ key: "End", preventDefault() {} });
+  assert.deepEqual(seen, ["evidence", "approvals", "link", "approvals"]);
+  tabs(root)[2].listeners.keydown({ key: "a", preventDefault() { throw new Error("not handled"); } });
+});
+
+// ------------------------------------------------------------- link
+
+test("link screen: an unanswered PTT reads unknown, and radio is not message evidence", () => {
+  const root = withDom((r) => mountLinkScreen(r));
+  const t = text(root);
+  assert.match(t, /10145\.0 kHz/);
+  assert.match(t, /Unknown \(the radio did not answer\)/);
+  assert.match(t, /not what happened to any message/);
+  assert.match(t, /1 unreadable line/);
+  assert.match(t, /mercury_modem_state/);
+  assert.doesNotMatch(t, /Off\b/);
+});
+
+test("link screen: no observer is unknown, not idle; no spool is not 'no link'", () => {
+  const data = sampleData();
+  data.link.radio = { observer: "not_configured", consecutive_failures: 0, last_snapshot: null, note: "" };
+  data.link.transport_recorder_present = false;
+  const t = text(withDom((r) => mountLinkScreen(r, { data })));
+  assert.match(t, /unknown, not idle/);
+  assert.match(t, /does not mean no link happened/);
+});
+
+test("link screen shows Station warnings", () => {
+  const data = sampleData();
+  data.link.warnings = ["legacy_answered_call_custody: sample"];
+  assert.match(text(withDom((r) => mountLinkScreen(r, { data }))), /legacy_answered_call_custody/);
+});
+
+// ------------------------------------------------------------- evidence
+
+test("evidence screen: a gap before a recorded step stays a gap", () => {
+  const root = withDom((r) => mountEvidenceScreen(r));
+  const steps = all(root).filter((n) => n.tag === "li");
+  assert.equal(steps.length, STATION_TRAIL_STEPS.length);
+  const byLabel = Object.fromEntries(steps.map((li) => [li.children[0].children[0].textContent, li]));
+  assert.match(byLabel[stepLabel("ocp_custody_received_by_next_hop")].className, /is-recorded/);
+  // sent_over_link sits before the recorded custody step and must stay empty.
+  const sent = byLabel[stepLabel("sent_over_link")];
+  assert.match(sent.className, /is-empty/);
+  assert.equal(sent.children[0].children[1].textContent, "Not observable yet");
+  assert.match(text(root), /Furthest recorded step\nStored by the next hop/);
+});
+
+test("evidence screen: picking another message shows its trail", () => {
+  const root = withDom((r) => mountEvidenceScreen(r));
+  const pick = all(root).filter((n) => n.tag === "button");
+  assert.equal(pick.length, 3);
+  pick[1].listeners.click();
+  assert.deepEqual(pick.map((b) => b.attributes["aria-pressed"]), ["false", "true", "false"]);
+  assert.match(text(root), /In the Station mail queue now\nYes/);
+  assert.match(text(root), /family@example\.test, friend@example\.test/);
+});
+
+// ------------------------------------------------------------- approvals
+
+test("approvals screen lists pending items with disabled approve and decline", () => {
+  const root = withDom((r) => mountApprovalsScreen(r));
+  assert.match(text(root), /Waiting for your approval \(2\)/);
+  const buttons = all(root).filter((n) => n.tag === "button");
+  assert.deepEqual(buttons.map((b) => b.textContent), ["Approve", "Decline", "Approve", "Decline"]);
+  for (const b of buttons) assert.equal("disabled" in b.attributes, true);
+  assert.match(text(root), /Nothing is sent from this screen/);
+});
+
+test("approvals screen: decided states say who approved and why it waits", () => {
+  const t = text(withDom((r) => mountApprovalsScreen(r)));
+  assert.match(t, /Approved by rule: Sender is in my address book, waiting for a radio link/);
+  assert.match(t, /Approved by you, downloading 4\.1 kB of 9\.8 kB/);
+  assert.match(t, /Declined/);
+});
+
+test("approvals screen: rules are read-only and unset size limits are explained", () => {
+  const root = withDom((r) => mountApprovalsScreen(r));
+  const boxes = all(root).filter((n) => n.tag === "input");
+  assert.equal(boxes.length, 4);
+  assert.deepEqual(boxes.map((b) => b.checked), [true, false, false, false]);
+  for (const b of boxes) assert.equal("disabled" in b.attributes, true);
+  assert.match(text(root), /size rules never approve anything/);
+});
+
+test("approval history lists each recorded change", () => {
+  const t = text(withDom((r) => mountApprovalsScreen(r)));
+  assert.match(t, /Notice arrived/);
+  assert.match(t, /Waiting → Approved \(by you\), from device_key_token/);
+  assert.match(t, /Approved → Downloading/);
+});
+
+test("itemStateText covers every state", () => {
+  assert.equal(itemStateText({ state: "notice_received" }), "Waiting for your approval");
+  assert.equal(itemStateText({ state: "downloaded", by: { by: "user" } }), "Approved by you, downloaded");
+});
+
+test("nothing is rendered as markup", () => {
+  for (const screen of ["link", "evidence", "approvals"]) {
+    const root = withDom((r) => mountStationPreview(r, { screen }));
+    assert.equal(all(root).some((n) => "innerHTML" in n), false);
+  }
+});

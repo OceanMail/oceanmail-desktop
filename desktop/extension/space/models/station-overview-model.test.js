@@ -27,8 +27,9 @@ test("mail moving: newest record time named as a custody record, with stored cou
   assert.match(all(moving), /Incoming: last handed to this Station's mail server 57 min ago/);
   assert.match(all(moving), /can be a refusal/);
   assert.match(all(moving), /not delivery/);
-  // The sample spool has a skipped line.
-  assert.match(all(moving), /may be missing/);
+  // The sample spool has an unreadable line and is not truncated.
+  assert.match(all(moving), /could not be read, so a newer one may be missing/);
+  assert.doesNotMatch(all(moving), /Only the newest records were read/);
   assert.doesNotMatch(all(moving), /\b(Yes|delivered|sent)\b/i);
 });
 
@@ -71,12 +72,36 @@ test("mail moving: empty spool files say no records yet, not that nothing moved"
   assert.match(all(moving), /not proof that nothing moved/);
 });
 
+test("mail moving: truncation keeps the newest record, so it only says the counts are short", () => {
+  const link = sampleLinkSummary();
+  for (const k of ["custody_received", "custody_given", "handed_to_postfix"]) {
+    link.ocp_spool[k] = { ...link.ocp_spool[k], malformed_lines: 0, truncated: false };
+  }
+  link.ocp_spool.custody_received.truncated = true;
+  const moving = byId(buildStationOverview({ nowUnix: NOW, link })).moving;
+  assert.match(all(moving), /Only the newest records were read; the counts leave out older ones/);
+  assert.doesNotMatch(all(moving), /may be missing/);
+  assert.equal(moving.value, "Last link record 21 min ago");
+});
+
+test("mail moving: a hand-off alone is not a link record, and no refusal line without custody", () => {
+  const link = sampleLinkSummary();
+  for (const k of ["custody_received", "custody_given"]) {
+    link.ocp_spool[k] = { ...link.ocp_spool[k], records: 0, custody_stored: 0, latest_record_at_unix: null };
+  }
+  const moving = byId(buildStationOverview({ nowUnix: NOW, link })).moving;
+  assert.equal(moving.value, "No custody records yet");
+  assert.match(all(moving), /last handed to this Station's mail server 57 min ago/);
+  assert.doesNotMatch(all(moving), /refusal|Last link record/);
+});
+
 test("mail moving: a missing file is ignored even if a time is present", () => {
   const link = sampleLinkSummary();
   link.ocp_spool.custody_received.file_present = false;
   const moving = byId(buildStationOverview({ nowUnix: NOW, link })).moving;
   assert.match(all(moving), /Outgoing: no custody records from the next hop/);
-  assert.equal(moving.value, "Last link record 57 min ago");
+  // custody_given (58 min); the 57 min hand-off is local, not a link record.
+  assert.equal(moving.value, "Last link record 58 min ago");
 });
 
 test("Grid is not reported, never connected or a contact claim", () => {

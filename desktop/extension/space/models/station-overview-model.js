@@ -80,16 +80,28 @@ function movingAnswer(link, nowUnix) {
       ? "Incoming: no record of mail handed to this Station's mail server."
       : `Incoming: last handed to this Station's mail server ${formatMinutesAgo(nowUnix, handed)}.`
   ];
+  // The Station's caps cut OLDER lines and keep the newest (`truncated`),
+  // so truncation leaves the newest time right but the counts short. An
+  // unreadable line (`malformed_lines`) could be the newest one.
   const kinds = [spool.custody_received, spool.custody_given, spool.handed_to_postfix];
-  if (kinds.some((k) => k && (k.truncated || k.malformed_lines > 0))) {
-    details.push("Some link records were skipped or not read, so a newer one may be missing.");
+  if (kinds.some((k) => k && k.malformed_lines > 0)) {
+    details.push("Some link records could not be read, so a newer one may be missing.");
+  }
+  if (kinds.some((k) => k && k.truncated)) {
+    details.push("Only the newest records were read; the counts leave out older ones.");
   }
   if (out === null && given === null && handed === null) {
     details.push("The Station keeps no record of link sessions, so this is not proof that nothing moved.");
     return answer("moving", q, "No link records yet", "none", details);
   }
-  details.push("A custody record can be a refusal; only stored copies count. A stored copy at the next hop is not delivery.");
-  const newest = Math.max(...[out, given, handed].filter((t) => t !== null));
+  // The headline is a link record: OCP custody only. The hand-off to this
+  // Station's mail server is local and stays in the detail.
+  if (out === null && given === null) {
+    details.push("The Station keeps no record of link sessions, so this is not proof that nothing moved.");
+    return answer("moving", q, "No custody records yet", "none", details);
+  }
+  details.push("A custody record can be a refusal; the stored count shows copies kept. A stored copy at the next hop is not delivery.");
+  const newest = Math.max(...[out, given].filter((t) => t !== null));
   return answer("moving", q, `Last link record ${formatMinutesAgo(nowUnix, newest)}`, "info", details);
 }
 

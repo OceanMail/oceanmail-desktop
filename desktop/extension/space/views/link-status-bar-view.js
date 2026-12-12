@@ -16,5 +16,5 @@ export function applyLinkStatusBar(doc, bar) {
     if (label) label.textContent = f.text;
   }
   const control = doc.getElementById("status-pill");
-  if (control) control.setAttribute("aria-label", `Link status: ${bar.summary}. Open Station.`);
+  if (control) control.setAttribute("aria-label", `Link status: ${bar.summary}. Open Dashboard.`);
 }

@@ -27,6 +27,7 @@
 import { createPreferencesStore, createInMemoryStorageArea } from "./lib/preferences.js";
 import { buildLinkStatusBar } from "./models/link-status-bar-model.js";
 import { applyLinkStatusBar } from "./views/link-status-bar-view.js";
+import { openDashboard, listenForOpenDashboard, STATUS_BAR_CHANNEL } from "./lib/status-bar-nav.js";
 import { mountAvailableView } from "./views/available-view.js";
 import { mountSentStatusView } from "./views/sent-status-view.js";
 import { mountDashboardView } from "./views/dashboard-view.js";
@@ -338,17 +339,25 @@ function wireTopbar() {
 //    loopback reads (#81).
 // ---------------------------------------------------------------------------
 
+// DT-02: the bar is one button (Tab reaches it; Enter or Space activates
+// it) that opens the Dashboard (lib/status-bar-nav.js).
 function wireStatusPill() {
+  const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel(STATUS_BAR_CHANNEL) : null;
+  if (channel && page === "station") listenForOpenDashboard(channel, document);
   document.getElementById("status-pill").addEventListener("click", async () => {
     try {
-      const spaces = await browser.spaces.query({ name: "oceanmail_station", isSelfOwned: true });
-      if (spaces[0]) {
-        await browser.spaces.open(spaces[0].id);
-      }
+      await openDashboard({ page, doc: document, openStationSpace, channel });
     } catch (err) {
-      console.error("[OceanMail] failed to open Station space:", err);
+      console.error("[OceanMail] failed to open the Dashboard:", err);
     }
   });
+}
+
+async function openStationSpace() {
+  const spaces = await browser.spaces.query({ name: "oceanmail_station", isSelfOwned: true });
+  if (spaces[0]) {
+    await browser.spaces.open(spaces[0].id);
+  }
 }
 
 // On the Station page the pairing card supplies the client (deviceClient).

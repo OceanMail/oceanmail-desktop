@@ -9,10 +9,13 @@
 // "What's waiting?".
 //
 // Truthfulness rules (AGENTS.md "Evidence and Station/API boundaries"):
-//  - Mail moving: only the Station's OCP spool records say mail moved, and
-//    only as custody (stored by the next hop) or a hand-off (taken in from
-//    another station). The answer is the time of the newest record, never
-//    "Yes", and a stored copy at the next hop is not delivery. With no
+//  - Mail moving: only the Station's OCP spool records say mail moved. Their
+//    newest time (`latest_record_at_unix`) covers records of any status,
+//    refusals included, so it is named "newest custody record" with the
+//    stored count beside it, never "stored a copy"; only the hand-off to
+//    this Station's mail server is a hand-off. The answer is the time of the
+//    newest record, never "Yes", and a stored copy at the next hop is not
+//    delivery. With no
 //    records the answer is "not reported", never "No": the Station keeps no
 //    record of link sessions. The radio reading is not message evidence and
 //    is not used here.
@@ -45,6 +48,13 @@ function latest(kind) {
   return kind && kind.file_present && typeof kind.latest_record_at_unix === "number" ? kind.latest_record_at_unix : null;
 }
 
+// " (13 of 14 stored)" when the Station gives a stored count, else "".
+function storedText(kind) {
+  return typeof kind.custody_stored === "number" && typeof kind.records === "number"
+    ? ` (${kind.custody_stored} of ${kind.records} stored)`
+    : "";
+}
+
 function movingAnswer(link, nowUnix) {
   const q = "Is mail moving?";
   const spool = link && link.ocp_spool;
@@ -53,27 +63,33 @@ function movingAnswer(link, nowUnix) {
       "The Station has no link records to read. That does not mean mail is stuck."
     ]);
   }
+  // `latest_record_at_unix` is the newest record of ANY status, refusals
+  // (CUSTODY 2) included, so a time is named as a custody record, never as
+  // a stored copy. Only `custody_stored` counts stored ones.
   const out = latest(spool.custody_received);
-  const inbound = [latest(spool.custody_given), latest(spool.handed_to_postfix)].filter((t) => t !== null);
-  const inn = inbound.length ? Math.max(...inbound) : null;
+  const given = latest(spool.custody_given);
+  const handed = latest(spool.handed_to_postfix);
   const details = [
     out === null
-      ? "Outgoing: no record of the next hop storing a copy."
-      : `Outgoing: the next hop last stored a copy ${formatMinutesAgo(nowUnix, out)}.`,
-    inn === null
-      ? "Incoming: no record of mail taken in from another station."
-      : `Incoming: last taken in from another station ${formatMinutesAgo(nowUnix, inn)}.`
+      ? "Outgoing: no custody records from the next hop."
+      : `Outgoing: newest custody record from the next hop ${formatMinutesAgo(nowUnix, out)}${storedText(spool.custody_received)}.`,
+    given === null
+      ? "Incoming: no custody records with another station."
+      : `Incoming: newest custody record with another station ${formatMinutesAgo(nowUnix, given)}${storedText(spool.custody_given)}.`,
+    handed === null
+      ? "Incoming: no record of mail handed to this Station's mail server."
+      : `Incoming: last handed to this Station's mail server ${formatMinutesAgo(nowUnix, handed)}.`
   ];
   const kinds = [spool.custody_received, spool.custody_given, spool.handed_to_postfix];
   if (kinds.some((k) => k && (k.truncated || k.malformed_lines > 0))) {
     details.push("Some link records were skipped or not read, so a newer one may be missing.");
   }
-  if (out === null && inn === null) {
+  if (out === null && given === null && handed === null) {
     details.push("The Station keeps no record of link sessions, so this is not proof that nothing moved.");
     return answer("moving", q, "No link records yet", "none", details);
   }
-  details.push("A stored copy at the next hop is not delivery.");
-  const newest = Math.max(...[out, inn].filter((t) => t !== null));
+  details.push("A custody record can be a refusal; only stored copies count. A stored copy at the next hop is not delivery.");
+  const newest = Math.max(...[out, given, handed].filter((t) => t !== null));
   return answer("moving", q, `Last link record ${formatMinutesAgo(nowUnix, newest)}`, "info", details);
 }
 

@@ -18,16 +18,31 @@ test("answers the three operator questions, in order", () => {
   for (const a of o.answers) assert.ok(a.value.length > 0, `${a.id} has a value in words`);
 });
 
-test("mail moving: newest OCP record time, never a bare yes, and custody is not delivery", () => {
+test("mail moving: newest record time named as a custody record, with stored counts, never a bare yes", () => {
   const moving = sample().moving;
   // custody_received is 1260 s old, custody_given 3480 s, handed_to_postfix 3470 s.
   assert.equal(moving.value, "Last link record 21 min ago");
-  assert.match(all(moving), /Outgoing: the next hop last stored a copy 21 min ago/);
-  assert.match(all(moving), /Incoming: last taken in from another station 57 min ago/);
+  assert.match(all(moving), /Outgoing: newest custody record from the next hop 21 min ago \(13 of 14 stored\)/);
+  assert.match(all(moving), /Incoming: newest custody record with another station 58 min ago \(9 of 9 stored\)/);
+  assert.match(all(moving), /Incoming: last handed to this Station's mail server 57 min ago/);
+  assert.match(all(moving), /can be a refusal/);
   assert.match(all(moving), /not delivery/);
   // The sample spool has a skipped line.
   assert.match(all(moving), /may be missing/);
   assert.doesNotMatch(all(moving), /\b(Yes|delivered|sent)\b/i);
+});
+
+test("mail moving: a newest record that is a refusal is never called stored or taken in", () => {
+  const link = sampleLinkSummary();
+  // Newest outgoing and incoming custody records are refusals: nothing stored.
+  link.ocp_spool.custody_received = { ...link.ocp_spool.custody_received, records: 1, custody_stored: 0, latest_record_at_unix: NOW - 60 };
+  link.ocp_spool.custody_given = { ...link.ocp_spool.custody_given, records: 1, custody_stored: 0, latest_record_at_unix: NOW - 120 };
+  link.ocp_spool.handed_to_postfix = { ...link.ocp_spool.handed_to_postfix, file_present: false, records: 0, latest_record_at_unix: null };
+  const moving = byId(buildStationOverview({ nowUnix: NOW, link })).moving;
+  assert.match(all(moving), /newest custody record from the next hop 1 min ago \(0 of 1 stored\)/);
+  assert.match(all(moving), /newest custody record with another station 2 min ago \(0 of 1 stored\)/);
+  assert.match(all(moving), /no record of mail handed to this Station's mail server/);
+  assert.doesNotMatch(all(moving), /stored a copy|taken in/i);
 });
 
 test("mail moving: no recorder or unreadable spool is not reported, never 'stuck' or 'no'", () => {
@@ -60,7 +75,7 @@ test("mail moving: a missing file is ignored even if a time is present", () => {
   const link = sampleLinkSummary();
   link.ocp_spool.custody_received.file_present = false;
   const moving = byId(buildStationOverview({ nowUnix: NOW, link })).moving;
-  assert.match(all(moving), /Outgoing: no record of the next hop storing a copy/);
+  assert.match(all(moving), /Outgoing: no custody records from the next hop/);
   assert.equal(moving.value, "Last link record 57 min ago");
 });
 

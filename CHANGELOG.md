@@ -14,6 +14,10 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 - Station preview answers the operator's questions first (DT-18): an "At a glance" block above the tabs (and at the top of the Link and radio screen in the preview shell) says whether mail is moving (time of the newest OCP custody record, outgoing and incoming, with stored counts, and the last hand-off to the Station's mail server; never "yes", never "stored" for a record that may be a refusal; a stored copy at the next hop is not delivery), Grid ("Not reported": the Station serves no Grid field) and what's waiting (approvals to make, approved mail not yet over the link; outgoing queue not reported). Radio and OCP detail follow. Sample data only.
 - Desktop preview: Station screens for link/radio status, the per-message evidence trail and mail waiting for approval before transit, on clearly marked sample data only (`?page=station-preview`, `#link`, `#evidence`, `#approvals`). Nothing is read from or sent to a Station; approve, decline and rule controls are disabled. The evidence screen reads trails in the shape Desktop's validator returns (no sender or recipients; spool-only trails show the queue state as not recorded) and uses the same step labels as the text renderer.
 
+### Changed
+
+- Link status bar opens the Dashboard (DT-02), not just the Station space. On the Station page, Enter or a click moves focus to the Dashboard heading. On other OceanMail pages it opens the Station space and asks it to show the Dashboard. The accessible name now ends "Open Dashboard". Watch mode is left as the operator set it.
+
 ### Fixed
 
 - Sent status: a message the Station has accepted reads "Queued at Station" (was "Waiting"); no state reads "Sent", and only delivery evidence reads "Delivered". Compose button wording is unchanged.

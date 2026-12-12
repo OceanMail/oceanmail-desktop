@@ -1,0 +1,139 @@
+// DT-13: background work never steals focus. The status bar refresh (every
+// 30 s on every OceanMail page, and after a pairing change) must make no
+// focus() call, must not raise or focus a window (windows.update({ focused })),
+// and must not open or switch a tab or Space.
+
+import test, { afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { createStatusBarRefresher } from "./status-bar-refresh.js";
+import { FIXTURE_NOW_UNIX as NOW, healthyLinkFixture } from "../fixtures/link-status-bar-fixtures.js";
+
+// Every element records any call that would move focus, scroll the page or
+// replace the element (which would drop focus from it).
+function fakeDoc(focusCalls) {
+  const els = new Map();
+  const doc = {
+    els,
+    activeElement: null,
+    getElementById(id) {
+      if (!els.has(id)) {
+        const attrs = {};
+        const record = (method) => (...args) => focusCalls.push({ id, method, args });
+        els.set(id, {
+          id,
+          className: "",
+          textContent: "",
+          attrs,
+          setAttribute: (k, v) => { attrs[k] = v; },
+          focus: record("focus"),
+          blur: record("blur"),
+          scrollIntoView: record("scrollIntoView"),
+          replaceWith: record("replaceWith"),
+          remove: record("remove")
+        });
+      }
+      return els.get(id);
+    }
+  };
+  return doc;
+}
+
+// Records every browser.* call that could raise, focus or switch a window,
+// tab or Space.
+function installBrowserSpy() {
+  const calls = [];
+  const record = (name) => async (...args) => { calls.push({ name, args }); };
+  globalThis.browser = {
+    windows: {
+      update: record("windows.update"),
+      create: record("windows.create")
+    },
+    tabs: {
+      update: record("tabs.update"),
+      create: record("tabs.create"),
+      highlight: record("tabs.highlight")
+    },
+    spaces: { open: record("spaces.open") }
+  };
+  return calls;
+}
+
+afterEach(() => {
+  delete globalThis.browser;
+});
+
+function noFocusedUpdate(calls) {
+  return calls.filter(
+    (c) => c.name === "windows.update" && c.args.some((a) => a && typeof a === "object" && "focused" in a)
+  );
+}
+
+const CLIENTS = {
+  paired: async () => ({ link: async () => healthyLinkFixture() }),
+  "paired, link read fails": async () => ({ link: async () => { throw new Error("unreachable"); } }),
+  "not paired": async () => null,
+  "pairing restore fails": async () => { throw new Error("restore failed"); }
+};
+
+for (const [label, getClient] of Object.entries(CLIENTS)) {
+  test(`refresh (${label}): no focus() call, no windows.update({focused}), no tab or Space switch`, async () => {
+    const focusCalls = [];
+    const browserCalls = installBrowserSpy();
+    const doc = fakeDoc(focusCalls);
+    const refresh = createStatusBarRefresher({ doc, getClient, online: () => true, now: () => NOW * 1000 });
+
+    for (let i = 0; i < 3; i++) await refresh();
+
+    // The refresh did run: the bar was rewritten.
+    assert.match(doc.els.get("status-label-internet").textContent, /^Internet: /);
+    assert.match(doc.els.get("status-pill").attrs["aria-label"], /^Link status: /);
+
+    assert.deepEqual(focusCalls, [], "refresh must not focus, blur, scroll or replace any element");
+    assert.deepEqual(noFocusedUpdate(browserCalls), [], "refresh must not call windows.update({ focused })");
+    assert.deepEqual(browserCalls, [], "refresh must not touch windows, tabs or Spaces at all");
+  });
+}
+
+test("refresh keeps keyboard focus on the status bar: the same button stays in place", async () => {
+  const focusCalls = [];
+  installBrowserSpy();
+  const doc = fakeDoc(focusCalls);
+  const pill = doc.getElementById("status-pill");
+  doc.activeElement = pill;
+  const refresh = createStatusBarRefresher({ doc, getClient: CLIENTS.paired, online: () => false, now: () => NOW * 1000 });
+
+  await refresh();
+
+  assert.equal(doc.getElementById("status-pill"), pill);
+  assert.equal(doc.activeElement, pill);
+  assert.deepEqual(focusCalls, []);
+  assert.match(pill.attrs["aria-label"], /Open Dashboard\.$/);
+});
+
+test("an overtaken refresh renders nothing; the newest one wins", async () => {
+  const focusCalls = [];
+  installBrowserSpy();
+  const doc = fakeDoc(focusCalls);
+  let releaseSlow;
+  const slow = new Promise((resolve) => { releaseSlow = resolve; });
+  let call = 0;
+  const getClient = async () => {
+    call += 1;
+    if (call === 1) {
+      await slow;
+      return { link: async () => { throw new Error("stale"); } };
+    }
+    return { link: async () => healthyLinkFixture() };
+  };
+  const refresh = createStatusBarRefresher({ doc, getClient, online: () => true, now: () => NOW * 1000 });
+
+  const first = refresh();
+  await refresh();
+  const newest = doc.els.get("status-label-radio").textContent;
+  releaseSlow();
+  await first;
+
+  assert.equal(doc.els.get("status-label-radio").textContent, newest);
+  assert.match(newest, /rig answering/);
+  assert.deepEqual(focusCalls, []);
+});

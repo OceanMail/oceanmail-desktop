@@ -406,3 +406,60 @@ test("Compose estimate: another account's compose gets no badge and the plain Im
   assert.deepEqual(state.titles.at(-1), { tabId: 7, title: "Mark Important" });
   assert.ok(state.badges.every((badge) => badge.text === ""));
 });
+
+// DT-13 (UI-55, UI-58): background work never steals focus. The periodic
+// Mail folder sync (every 10 s) and the compose estimate refresh (every 2 s)
+// run while the user is working elsewhere, so they must make no focus() call,
+// must not raise or focus a window (windows.update({ focused })), and must not
+// open or switch a tab or Space. The intervals are driven with mocked timers.
+test("background refresh and sync: no focus() call, no windows.update({focused}), no tab or Space switch", async (t) => {
+  const { calls } = installBrowserMock({ existingAccounts: [] });
+  const raised = [];
+  const record = (name) => async (...args) => { raised.push({ name, args }); };
+  const composeReads = [];
+  globalThis.browser.windows = {
+    update: record("windows.update"),
+    create: record("windows.create"),
+    getCurrent: async () => ({ id: 1, focused: false })
+  };
+  globalThis.browser.tabs = {
+    query: async () => [{ id: 7, type: "messageCompose" }],
+    update: record("tabs.update"),
+    create: record("tabs.create"),
+    highlight: record("tabs.highlight"),
+    onRemoved: { addListener() {} }
+  };
+  globalThis.browser.spaces.open = record("spaces.open");
+  globalThis.browser.compose.getComposeDetails = async (tabId) => {
+    composeReads.push(tabId);
+    return { priority: "normal" };
+  };
+  // Anything that moved focus inside a page would go through an element's
+  // focus(); background.js has no document, so a global focus() spy catches
+  // a stray window.focus() too.
+  const focusCalls = [];
+  globalThis.focus = (...args) => focusCalls.push(args);
+  t.after(() => { delete globalThis.focus; });
+
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+  const syncsAtStart = calls.syncFolders.length;
+
+  for (let i = 0; i < 3; i++) {
+    t.mock.timers.tick(10_000);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+
+  // The background work did run.
+  assert.ok(calls.syncFolders.length >= syncsAtStart + 3, "folder sync ticks ran");
+  assert.ok(composeReads.length >= 3, "compose estimate refresh ticks ran");
+
+  assert.deepEqual(focusCalls, [], "no focus() call");
+  assert.deepEqual(
+    raised.filter((c) => c.name === "windows.update" && c.args.some((a) => a && typeof a === "object" && "focused" in a)),
+    [],
+    "no windows.update({ focused })"
+  );
+  assert.deepEqual(raised, [], "no window, tab or Space is opened, raised or switched");
+});

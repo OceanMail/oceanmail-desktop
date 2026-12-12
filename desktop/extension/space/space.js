@@ -25,8 +25,7 @@
 // Spaces toolbar, and it does not replace any native destination.
 
 import { createPreferencesStore, createInMemoryStorageArea } from "./lib/preferences.js";
-import { buildLinkStatusBar } from "./models/link-status-bar-model.js";
-import { applyLinkStatusBar } from "./views/link-status-bar-view.js";
+import { createStatusBarRefresher } from "./lib/status-bar-refresh.js";
 import { openDashboard, listenForOpenDashboard, STATUS_BAR_CHANNEL } from "./lib/status-bar-nav.js";
 import { mountAvailableView } from "./views/available-view.js";
 import { mountSentStatusView } from "./views/sent-status-view.js";
@@ -75,6 +74,13 @@ const account = queryParams.has("account")
 let dashboardSectionGeneration = 0;
 // Paired device client for the Station page, or null (see mountStationPage).
 let deviceClient = null;
+// Background work never steals focus (DT-13): the refresh only rewrites the
+// bar in place; see lib/status-bar-refresh.js.
+const refreshStatusPill = createStatusBarRefresher({
+  doc: document,
+  getClient: statusBarClient,
+  online: () => (typeof navigator !== "undefined" ? navigator.onLine : undefined)
+});
 
 init();
 
@@ -385,24 +391,3 @@ function statusBarClient() {
   return statusBarClientPromise;
 }
 
-async function readOrNull(read) {
-  try {
-    return await read();
-  } catch {
-    return null;
-  }
-}
-
-let statusBarGeneration = 0;
-async function refreshStatusPill() {
-  const generation = ++statusBarGeneration;
-  const client = await statusBarClient();
-  const link = client ? await readOrNull(() => client.link()) : null;
-  if (generation !== statusBarGeneration) return;
-  const bar = buildLinkStatusBar({
-    nowUnix: Math.floor(Date.now() / 1000),
-    online: typeof navigator !== "undefined" ? navigator.onLine : undefined,
-    link
-  });
-  applyLinkStatusBar(document, bar);
-}

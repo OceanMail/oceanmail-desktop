@@ -967,3 +967,8 @@ table.data-table {
 .station-overview-value { margin: 2px 0 4px; font-size: 1.1rem; font-weight: 600; }
 .station-overview-detail { margin: 0; font-size: 0.84rem; line-height: 1.45; color: var(--text-muted); }
 .station-overview .gap-note { margin: 8px 0 0; }
+
+/* DT-10: transfer direction. The arrow and the word carry the direction;
+   no colour is used for it, so it reads the same with colour removed. */
+.transfer-direction { font-weight: 700; letter-spacing: 0.02em; white-space: nowrap; }
+.transfer-arrow { display: inline-block; min-width: 1em; margin-right: 0.25em; font-size: 1.1em; line-height: 1; text-align: center; }

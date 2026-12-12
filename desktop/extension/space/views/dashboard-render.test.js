@@ -166,3 +166,23 @@ test("renderDashboard shows both mockup entry points disabled, with and without 
     assert.ok(html.includes("Open Map / Grid"));
   }
 });
+
+// DT-10: the active transfer names its direction with an arrow and a word,
+// and still does with colour (every tag, class and style) removed.
+test("transferProgress shows the direction as arrow plus word, readable with colour removed", () => {
+  const plain = (html) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  const head = (html) => html.match(/<div class="transfer-progress-head">([\s\S]*?)<\/div>/)[1];
+  assert.match(plain(head(transferProgress(DASHBOARD_PREVIEW.transfer))), /^⇣ RECEIVING Charts update Demo data/);
+  for (const [direction, shown] of [["outgoing", "↑ OUTGOING"], ["incoming", "↓ INCOMING"], ["receiving", "⇣ RECEIVING"]]) {
+    const html = transferProgress({ ...DASHBOARD_PREVIEW.transfer, direction });
+    assert.ok(plain(head(html)).startsWith(shown), direction);
+    assert.match(html, /<span class="transfer-arrow" aria-hidden="true">/);
+  }
+  assert.ok(plain(head(transferProgress({ ...DASHBOARD_PREVIEW.transfer, direction: "<b>x" }))).startsWith("Direction not reported"));
+});
+
+test("transferProgress escapes the item name", () => {
+  const html = transferProgress({ ...DASHBOARD_PREVIEW.transfer, item: "<img src=x>" });
+  assert.ok(!html.includes("<img"));
+  assert.match(html, /&lt;img src=x&gt;/);
+});

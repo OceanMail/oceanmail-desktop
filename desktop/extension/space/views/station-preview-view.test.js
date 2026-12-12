@@ -303,3 +303,16 @@ test("nothing is rendered as markup", () => {
     assert.equal(all(root).some((n) => "innerHTML" in n), false);
   }
 });
+
+// DT-10: an active transfer shows an arrow plus its direction in words.
+test("approvals screen: a downloading message shows ↓ INCOMING beside its state; others show no direction", () => {
+  const root = withDom((r) => mountApprovalsScreen(r));
+  const directions = all(root).filter((n) => n.className.startsWith("transfer-direction "));
+  assert.equal(directions.length, 1, "only the one active transfer carries a direction");
+  const [arrow, word] = directions[0].children;
+  assert.equal(arrow.textContent, "↓");
+  assert.equal(arrow.attributes["aria-hidden"], "true");
+  assert.equal(word.textContent, "INCOMING");
+  const cell = all(root).find((n) => n.children.includes(directions[0]));
+  assert.match(text(cell), /INCOMING\n Approved by you, downloading 4\.1 kB of 9\.8 kB/);
+});

@@ -24,6 +24,13 @@
 //    loopback reads (#81), so there is no count to show yet. A count needs
 //    an authenticated outbound-queue read on the device client.
 
+// DT-17 (offline, last-known data): when the Station does not answer, the
+// bar keeps the radio reading it last read, marked with that read's time
+// ("as of 14:05", lib/last-known.js) and a "warn" tone. The time is when
+// this computer read it, not a claim about the Station now.
+
+import { formatAsOf } from "../lib/last-known.js";
+
 export const STATUS_FIELD_IDS = Object.freeze(["internet", "radio", "grid", "queue"]);
 
 /**
@@ -50,7 +57,17 @@ function internetField(online) {
   return field("internet", "Internet", "unverified", "neutral");
 }
 
-function radioField(link, nowUnix) {
+function lastKnown(f, readAtUnix, nowUnix) {
+  const value = `${f.value}; Station not answering, ${formatAsOf(readAtUnix, nowUnix)}`;
+  return field(f.id, f.label, value, f.tone === "none" ? "none" : "warn");
+}
+
+function radioField(link, nowUnix, linkReadAtUnix) {
+  const f = liveRadioField(link, nowUnix);
+  return link && linkReadAtUnix != null ? lastKnown(f, linkReadAtUnix, nowUnix) : f;
+}
+
+function liveRadioField(link, nowUnix) {
   if (!link) return field("radio", "Radio", "not reported", "none");
   const r = link.radio;
   if (r.observer === "not_configured") return field("radio", "Radio", "not observed", "none");
@@ -79,12 +96,15 @@ function queueField() {
  * @param {boolean|undefined} input.online - navigator.onLine, if known
  * @param {object|null} input.link - parsed /api/v1/link summary
  *   (station/status-parse.js parseLinkSummary), or null if not read
+ * @param {number|null} [input.linkReadAtUnix] - set only when `link` is a
+ *   last-known value recalled because the Station did not answer: when this
+ *   computer read it (lib/last-known.js). Null for a value read just now.
  * @returns {{ fields: object[], summary: string }}
  */
-export function buildLinkStatusBar({ nowUnix, online, link = null }) {
+export function buildLinkStatusBar({ nowUnix, online, link = null, linkReadAtUnix = null }) {
   const fields = [
     internetField(online),
-    radioField(link, nowUnix),
+    radioField(link, nowUnix, linkReadAtUnix),
     gridField(),
     queueField()
   ];

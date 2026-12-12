@@ -941,3 +941,29 @@ table.data-table {
 .preview-history-list { margin: 6px 0 0; padding-left: 18px; font-size: 0.82rem; color: var(--text-muted); }
 .preview-rules { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; }
 .preview-rule { display: flex; align-items: center; gap: 6px; }
+
+/* DT-18: Station "At a glance" answers, above OCP and radio detail
+   (views/station-preview-view.js overviewSection). The left border only
+   repeats what the value already says in words. */
+.station-overview { margin: 0 0 16px; }
+.station-overview > h2 { margin: 0 0 8px; }
+.station-overview-answers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+.station-overview-answer {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-left-width: 4px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.station-overview-answer.is-info { border-left-color: var(--brand); }
+.station-overview-answer.is-attention { border-left-color: var(--warning); }
+.station-overview-answer.is-none { border-left-style: dashed; }
+.station-overview-question { font-size: 0.84rem; color: var(--text-muted); }
+.station-overview-value { margin: 2px 0 4px; font-size: 1.1rem; font-weight: 600; }
+.station-overview-detail { margin: 0; font-size: 0.84rem; line-height: 1.45; color: var(--text-muted); }
+.station-overview .gap-note { margin: 8px 0 0; }

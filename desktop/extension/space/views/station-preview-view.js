@@ -35,6 +35,7 @@ import {
 } from "../fixtures/station-preview-fixtures.js";
 import { parseEvidenceTrail } from "../../station/status-parse.js";
 import { trailStepLabel } from "./link-status-format.js";
+import { buildStationOverview } from "../models/station-overview-model.js";
 
 export const STATION_PREVIEW_SCREENS = Object.freeze([
   Object.freeze({ id: "link", title: "Link and radio", mount: (c, o) => mountLinkScreen(c, o) }),
@@ -62,6 +63,8 @@ export function mountStationPreview(container, { screen = "link", onScreenChange
   container.appendChild(el("p", "page-lead",
     "What your boat's OceanMail Station reports about its radio link, what it recorded about each message, and mail waiting for you to approve before it comes over the link."));
   container.appendChild(sampleNotice());
+  // DT-18: the operator's questions come first, above every screen's detail.
+  container.appendChild(overviewSection(data));
 
   const tablist = el("div", "preview-tabs");
   tablist.setAttribute("role", "tablist");
@@ -103,7 +106,7 @@ export function mountStationPreview(container, { screen = "link", onScreenChange
       tab.setAttribute("tabindex", i === index ? "0" : "-1");
     });
     panel.setAttribute("aria-labelledby", `station-preview-tab-${chosen.id}`);
-    chosen.mount(panel, { data });
+    chosen.mount(panel, { data, overview: false });
     if (fromUser && onScreenChange) onScreenChange(chosen.id);
   }
   select(screen, false);
@@ -112,9 +115,12 @@ export function mountStationPreview(container, { screen = "link", onScreenChange
 
 // ---------------------------------------------------------------- link
 
-export function mountLinkScreen(container, { data = sampleData() } = {}) {
+// `overview: false` leaves out the "At a glance" answers, for a page that
+// already shows them above its tabs.
+export function mountLinkScreen(container, { data = sampleData(), overview = true } = {}) {
   container.replaceChildren();
   const { link, nowUnix } = data;
+  if (overview) container.appendChild(overviewSection(data));
 
   const radioCard = card("Radio");
   const r = link.radio;
@@ -171,6 +177,32 @@ export function mountLinkScreen(container, { data = sampleData() } = {}) {
   for (const gap of link.not_available) list.appendChild(el("li", "warning-item is-info", gap));
   gapsCard.appendChild(list);
   container.appendChild(gapsCard);
+}
+
+// ---------------------------------------------------------------- overview
+
+// "At a glance": is mail moving, Grid, what's waiting
+// (models/station-overview-model.js). Each answer is words first; the tone
+// class only repeats it.
+export function overviewSection(data = sampleData()) {
+  const { answers } = buildStationOverview({ nowUnix: data.nowUnix, link: data.link, approvals: data.approvals });
+  const section = el("section", "station-overview");
+  section.setAttribute("aria-labelledby", "station-overview-title");
+  const heading = el("h2", "", "At a glance");
+  heading.setAttribute("id", "station-overview-title");
+  section.appendChild(heading);
+  const list = el("dl", "station-overview-answers");
+  for (const a of answers) {
+    const item = el("div", `station-overview-answer is-${a.tone}`);
+    item.setAttribute("data-question", a.id);
+    item.appendChild(el("dt", "station-overview-question", a.question));
+    item.appendChild(el("dd", "station-overview-value", a.value));
+    for (const line of a.details) item.appendChild(el("dd", "station-overview-detail", line));
+    list.appendChild(item);
+  }
+  section.appendChild(list);
+  section.appendChild(el("p", "gap-note", "Link and radio detail is below."));
+  return section;
 }
 
 // ---------------------------------------------------------------- evidence

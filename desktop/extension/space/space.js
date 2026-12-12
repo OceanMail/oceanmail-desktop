@@ -36,6 +36,7 @@ import { mountStationView } from "./views/station-view.js";
 import { mountWelcomeView } from "./views/welcome-view.js";
 import { mountStationPreview } from "./views/station-preview-view.js";
 import { mountStationPairing } from "./views/station-pairing-view.js";
+import { mountNotificationSettingsView } from "./views/notification-settings-view.js";
 import { createPairingService } from "../station/pairing-service.js";
 import {
   BUILT_IN_SCREENS,
@@ -51,6 +52,7 @@ const PAGE_TITLES = {
   station: "Station",
   emergency: "Emergency",
   welcome: "Welcome",
+  settings: "Notifications",
   "station-preview": "Station preview"
 };
 
@@ -124,6 +126,9 @@ async function mountPage() {
     mountWelcomeView(root, { closePage: closeThisTab });
   } else if (page === "emergency") {
     mountEmergencyView(root);
+  } else if (page === "settings") {
+    // Notification categories (DT-15). Page-local settings, not navigation.
+    await mountNotificationSettingsView(root, preferences);
   } else if (page === "station-preview") {
     // Desktop preview: Station screens on sample data only. `#link`,
     // `#evidence` or `#approvals` picks the screen.
@@ -171,6 +176,22 @@ function wirePreviewLink(root) {
   });
 }
 
+// Opens another OceanMail page (`?page=<name>`) in a new tab. A plain link
+// is the fallback outside Thunderbird.
+function wirePageLink(root, selector, name) {
+  const link = root.querySelector(selector);
+  if (!link) return;
+  link.addEventListener("click", async (event) => {
+    if (typeof browser === "undefined" || !browser.tabs) return;
+    event.preventDefault();
+    try {
+      await browser.tabs.create({ url: browser.runtime.getURL(`space/index.html?page=${name}`) });
+    } catch (err) {
+      console.error(`[OceanMail] failed to open ${name} page:`, err);
+    }
+  });
+}
+
 // Closes the tab this page is in (the first-run welcome tab).
 async function closeThisTab() {
   try {
@@ -207,8 +228,11 @@ async function mountStationPage(root) {
     <div id="station-dashboard-section"></div>
     <p class="gap-note"><a id="open-preview" href="index.html?page=preview" target="_blank" rel="noopener">Open the Desktop preview</a>:
       every preview screen in one place, most of them on sample data.</p>
+    <p class="gap-note"><a id="open-settings" href="index.html?page=settings" target="_blank" rel="noopener">Notification settings</a>:
+      choose which notices OceanMail shows on this computer.</p>
   `;
   wirePreviewLink(root);
+  wirePageLink(root, "#open-settings", "settings");
   // ADR-013 device client, set by the pairing card once paired/restored.
   // Module-level so the Dashboard mount (renderStationDashboardSection) reads
   // through the same paired client.

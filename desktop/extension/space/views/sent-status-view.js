@@ -45,6 +45,9 @@
 // pending a safe native Thunderbird integration; faking a toggle that
 // doesn't persist anywhere would be exactly the kind of untruthful UI this
 // project avoids.
+//
+// #113: the view builds every node with createElement and textContent; no
+// markup is written, so account and row text is never parsed as HTML.
 
 import { combineSentStatusRows, sentStateLabel, validNextActions } from "../models/sent-status-model.js";
 import { getSentStatusFixturesForAccount } from "../fixtures/sent-status-fixtures.js";
@@ -77,43 +80,12 @@ export async function mountSentStatusView(container, account) {
   // rows: only this account's fixture rows, marked as such.
   const rows = combineSentStatusRows([], getSentStatusFixturesForAccount(account.email));
 
-  container.innerHTML = `
-    <h1>Sent status — ${escapeHtml(account.name)}</h1>
-    <p class="page-lead">
-      What happened to mail sent from <strong>${escapeHtml(account.email)}</strong>
-      after it left this computer. Your Sent folder stays exactly as it is;
-      this adds delivery status next to it. Handing a message to the Station
-      happens almost at once, but local acceptance is not remote delivery:
-      a message the Station has accepted reads "Queued at Station", and it
-      is delivered only when the evidence says so.
-    </p>
-    <div class="notice notice-warning" role="note">
-      <span class="badge badge-warning">Real delivery evidence unavailable</span>
-      <span>The Station cannot yet show delivery evidence for one account
-      without showing everyone's mail, so this view shows only
-      <span class="badge badge-fixture">demo data</span> for this account.
-      Evidence for the whole vessel stays on the Station page, never in one
-      person's Sent view.</span>
-    </div>
-
-    <table class="data-table">
-      <thead>
-        <tr>
-          <th>Subject</th>
-          <th>Recipients</th>
-          <th>Important</th>
-          <th>State</th>
-          <th>Bytes</th>
-          <th>Progress</th>
-          <th>Evidence</th>
-          <th>Action</th>
-        </tr>
-      </thead>
-      <tbody id="sent-status-tbody"></tbody>
-    </table>
-  `;
-
-  const tbody = container.querySelector("#sent-status-tbody");
+  // The page is built from DOM nodes and textContent, never markup (#113):
+  // the account name and address are set as text, so nothing in them can
+  // become HTML.
+  const frame = buildFrame(account);
+  container.replaceChildren(...frame.nodes);
+  const { tbody } = frame;
   if (rows.length === 0) {
     const tr = document.createElement("tr");
     const td = document.createElement("td");
@@ -176,27 +148,23 @@ function buildRow(row) {
     // or a fixture mid-transfer value) — never inferred from a lifecycle
     // state, so "left_local_queue" cannot silently imply 100%.
     const pct = Math.min(100, Math.round((row.bytesTransferred / row.bytesTotal) * 100));
-    progressCell.innerHTML = `
-      <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
-      <div class="gap-note">${pct}%</div>
-    `;
+    for (const node of progressBar(pct)) progressCell.appendChild(node);
   } else if (row.state === "delivered" || row.state === "remote_accepted") {
-    progressCell.innerHTML = `
-      <div class="progress-track"><div class="progress-fill" style="width:100%"></div></div>
-      <div class="gap-note">100%</div>
-    `;
+    for (const node of progressBar(100)) progressCell.appendChild(node);
   } else {
-    progressCell.innerHTML = `<div class="gap-note">Not measured</div>`;
+    progressCell.appendChild(el("div", "gap-note", "Not measured"));
   }
   tr.appendChild(progressCell);
 
   const evidenceCell = document.createElement("td");
-  evidenceCell.innerHTML = `
-    <div class="gap-note">Left local queue: ${formatTimestamp(row.leftLocalQueueAtUnix ?? null)}</div>
-    <div class="gap-note">Confirmed transport/delivery: ${row.transmittedAtUnix ? formatTimestamp(row.transmittedAtUnix) : "not yet available"}</div>
-    <div class="gap-note">Confirmed receipt: ${row.confirmedReceiptAtUnix ? formatTimestamp(row.confirmedReceiptAtUnix) : "not yet available"}</div>
-    ${row.waitingReason ? `<div class="gap-note">Waiting: ${escapeHtml(row.waitingReason)}</div>` : ""}
-  `;
+  evidenceCell.appendChild(el("div", "gap-note", `Left local queue: ${formatTimestamp(row.leftLocalQueueAtUnix ?? null)}`));
+  evidenceCell.appendChild(el("div", "gap-note",
+    `Confirmed transport/delivery: ${row.transmittedAtUnix ? formatTimestamp(row.transmittedAtUnix) : "not yet available"}`));
+  evidenceCell.appendChild(el("div", "gap-note",
+    `Confirmed receipt: ${row.confirmedReceiptAtUnix ? formatTimestamp(row.confirmedReceiptAtUnix) : "not yet available"}`));
+  if (row.waitingReason) {
+    evidenceCell.appendChild(el("div", "gap-note", `Waiting: ${row.waitingReason}`));
+  }
   tr.appendChild(evidenceCell);
 
   const actionCell = document.createElement("td");
@@ -226,8 +194,58 @@ function textCell(text, nowrap = false) {
   return td;
 }
 
-function escapeHtml(text) {
-  const div = document.createElement("div");
-  div.textContent = String(text);
-  return div.innerHTML;
+const TABLE_HEADINGS = ["Subject", "Recipients", "Important", "State", "Bytes", "Progress", "Evidence", "Action"];
+
+/**
+ * The page frame: heading, lead, evidence notice and the table with an empty
+ * body. Returns the top-level nodes in order and the body rows are added to.
+ */
+function buildFrame(account) {
+  const heading = el("h1", "", `Sent status — ${account.name}`);
+
+  const lead = el("p", "page-lead");
+  lead.appendChild(document.createTextNode("What happened to mail sent from "));
+  lead.appendChild(el("strong", "", account.email));
+  lead.appendChild(document.createTextNode(
+    " after it left this computer. Your Sent folder stays exactly as it is; this adds delivery status next to it. Handing a message to the Station happens almost at once, but local acceptance is not remote delivery: a message the Station has accepted reads \"Queued at Station\", and it is delivered only when the evidence says so."));
+
+  const notice = el("div", "notice notice-warning");
+  notice.setAttribute("role", "note");
+  notice.appendChild(el("span", "badge badge-warning", "Real delivery evidence unavailable"));
+  const noticeText = el("span");
+  noticeText.appendChild(document.createTextNode(
+    "The Station cannot yet show delivery evidence for one account without showing everyone's mail, so this view shows only "));
+  noticeText.appendChild(el("span", "badge badge-fixture", "demo data"));
+  noticeText.appendChild(document.createTextNode(
+    " for this account. Evidence for the whole vessel stays on the Station page, never in one person's Sent view."));
+  notice.appendChild(noticeText);
+
+  const table = el("table", "data-table");
+  const thead = el("thead");
+  const headRow = el("tr");
+  for (const label of TABLE_HEADINGS) {
+    headRow.appendChild(el("th", "", label));
+  }
+  thead.appendChild(headRow);
+  table.appendChild(thead);
+  const tbody = el("tbody");
+  tbody.setAttribute("id", "sent-status-tbody");
+  table.appendChild(tbody);
+
+  return { nodes: [heading, lead, notice, table], tbody };
+}
+
+function progressBar(pct) {
+  const track = el("div", "progress-track");
+  const fill = el("div", "progress-fill");
+  fill.style.width = `${pct}%`;
+  track.appendChild(fill);
+  return [track, el("div", "gap-note", `${pct}%`)];
+}
+
+function el(tag, className = "", text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = String(text);
+  return node;
 }

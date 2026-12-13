@@ -17,6 +17,12 @@
 // question Q7), so the planner is created with no budget instead of the
 // fixture allowance. A re-render keeps keyboard focus on the control the
 // user was on.
+//
+// DT-04 (TR-10, UI-28; owner ruling 2026-12-11: the selection order is the
+// RF transfer order inside the OCP want): each selected row shows its
+// number in the transfer order, clearing one renumbers the rest, and Move
+// up / Move down are the only reorder controls (no drag-and-drop yet). The
+// number has a spoken label, and every order change is announced.
 
 import { createAvailablePlanner } from "../models/available-planner.js";
 import { getAvailableFixturesForAccount } from "../fixtures/available-fixtures.js";
@@ -77,13 +83,18 @@ export function mountAvailableView(container, account) {
         download, billing, or delivery. Budget and credit are not shown:
         the Station does not report them yet.
       </p>
+      <p class="gap-note" id="order-note">
+        Selected mail comes down in the order shown: the first message you
+        tick is number 1, and each new one joins the end. Use Move up and
+        Move down to change the order. Clearing a message renumbers the rest.
+      </p>
     </div>
 
     <table class="data-table">
       <thead>
         <tr>
           <th><span class="visually-hidden">Select</span></th>
-          <th>Order</th>
+          <th>Transfer order</th>
           <th>Sender</th>
           <th>Subject</th>
           <th>Bytes</th>
@@ -97,9 +108,18 @@ export function mountAvailableView(container, account) {
   `;
   const tbody = container.querySelector("#available-tbody");
 
+  // The last totals spoken, so a change that leaves them as they were (a
+  // reorder) does not repeat them (#147 N2).
+  let lastTotals = null;
+
   render({ announce: false });
 
-  function render({ announce = true } = {}) {
+  /**
+   * @param {{announce?: boolean, before?: object}} [options]
+   *   before: the acted-on row's view from before the change, used to
+   *   describe what happened to its place in the transfer order.
+   */
+  function render({ announce = true, before = null } = {}) {
     const rows = planner.getRows();
     const agg = planner.aggregate();
     const focusKey = currentFocusKey();
@@ -109,16 +129,48 @@ export function mountAvailableView(container, account) {
 
     const count = `${agg.selectedCount} of ${countSelectable(rows)}`;
     const bytes = formatBytes(agg.selectedBytes);
-    const time = formatApproxDuration(agg.estimatedSeconds);
+    // An empty plan has no time to estimate (#147 N1: was "≈ <1 sec").
+    const time = agg.selectedCount === 0 ? "—" : formatApproxDuration(agg.estimatedSeconds);
     container.querySelector("#agg-count").textContent = count;
     container.querySelector("#agg-selected-bytes").textContent = bytes;
     container.querySelector("#agg-time").textContent = time;
+    const totals = agg.selectedCount === 0
+      ? "Nothing selected"
+      : `${agg.selectedCount} selected, ${bytes}, ${time}`;
     if (announce) {
-      container.querySelector("#agg-announce").textContent =
-        `${agg.selectedCount} selected, ${bytes}, ${time}`;
+      const parts = [];
+      if (totals !== lastTotals) {
+        parts.push(`${totals}.`);
+      }
+      const note = before ? describeOrderChange(before) : null;
+      if (note) {
+        parts.push(note);
+      }
+      if (parts.length > 0) {
+        container.querySelector("#agg-announce").textContent = parts.join(" ");
+      }
     }
+    lastTotals = totals;
 
     restoreFocus(focusKey);
+  }
+
+  function describeOrderChange(before) {
+    const now = planner.getRowView(before.id);
+    if (!now) {
+      return null;
+    }
+    const total = planner.getOrderedSelection().length;
+    const name = `"${before.subject}"`;
+    if (now.order && now.order !== before.order) {
+      return `${name} is number ${now.order} of ${total} in the transfer order.`;
+    }
+    if (!now.order && before.order) {
+      return before.order <= total
+        ? `${name} left the transfer order; the rest are renumbered 1 to ${total}.`
+        : `${name} left the transfer order.`;
+    }
+    return null;
   }
 
   // Focus survives the row rebuild that every change triggers (DT-13: never
@@ -181,7 +233,7 @@ export function mountAvailableView(container, account) {
           checkbox.checked = row.selected;
           window.alert(`Cannot select: ${result.reason}`);
         }
-        render();
+        render({ before: row });
       });
       label.appendChild(checkbox);
       selectCell.appendChild(label);
@@ -190,40 +242,46 @@ export function mountAvailableView(container, account) {
 
     const orderCell = document.createElement("td");
     if (row.order) {
-      orderCell.style.display = "flex";
-      orderCell.style.alignItems = "center";
-      orderCell.style.gap = "4px";
+      const selectedCount = planner.getOrderedSelection().length;
+      // A wrapper carries the flex layout; a flex <td> drops out of the
+      // table's cell box.
+      const orderWrap = document.createElement("div");
+      orderWrap.style.display = "flex";
+      orderWrap.style.alignItems = "center";
+      orderWrap.style.gap = "4px";
       const badge = document.createElement("span");
       badge.className = "row-order-num";
       badge.textContent = String(row.order);
-      orderCell.appendChild(badge);
+      badge.setAttribute("role", "img");
+      badge.setAttribute("aria-label", `Number ${row.order} of ${selectedCount} in transfer order`);
+      orderWrap.appendChild(badge);
 
-      const selectedCount = planner.getOrderedSelection().length;
       const upBtn = document.createElement("button");
       upBtn.type = "button";
       upBtn.className = "btn btn-sm";
       upBtn.textContent = "▲";
-      upBtn.setAttribute("aria-label", `Move "${row.subject}" earlier in retrieval order`);
+      upBtn.setAttribute("aria-label", `Move "${row.subject}" earlier in transfer order`);
       upBtn.disabled = row.order === 1;
       register(upBtn, `up:${row.id}`);
       upBtn.addEventListener("click", () => {
         planner.moveSelected(row.id, -1);
-        render();
+        render({ before: row });
       });
-      orderCell.appendChild(upBtn);
+      orderWrap.appendChild(upBtn);
 
       const downBtn = document.createElement("button");
       downBtn.type = "button";
       downBtn.className = "btn btn-sm";
       downBtn.textContent = "▼";
-      downBtn.setAttribute("aria-label", `Move "${row.subject}" later in retrieval order`);
+      downBtn.setAttribute("aria-label", `Move "${row.subject}" later in transfer order`);
       downBtn.disabled = row.order === selectedCount;
       register(downBtn, `down:${row.id}`);
       downBtn.addEventListener("click", () => {
         planner.moveSelected(row.id, 1);
-        render();
+        render({ before: row });
       });
-      orderCell.appendChild(downBtn);
+      orderWrap.appendChild(downBtn);
+      orderCell.appendChild(orderWrap);
     }
     tr.appendChild(orderCell);
 
@@ -256,7 +314,7 @@ export function mountAvailableView(container, account) {
       register(holdBtn, `hold:${row.id}`);
       holdBtn.addEventListener("click", () => {
         planner.toggleHold(row.id);
-        render();
+        render({ before: row });
       });
       actionCell.appendChild(holdBtn);
     }
@@ -289,7 +347,7 @@ export function mountAvailableView(container, account) {
       if (!result.ok) {
         window.alert(`Cannot use that representation: ${result.reason}`);
       }
-      render();
+      render({ before: row });
     });
     wrap.appendChild(select);
     return wrap;

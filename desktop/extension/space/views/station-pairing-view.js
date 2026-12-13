@@ -35,8 +35,15 @@ const PROBLEM_TEXT = {
   ca_not_trusted: "The Station's certificate authority is no longer trusted in this profile. Forget this Station and pair again."
 };
 
+// #78: own keys only. A code or problem named like an Object.prototype
+// property ("constructor", "toString", "__proto__", ...) must fall back to
+// the generic text, not resolve through the prototype to a function.
+function ownText(table, key) {
+  return typeof key === "string" && Object.hasOwn(table, key) ? table[key] : undefined;
+}
+
 export function pairingErrorText(err) {
-  const base = ERROR_TEXT[err && err.code] || "Pairing failed.";
+  const base = ownText(ERROR_TEXT, err && err.code) || "Pairing failed.";
   return err && err.detail ? `${base} (${err.detail})` : base;
 }
 
@@ -94,7 +101,7 @@ export async function mountStationPairing(container, { service, onClient, defaul
       text: "Forgetting removes this computer's key and the Station's certificate authority from this OceanMail profile only. Ask a Station admin to revoke this device on the Station as well." }));
 
     if (problem) {
-      status.textContent = PROBLEM_TEXT[problem] || "This pairing cannot be used.";
+      status.textContent = ownText(PROBLEM_TEXT, problem) || "This pairing cannot be used.";
       checkBtn.disabled = true;
     }
 

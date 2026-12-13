@@ -430,3 +430,28 @@ test("nothing is rendered as markup in either state", async () => {
     assert.equal(all(root).some((n) => "innerHTML" in n), false);
   }
 });
+
+// --- #78: lookups use own keys only ------------------------------------------
+// A code or problem named like an Object.prototype property must not resolve
+// through the prototype to a function or object.
+
+const PROTOTYPE_NAMES = ["constructor", "toString", "hasOwnProperty", "__proto__", "valueOf", "isPrototypeOf"];
+
+test("#78 pairingErrorText gives the generic string for codes named like Object.prototype properties", () => {
+  for (const code of PROTOTYPE_NAMES) {
+    const shown = pairingErrorText({ code });
+    assert.equal(typeof shown, "string", code);
+    assert.equal(shown, "Pairing failed.", code);
+    assert.equal(pairingErrorText({ code, detail: "HTTP 418" }), "Pairing failed. (HTTP 418)", code);
+  }
+});
+
+test("#78 a pairing problem named like an Object.prototype property shows the generic text", async () => {
+  for (const problem of PROTOTYPE_NAMES) {
+    const { root } = await mount(fakeService({
+      restore: async () => ({ record: RECORD, client: null, problem })
+    }));
+    assert.equal(status(root).textContent, "This pairing cannot be used.", problem);
+    assert.equal(button(root, "Check permissions").disabled, true, problem);
+  }
+});

@@ -1,6 +1,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { renderDashboard, entryPoint, statusTile, meterRow, freshnessBucket, transferProgress } from "./dashboard-view.js";
+import { renderDashboard, entryPoint, statusTile, meterRow, freshnessBucket, transferProgress, stationTile, gridTile } from "./dashboard-view.js";
+import { buildDashboardModel, STATION_STATES } from "../models/dashboard-model.js";
 import { DASHBOARD_PREVIEW } from "../fixtures/dashboard-preview-fixtures.js";
 
 // Unit tests for the Dashboard's pure render helpers. escapeHtml in the view
@@ -26,16 +27,8 @@ after(() => {
   globalThis.document = originalDocument;
 });
 
-function baseModel(overrides = {}) {
-  return {
-    stationConnectivity: { reachable: true, stationId: "station-test", serviceVersion: "0.0.0" },
-    internet: { online: true },
-    warnings: [],
-    queue: { entryCount: 2, freshness: "just now" },
-    observer: null,
-    security: null,
-    ...overrides
-  };
+function baseModel(station = { state: "ok", link: { observed_at_unix: 1 } }, internetOnline = true) {
+  return buildDashboardModel({ station, internetOnline });
 }
 
 test("freshnessBucket shows a dash when no count is given", () => {
@@ -138,16 +131,70 @@ test("renderDashboard with the preview marks sample sections as demo data and ke
   assert.match(html, /aria-pressed="true"/);
   // Radio, Grid, transfer, budgets, regions, position, grid visibility, stations in range.
   assert.ok((html.match(/badge-fixture/g) || []).length >= 8);
-  assert.match(html, /station-test/, "real Station connectivity still shows");
-  assert.match(html, /Messages waiting to leave/, "real queue still shows");
+  assert.match(html, /Answering \(paired\)/, "the real Station tile still shows");
+  assert.match(html, /Last custody record 06:12Z/, "sample Grid uses the ruling's time form");
+  assert.doesNotMatch(html, /Healthy|last contact/i);
   assert.match(html, /Not for navigation/);
   assert.ok(!html.includes("progress-track is-empty"));
 });
 
-test("renderDashboard with the preview never claims the Station is reachable when it is not", () => {
-  const html = renderDashboard(baseModel({ stationConnectivity: { reachable: false }, queue: null }), DASHBOARD_PREVIEW);
-  assert.match(html, /Unreachable/);
-  assert.match(html, /Not available: Station unreachable/);
+test("renderDashboard with the preview never claims the Station answered when it did not", () => {
+  const html = renderDashboard(baseModel({ state: "unreachable", link: null }), DASHBOARD_PREVIEW);
+  assert.match(html, /Not answering/);
+  assert.doesNotMatch(html, /Answering \(paired\)/);
+  assert.match(html, /The Station did not answer\. Communications state below is unavailable, not zero\./);
+});
+
+// DT-25: no unauthenticated reads, so the queue and storage security are
+// not reported, even when the paired Station answered.
+test("renderDashboard reports the queue and storage security as not reported, never as values", () => {
+  const html = renderDashboard(baseModel());
+  assert.match(html, /Messages waiting to leave: not reported \(the Station does not serve this to a paired computer yet\)/);
+  assert.match(html, /Encryption and key separation: not reported/);
+  assert.doesNotMatch(html, /Production storage ready|Observer mode|Last observed/);
+});
+
+test("stationTile: one label per state, and the last read time only for a recalled link", () => {
+  const labels = {
+    not_paired: "Not paired",
+    ok: "Answering (paired)",
+    unauthorized: "Not authorized",
+    forbidden: "Not authorized",
+    unreachable: "Not answering",
+    error: "Station error",
+    local: "Not read"
+  };
+  assert.deepEqual(Object.keys(labels), [...STATION_STATES]);
+  for (const [state, label] of Object.entries(labels)) {
+    const html = stationTile({ state, lastKnownReadAtUnix: null });
+    assert.ok(html.includes(label), state);
+    assert.doesNotMatch(html, /last values read/, state);
+  }
+  const recalled = stationTile(baseModel({ state: "unreachable", link: { observed_at_unix: 1 }, linkReadAtUnix: 1_000 }).stationConnectivity);
+  assert.match(recalled, /Not answering/);
+  assert.match(recalled, /Showing the last values read, as of/);
+});
+
+test("gridTile uses only the Grid ruling's two forms", () => {
+  const plain = (html) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  assert.match(plain(gridTile(null)), /^Grid Not reported The Station does not report the Grid yet\.$/);
+  assert.match(plain(gridTile(null, DASHBOARD_PREVIEW.grid)), /^Grid Last custody record 06:12Z A custody record is not proof of Grid contact\. Demo data$/);
+  // A real time, should the Station report one, wins over the sample and carries no demo badge.
+  const real = gridTile(Date.UTC(2026, 11, 13, 23, 5) / 1000, DASHBOARD_PREVIEW.grid);
+  assert.match(plain(real), /^Grid Last custody record 23:05Z A custody record is not proof of Grid contact\.$/);
+  assert.doesNotMatch(real, /Demo data/);
+});
+
+test("Dashboard wording follows the Grid ruling in every state, with and without the preview", () => {
+  const plain = (html) => html.replace(/<[^>]*>/g, " ");
+  for (const state of STATION_STATES) {
+    for (const preview of [null, DASHBOARD_PREVIEW]) {
+      for (const online of [true, false]) {
+        const text = plain(renderDashboard(baseModel({ state, link: null }, online), preview));
+        assert.doesNotMatch(text, /reachable|\bconnected\b|last contact|healthy/i, `${state} preview=${Boolean(preview)}`);
+      }
+    }
+  }
 });
 
 test("entryPoint draws a disabled button described by a not-reported note", () => {

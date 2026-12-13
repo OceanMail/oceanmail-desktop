@@ -19,10 +19,13 @@
 //    listed in `not_available`. "No contact recorded" would be a negative
 //    claim the Station cannot back, and OCP spool custody times are link
 //    custody, not Grid contact. Never "Grid Connected".
-//  - Queued: "not reported". /api/v1/queues/outbound needs a
-//    StationStatusRead credential and Desktop makes no unauthenticated
-//    loopback reads (#81), so there is no count to show yet. A count needs
-//    an authenticated outbound-queue read on the device client.
+//  - Queued: the item count from the paired device client's read of
+//    /api/v1/link/outbound-queue/summary (station_status_read; Station
+//    #133 AC 6). Evidence level "queued": waiting in the OCP outbound
+//    spool, not sent, and a smaller count is not proof of delivery. When the
+//    Station says it could not read its queue the field says so ("unknown"),
+//    never 0. Any failed or refused read is "not reported", and a count is
+//    never carried over from an earlier read (#69 AC 3).
 
 // DT-17 (offline, last-known data): when the Station does not answer, the
 // bar keeps the radio reading it last read, marked with that read's time
@@ -112,8 +115,12 @@ function gridField() {
   return field("grid", "Grid", "not reported", "none");
 }
 
-function queueField() {
-  return field("queue", "Queued", "not reported", "none");
+function queueField(queue) {
+  if (!queue) return field("queue", "Queued", "not reported", "none");
+  if (queue.state !== "known" || !Number.isSafeInteger(queue.item_count)) {
+    return field("queue", "Queued", "unknown (the Station could not read its queue)", "none");
+  }
+  return field("queue", "Queued", String(queue.item_count), "neutral");
 }
 
 /**
@@ -128,15 +135,19 @@ function queueField() {
  * @param {number|null} [input.linkReadAtUnix] - set only when `link` is a
  *   last-known value recalled because the Station did not answer: when this
  *   computer read it (lib/last-known.js). Null for a value read just now.
+ * @param {object|null} [input.queue] - parsed outbound queue summary
+ *   (station/status-parse.js parseOutboundQueueSummary) from a read that
+ *   succeeded just now, or null
  * @returns {{ fields: object[], summary: string }}
  */
-export function buildLinkStatusBar({ nowUnix, online, link = null, linkReadAtUnix = null, stationState = "not_read" }) {
+export function buildLinkStatusBar({ nowUnix, online, link = null, linkReadAtUnix = null, stationState = "not_read",
+  queue = null }) {
   const fields = [
     stationField(stationState),
     internetField(online),
     radioField(link, nowUnix, linkReadAtUnix),
     gridField(),
-    queueField()
+    queueField(queue)
   ];
   return Object.freeze({ fields: Object.freeze(fields), summary: fields.map((f) => f.text).join(", ") });
 }

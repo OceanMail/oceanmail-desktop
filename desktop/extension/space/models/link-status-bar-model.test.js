@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildLinkStatusBar, formatMinutesAgo, STATUS_FIELD_IDS } from "./link-status-bar-model.js";
 import {
-  FIXTURE_NOW_UNIX as NOW, healthyLinkFixture, unobservedLinkFixture, staleLinkFixture
+  FIXTURE_NOW_UNIX as NOW, healthyLinkFixture, unobservedLinkFixture, staleLinkFixture, queueSummaryFixture
 } from "../fixtures/link-status-bar-fixtures.js";
 
 const texts = (bar) => bar.fields.map((f) => f.text);
@@ -22,7 +22,7 @@ test("healthy link: five fields, Station first, then the design order", () => {
   assert.equal(bar.summary, texts(bar).join(", "));
 });
 
-test("Grid and Queued read 'not reported': Station serves no Grid freshness, and the queue read needs auth", () => {
+test("Grid and Queued read 'not reported': Station serves no Grid freshness, and no queue read was given", () => {
   for (const link of [healthyLinkFixture(), staleLinkFixture(), unobservedLinkFixture(), null]) {
     const bar = buildLinkStatusBar({ nowUnix: NOW, online: true, link });
     assert.equal(bar.fields.find((f) => f.id === "grid").text, "Grid: not reported");
@@ -133,4 +133,20 @@ test("Station field: a Station error and a refusal are never 'not answering'; no
     const bar = buildLinkStatusBar({ nowUnix: NOW, online: true, link: healthyLinkFixture(), stationState });
     assert.doesNotMatch(bar.summary, /online|connected|contact|reachable/i, String(stationState));
   }
+});
+
+test("Queued shows the count from a queue summary read, 0 included", () => {
+  for (const [items, text] of [[2, "Queued: 2"], [0, "Queued: 0"]]) {
+    const bar = buildLinkStatusBar({ nowUnix: NOW, online: true, link: healthyLinkFixture(), stationState: "ok",
+      queue: queueSummaryFixture(items) });
+    assert.equal(byId(bar, "queue").text, text);
+    assert.equal(byId(bar, "queue").tone, "neutral");
+    assert.doesNotMatch(bar.summary, /sent|delivered/i);
+  }
+});
+
+test("Queued: a Station that could not read its queue is 'unknown', never 0", () => {
+  const bar = buildLinkStatusBar({ nowUnix: NOW, online: true, queue: queueSummaryFixture(null) });
+  assert.equal(byId(bar, "queue").text, "Queued: unknown (the Station could not read its queue)");
+  assert.equal(byId(bar, "queue").tone, "none");
 });

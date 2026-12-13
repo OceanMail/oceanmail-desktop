@@ -100,14 +100,18 @@ const NO_AUTH_MESSAGE =
   "Pair this computer with the Station above first. A Station admin must " +
   "also grant the permission this needs.";
 
-function errorText(err) {
+// `notFound` is what a 404 means for this read: the evidence lookup's 404 is
+// "no record for that Message-ID"; for the link read it means the Station
+// does not offer the read at all (#90).
+function errorText(err, notFound = "Station does not offer this read (404). It may need an update.") {
   switch (err && err.code) {
     case "unauthorized": return "Station refused the credential (401).";
     case "forbidden": return "This credential lacks the required Station permission (403).";
-    case "not_found": return "Station has no record for that Message-ID.";
+    case "not_found": return notFound;
+    case "rate_limited": return "Station is busy; try again shortly (429).";
     case "invalid_argument": return "Enter a Message-ID.";
     case "invalid_response": return "Station response failed validation; nothing shown.";
-    case "connection_failed": return "Station not reachable.";
+    case "connection_failed": return "Station not answering.";
     default: return "Station unavailable.";
   }
 }
@@ -154,7 +158,7 @@ function mountLinkPanels(container, statusClientOrGetter) {
       const trail = await statusClient.messageEvidenceByMessageId(midInput.value.trim());
       if (generation === evidenceGeneration) evidenceEl.textContent = formatEvidenceTrail(trail);
     } catch (err) {
-      if (generation === evidenceGeneration) evidenceEl.textContent = errorText(err);
+      if (generation === evidenceGeneration) evidenceEl.textContent = errorText(err, "Station has no record for that Message-ID.");
     }
   });
 

@@ -2,7 +2,8 @@
 // the persistent status control in index.html. Text goes into textContent
 // only, so Station strings cannot inject markup. Each dot repeats what its
 // label already says and is hidden from assistive technology; the control's
-// accessible name carries all four fields.
+// accessible name carries all five fields (Station, Internet, Radio, Grid,
+// Queued).
 
 /**
  * @param {Document|{getElementById: Function}} doc

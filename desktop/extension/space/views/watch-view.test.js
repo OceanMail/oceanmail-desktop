@@ -193,7 +193,7 @@ test("paired: link and recent attempts come from the paired client; queue is not
   assert.deepEqual(client.calls, ["link", ["linkAttempts", { limit: WATCH_ATTEMPT_LIMIT }]]);
   const html = allText(container);
   assert.ok(stateOf(container) === "ok");
-  assert.ok(html.includes("Reachable (paired)"));
+  assert.ok(html.includes("Answering (paired)"));
   assert.ok(html.includes("1 remote system"));
   assert.ok(html.includes("Last attempt started 2 min ago"));
   assert.ok(html.includes("Radio: not observed"));
@@ -243,7 +243,7 @@ test("HTTP error: 401 is an authorization problem that points at re-pairing", as
   assert.ok(html.includes("Not authorized"));
   assert.ok(html.includes("(401)"));
   assert.ok(html.includes("pair this computer again"));
-  assert.ok(!html.includes("Unreachable"));
+  assert.ok(!html.includes("Not answering"));
 });
 
 test("HTTP error: 403 is an authorization problem that points at the missing permission", async () => {
@@ -257,7 +257,7 @@ test("HTTP error: 403 is an authorization problem that points at the missing per
   assert.ok(stateOf(container) === "forbidden");
   assert.ok(html.includes("Not authorized"));
   assert.ok(html.includes("station_status_read"));
-  assert.ok(!html.includes("Unreachable"));
+  assert.ok(!html.includes("Not answering"));
 });
 
 test("HTTP error: a Station 5xx is a Station error, distinct from auth and unreachable", async () => {
@@ -274,6 +274,40 @@ test("HTTP error: a Station 5xx is a Station error, distinct from auth and unrea
   assert.ok(html.includes("1 remote system"));
 });
 
+// #90: a 404 and a 429 are said plainly, not "Station error".
+for (const [code, value, note] of [
+  ["not_found", "Read not offered", "does not offer this read (404)"],
+  ["rate_limited", "Busy, try again shortly", "(429)"]
+]) {
+  test(`HTTP ${code}: the Station tile says it plainly, not "Station error"`, async () => {
+    forbidFetch();
+    const client = fakeClient({ linkAttempts: async () => { throw codeError(code); } });
+    const container = mountPoint();
+
+    await mountWatchView(container, () => true, { statusClient: client });
+
+    const html = allText(container);
+    assert.equal(stateOf(container), code);
+    assert.ok(html.includes(value));
+    assert.ok(html.includes(note));
+    assert.ok(!html.includes("Station error"));
+    assert.ok(html.includes("1 remote system"));
+  });
+}
+
+test("a Station error on one read outranks a 404 or 429 on the other", async () => {
+  for (const code of ["not_found", "rate_limited"]) {
+    forbidFetch();
+    const client = fakeClient({
+      link: async () => { throw codeError(code); },
+      linkAttempts: async () => { throw codeError("unavailable"); }
+    });
+    const container = mountPoint();
+    await mountWatchView(container, () => true, { statusClient: client });
+    assert.equal(stateOf(container), "error", code);
+  }
+});
+
 test("network failure: shown as unreachable, distinct from authorization", async () => {
   forbidFetch();
   const client = fakeClient({
@@ -286,7 +320,7 @@ test("network failure: shown as unreachable, distinct from authorization", async
 
   const html = allText(container);
   assert.ok(stateOf(container) === "unreachable");
-  assert.ok(html.includes("Unreachable"));
+  assert.ok(html.includes("Not answering"));
   assert.ok(!html.includes("Not authorized"));
   assert.ok(html.includes("Not available: see Station above."));
 });
@@ -296,7 +330,9 @@ test("errorKind maps device-client failure codes", () => {
   assert.equal(errorKind(codeError("forbidden")), "forbidden");
   assert.equal(errorKind(codeError("connection_failed")), "unreachable");
   assert.equal(errorKind(codeError("invalid_response")), "error");
-  assert.equal(errorKind(codeError("rate_limited")), "error");
+  assert.equal(errorKind(codeError("unavailable")), "error");
+  assert.equal(errorKind(codeError("not_found")), "not_found");
+  assert.equal(errorKind(codeError("rate_limited")), "rate_limited");
   assert.equal(errorKind(new Error("boom")), "local");
   assert.equal(errorKind(new TypeError("x")), "local");
   assert.equal(errorKind(null), "local");
@@ -410,7 +446,7 @@ test("Station stops answering: Watch keeps the last link and attempts, marked as
   await mountWatchView(container, () => true, { statusClient: client });
   const html = allText(container);
   assert.ok(stateOf(container) === "unreachable");
-  assert.ok(html.includes("Unreachable"));
+  assert.ok(html.includes("Not answering"));
   // Last values stay on screen, not "Not available".
   assert.ok(html.includes("1 remote system"));
   assert.ok(html.includes("2 recent, 1 failed"));
@@ -470,7 +506,7 @@ test("#105: the tiles are in order, each a label then its values", async () => {
     "Available OMail (all accounts)",
     "OChat"
   ]);
-  assert.deepEqual(tileText(container, "Station"), ["Reachable (paired)", "Link status read through this computer's pairing."]);
+  assert.deepEqual(tileText(container, "Station"), ["Answering (paired)", "Link status read through this computer's pairing."]);
   const availableLabel = view.children[5].children[0];
   const badge = availableLabel.children.find((node) => node.tag === "span");
   assert.equal(badge.className, "badge badge-fixture");
@@ -481,4 +517,183 @@ test("#105: the source writes no markup", async () => {
   const { readFile } = await import("node:fs/promises");
   const src = await readFile(new URL("./watch-view.js", import.meta.url), "utf8");
   assert.doesNotMatch(src, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
+});
+
+// The Station tile uses the Dashboard's and the status bar's words (DT-25,
+// #69): answered or did not answer; never "reachable", "online",
+// "connected" or "contact", in any state.
+test("Station tile: answering or not answering, never a live-link word, in every state", async () => {
+  forbidFetch();
+  const fail = (code) => async () => { throw codeError(code); };
+  const cases = [
+    [null, "Not paired"],
+    [fakeClient(), "Answering (paired)"],
+    [fakeClient({ link: fail("connection_failed"), linkAttempts: fail("connection_failed") }), "Not answering"],
+    [fakeClient({ link: fail("unavailable"), linkAttempts: fail("unavailable") }), "Station error"],
+    [fakeClient({ link: fail("unauthorized"), linkAttempts: fail("unauthorized") }), "Not authorized"],
+    [fakeClient({ link: fail("forbidden"), linkAttempts: fail("forbidden") }), "Not authorized"],
+    [fakeClient({ link: async () => { throw new Error("local"); }, linkAttempts: async () => { throw new Error("local"); } }), "Not read"]
+  ];
+  for (const [client, value] of cases) {
+    const container = mountPoint();
+    await mountWatchView(container, () => true, { statusClient: client });
+    const [shown, sub] = tileText(container, "Station");
+    assert.equal(shown, value);
+    assert.doesNotMatch(`${shown} ${sub}`, /reachable|online|connected|contact/i, value);
+  }
+});
+
+// --- #104: overlapping reads resolved out of order -------------------------
+//
+// space.js's renderStationDashboardSection bumps a generation on every call
+// (Watch/Dashboard toggle, re-pairing) and passes `isCurrent` as "my
+// generation is still the newest". `renders()` drives Watch the same way:
+// whichever read resolves last, only the newest render may reach the page.
+
+// A promise whose settlement the test controls.
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function settle() {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+// A paired client whose reads stay pending until the test settles them:
+// client.reads[i] is the i-th render's { link, attempts } pair.
+function pendingClient() {
+  const client = { reads: [] };
+  client.link = () => {
+    const read = { link: deferred(), attempts: null };
+    client.reads.push(read);
+    return read.link.promise;
+  };
+  client.linkAttempts = () => {
+    const read = client.reads[client.reads.length - 1];
+    read.attempts = deferred();
+    return read.attempts.promise;
+  };
+  return client;
+}
+
+// Mirrors renderStationDashboardSection's generation check.
+function renders(container) {
+  let generation = 0;
+  return (statusClient) => {
+    const mine = ++generation;
+    return mountWatchView(container, () => mine === generation, { statusClient });
+  };
+}
+
+// One read's answer, told apart by the remote system's name.
+function answer(read, remote) {
+  read.link.resolve({ ...LINK, remote_systems: [{ ...LINK.remote_systems[0], remote_system: remote }] });
+  read.attempts.resolve(ATTEMPTS.map((a) => ({ ...a, remote_system: remote })));
+}
+
+function refuse(read) {
+  read.link.reject(codeError("unauthorized"));
+  read.attempts.reject(codeError("unauthorized"));
+}
+
+test("#104: two overlapping Watch reads resolved out of order render only the newer one", async () => {
+  forbidFetch();
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    const container = mountPoint();
+    const client = pendingClient();
+    const render = renders(container);
+
+    const older = render(client);
+    const newer = render(client);
+    assert.equal(client.reads.length, 2, "both renders' reads are in flight at once");
+
+    answer(client.reads[1], "newer-shore");
+    await newer;
+    assert.match(allText(container), /Latest: newer-shore/);
+
+    answer(client.reads[0], "older-shore");
+    await older;
+    await settle();
+    assert.match(allText(container), /Latest: newer-shore/, "the newer read still shows after the older one resolves");
+    assert.doesNotMatch(allText(container), /older-shore/, "the older read never reaches the page");
+    assert.equal(stateOf(container), "ok");
+  } finally {
+    console.warn = warn;
+  }
+});
+
+test("#104: a late refusal from a superseded Watch read never replaces the newer answer, nor the reverse", async () => {
+  forbidFetch();
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    for (const newerRefused of [false, true]) {
+      const container = mountPoint();
+      const client = pendingClient();
+      const render = renders(container);
+
+      const older = render(client);
+      const newer = render(client);
+      if (newerRefused) refuse(client.reads[1]);
+      else answer(client.reads[1], "newer-shore");
+      await newer;
+      const expected = newerRefused ? "unauthorized" : "ok";
+      assert.equal(stateOf(container), expected);
+
+      if (newerRefused) answer(client.reads[0], "older-shore");
+      else refuse(client.reads[0]);
+      await older;
+      await settle();
+      assert.equal(stateOf(container), expected, `newer ${expected} stays after the older read resolves`);
+      assert.doesNotMatch(allText(container), /older-shore/);
+    }
+  } finally {
+    console.warn = warn;
+  }
+});
+
+test("#104: two overlapping Watch reads resolved in order end on the newer one", async () => {
+  forbidFetch();
+  const container = mountPoint();
+  const client = pendingClient();
+  const render = renders(container);
+
+  const older = render(client);
+  const newer = render(client);
+  answer(client.reads[0], "older-shore");
+  await older;
+  assert.ok(isLoading(container), "the superseded read leaves the newer render's loading state alone");
+  answer(client.reads[1], "newer-shore");
+  await newer;
+  assert.match(allText(container), /Latest: newer-shore/);
+  assert.doesNotMatch(allText(container), /older-shore/);
+});
+
+test("#104: re-pairing: a late read from the previous pairing never replaces the new pairing's Watch", async () => {
+  forbidFetch();
+  const container = mountPoint();
+  const previous = pendingClient();
+  const next = pendingClient();
+  let paired = previous;
+  const render = renders(container);
+
+  const older = render(() => paired);
+  paired = next;
+  const newer = render(() => paired);
+
+  answer(next.reads[0], "new-pairing");
+  await newer;
+  answer(previous.reads[0], "old-pairing");
+  await older;
+  await settle();
+  assert.match(allText(container), /Latest: new-pairing/);
+  assert.doesNotMatch(allText(container), /old-pairing/);
 });

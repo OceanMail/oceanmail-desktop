@@ -10,9 +10,14 @@
 // (no windows.update({ focused: true }), no drawAttention). Moving focus is
 // for the user's own actions only, such as activating the bar (DT-02,
 // lib/status-bar-nav.js).
+//
+// DT-17: when the Station does not answer, the bar keeps the radio reading
+// last read through this pairing, marked with that read's time
+// (lib/last-known.js, models/link-status-bar-model.js).
 
 import { buildLinkStatusBar } from "../models/link-status-bar-model.js";
 import { applyLinkStatusBar } from "../views/link-status-bar-view.js";
+import { readWithLastKnown } from "./last-known.js";
 
 async function readOrNull(read) {
   try {
@@ -35,12 +40,14 @@ export function createStatusBarRefresher({ doc, getClient, online = () => undefi
   return async function refresh() {
     const mine = ++generation;
     const client = await readOrNull(getClient);
-    const link = client ? await readOrNull(() => client.link()) : null;
+    const nowUnix = () => Math.floor(now() / 1000);
+    const read = client ? await readWithLastKnown(client, "link", () => client.link(), { nowUnix }) : null;
     if (mine !== generation) return;
     const bar = buildLinkStatusBar({
-      nowUnix: Math.floor(now() / 1000),
+      nowUnix: nowUnix(),
       online: online(),
-      link
+      link: read ? read.value : null,
+      linkReadAtUnix: read && read.value != null && !read.live ? read.readAtUnix : null
     });
     applyLinkStatusBar(doc, bar);
   };

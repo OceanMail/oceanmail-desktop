@@ -1,6 +1,6 @@
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { mountEmergencyView } from "./emergency-view.js";
+import { EMERGENCY_DISCLAIMER, mountEmergencyView } from "./emergency-view.js";
 
 // Minimal DOM test double (same approach as available-view.test.js) exercises
 // the real view and its event handlers. It verifies control state and the
@@ -246,4 +246,58 @@ test("a rejected compose call shows a visible failure and is not retried", async
   assert.match(result, /^Failed: synthetic compose rejection$/);
   assert.doesNotMatch(result, /Opened native compose/i, "a failure must not read as opened");
   assert.doesNotMatch(result, /Opening native compose/i, "the in-progress text must not linger");
+});
+
+// DT-21 (AUD-02, QS-06): every Emergency surface says OceanMail is not a
+// replacement for official distress systems, in those words.
+const DISCLAIMER_WORDS = /not a replacement for official distress systems/;
+
+test("the disclaimer wording is the DT-21 sentence", () => {
+  assert.equal(
+    EMERGENCY_DISCLAIMER,
+    "OceanMail is not a replacement for official distress systems."
+  );
+});
+
+test("the Emergency view shows the disclaimer in its safety banner before anything is chosen", () => {
+  const { container, calls } = mount();
+  const disclaimer = container.querySelector("#emergency-disclaimer");
+  assert.ok(disclaimer, "the banner must hold the disclaimer element");
+  assert.match(disclaimer.textContent, DISCLAIMER_WORDS);
+  // It sits inside the banner, which comes before the situation buttons.
+  const html = container.innerHTML;
+  const banner = html.indexOf('class="emergency-banner"');
+  assert.ok(banner >= 0, "the safety banner must render");
+  assert.ok(
+    banner < html.indexOf('id="emergency-disclaimer"') &&
+      html.indexOf('id="emergency-disclaimer"') < html.indexOf('id="emergency-templates"'),
+    "the disclaimer must be in the banner, above the situation buttons"
+  );
+  assert.equal(calls.length, 0);
+});
+
+test("the disclaimer survives a re-render after choosing a situation", () => {
+  const { container } = mount();
+  selectSituation(container, 1);
+  assert.match(container.querySelector("#emergency-disclaimer").textContent, DISCLAIMER_WORDS);
+});
+
+test("every Emergency draft carries the disclaimer", () => {
+  const { container } = mount();
+  const count = container.querySelector("#emergency-templates").children.length;
+  for (let index = 0; index < count; index += 1) {
+    const label = selectSituation(container, index);
+    const draft = container.querySelector("#emergency-draft-text").value;
+    assert.match(draft, DISCLAIMER_WORDS, `the ${label} draft must carry the disclaimer`);
+  }
+});
+
+test("the ordinary-email fallback compose body carries the disclaimer", async () => {
+  const { container, calls } = mount();
+  selectSituation(container, 0);
+  await container.querySelector("#emergency-ordinary-btn").listeners.click();
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].plainTextBody, DISCLAIMER_WORDS);
+  // The fallback still opens as ordinary mail first.
+  assert.match(calls[0].plainTextBody, /^THIS IS ORDINARY EMAIL\. It is NOT OceanMail Emergency OMail/);
 });

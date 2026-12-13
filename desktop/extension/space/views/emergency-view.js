@@ -21,6 +21,13 @@
 // connected" was rejected in review as an unsupported claim) — it says only
 // that Desktop itself has no such data available.
 
+// DT-21 (AUD-02, QS-06): every Emergency surface states, in these words, that
+// OceanMail is not a replacement for official distress systems: the Emergency
+// view, its local draft and the ordinary-email fallback compose body. Kept as
+// one string so the surfaces cannot drift apart; the tests pin each surface.
+export const EMERGENCY_DISCLAIMER =
+  "OceanMail is not a replacement for official distress systems.";
+
 const TEMPLATES = [
   { id: "medical", label: "Medical emergency" },
   { id: "fire", label: "Fire / explosion" },
@@ -41,6 +48,7 @@ function draftBody(template) {
     "Describe the situation:\n\n\n" +
     "POSITION: unavailable to OceanMail Desktop\n" +
     "TIME: trusted time unavailable from current Station API\n\n" +
+    `${EMERGENCY_DISCLAIMER}\n` +
     "This is OceanMail Emergency OMail. It does not replace DSC, GMDSS, " +
     "EPIRB, or VHF/MF/HF distress procedures. If in immediate danger, use " +
     "official distress equipment."
@@ -55,6 +63,7 @@ function ordinaryFallbackBody(template) {
     "Describe the situation:\n\n\n" +
     "Position: unavailable to OceanMail Desktop\n" +
     "Time: trusted time unavailable from current Station API\n\n" +
+    `${EMERGENCY_DISCLAIMER}\n` +
     "If you are in immediate danger, use your vessel's official distress " +
     "equipment, not this message."
   );
@@ -68,7 +77,8 @@ export function mountEmergencyView(container) {
   function render() {
     container.innerHTML = `
       <h1>Emergency</h1>
-      <div class="emergency-banner">
+      <div class="emergency-banner" role="note">
+        <p class="emergency-disclaimer" id="emergency-disclaimer"></p>
         OceanMail Emergency OMail does <strong>not</strong> replace DSC, GMDSS,
         EPIRB, VHF/MF/HF distress procedures, satellite distress systems, or
         other regulated maritime safety services. If you are in immediate
@@ -104,6 +114,8 @@ export function mountEmergencyView(container) {
       </button>
       <pre id="emergency-ordinary-result" class="station-result">Not opened yet.</pre>
     `;
+
+    container.querySelector("#emergency-disclaimer").textContent = EMERGENCY_DISCLAIMER;
 
     const templatesEl = container.querySelector("#emergency-templates");
     for (const template of TEMPLATES) {

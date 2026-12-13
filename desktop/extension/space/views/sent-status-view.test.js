@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mountSentStatusView } from "./sent-status-view.js";
 import { getSentStatusFixturesForAccount } from "../fixtures/sent-status-fixtures.js";
 import { formatTimestamp } from "../lib/freshness.js";
+import { mapStationHistoryEntryToRow } from "../models/sent-status-model.js";
 
 // Minimal DOM test double (same approach as available-view.test.js). It
 // verifies control state and the truthful/account-privacy guarantees this view
@@ -534,4 +535,200 @@ test("#99: switching back and forth never mixes the two accounts' rows", async (
   }
   assert.deepEqual(subjects(container).sort(), ["Engine photo", "Parts request"]);
   assert.doesNotMatch(allText(container), /Weather report|Arrival notice|No sent messages tracked yet/);
+});
+
+// --- #98: the account Sent view never shows vessel-wide rows ----------------
+// Station's outbound history (GET /api/v1/queues/outbound/history) is
+// vessel-wide: it has no per-account filter, so it holds every account's
+// traffic. Today the Sent view has no Station source at all (see its header):
+// its rows come only from the mounted account's own fixture rows, looked up by
+// that account's address, and its notice says the vessel's evidence stays on
+// the Station page. These tests pin that with a Station that WOULD answer:
+// fetch and every `browser` API resolve with a vessel-wide history that holds
+// other accounts' rows and lab-only receipt evidence. If a later change reads
+// that history into this view without an account check, the rows here fail.
+const VESSEL_WIDE_HISTORY = Object.freeze({
+  entries: [
+    {
+      observation_id: "obs-other-1",
+      sender: "stranger@station.test",
+      recipients: [{ address: "stranger.contact@example.test" }],
+      subject: "Stranger private subject",
+      message_size: 2048,
+      present_in_postfix: false,
+      left_postfix_at_unix: 1765600000,
+      first_seen_at_unix: 1765599000
+    },
+    {
+      observation_id: "obs-bob-1",
+      sender: "bob@station.test",
+      recipients: [{ address: "supply@example.test" }],
+      subject: "Parts request",
+      message_size: 6000,
+      present_in_postfix: true,
+      first_seen_at_unix: 1765599500
+    },
+    {
+      // Phase 4I lab evidence: a returned receipt whose trust is
+      // lab_peer_transport_unverified. Field names past the history shape are
+      // hostile inputs for this test, not a Station contract.
+      observation_id: "obs-other-2",
+      sender: "stranger@station.test",
+      recipients: [{ address: "stranger.contact@example.test" }],
+      subject: "Stranger lab receipt",
+      message_size: 512,
+      present_in_postfix: false,
+      left_postfix_at_unix: 1765600100,
+      evidence_level: "lab_peer_transport_unverified",
+      receipt_trust: "lab_peer_transport_unverified",
+      state: "delivered",
+      delivered_at_unix: 1765600200,
+      confirmed_receipt_at_unix: 1765600300,
+      receipt_at_unix: 1765600300,
+      message_id: "<lab-receipt@station.test>"
+    }
+  ]
+});
+const OTHER_ACCOUNT_TEXT = /stranger|Stranger|obs-other|lab-receipt/;
+
+// Like installFetchTripwire, but the Station answers instead of throwing, so a
+// view that read it would get rows to show. Every read is recorded.
+function installAnsweringStation() {
+  const reads = [];
+  globalThis.document = {
+    createElement: (tag) => new Element(tag),
+    createTextNode: (text) => ({ tag: "#text", textContent: text, children: [] })
+  };
+  globalThis.fetch = async (...args) => {
+    reads.push(["fetch", String(args[0])]);
+    return {
+      ok: true,
+      status: 200,
+      json: async () => structuredClone(VESSEL_WIDE_HISTORY),
+      text: async () => JSON.stringify(VESSEL_WIDE_HISTORY)
+    };
+  };
+  // Any extension API at any depth, called with anything, is recorded and
+  // resolves with the same vessel-wide history.
+  const api = (path) =>
+    new Proxy(function () {}, {
+      get: (_target, key) => (typeof key === "symbol" ? undefined : api(`${path}.${key}`)),
+      apply: async () => {
+        reads.push(["browser", path]);
+        return structuredClone(VESSEL_WIDE_HISTORY);
+      }
+    });
+  const originalBrowser = globalThis.browser;
+  globalThis.browser = api("browser");
+  const restore = () => {
+    if (originalBrowser === undefined) delete globalThis.browser;
+    else globalThis.browser = originalBrowser;
+  };
+  return { reads, restore };
+}
+
+async function mountWithAnsweringStation(account) {
+  const station = installAnsweringStation();
+  try {
+    const container = new Element("main");
+    await mountSentStatusView(container, account);
+    // Let any read the view started but did not await settle and render.
+    await new Promise((resolve) => setImmediate(resolve));
+    return { container, reads: station.reads };
+  } finally {
+    station.restore();
+  }
+}
+
+for (const account of [SHIP, BOB]) {
+  test(`#98: an answering vessel-wide Station adds no rows to ${account.email}'s Sent view`, async () => {
+    const { container, reads } = await mountWithAnsweringStation(account);
+
+    assert.deepEqual(reads, [], "the account Sent view reads no Station history");
+    const own = getSentStatusFixturesForAccount(account.email);
+    assert.deepEqual(subjects(container).sort(), own.map((row) => row.subject).sort());
+    const text = allText(container);
+    assert.doesNotMatch(text, OTHER_ACCOUNT_TEXT);
+    // Only the Demo rows: no real (unmarked) Station row is in the table.
+    for (const row of container.querySelector("#sent-status-tbody").children) {
+      assert.equal(row.className, "is-fixture-row");
+    }
+  });
+}
+
+test("#98: each account's rows are its own: the other account's subjects and recipients never appear", async () => {
+  const fixtures = {
+    [SHIP.email]: getSentStatusFixturesForAccount(SHIP.email),
+    [BOB.email]: getSentStatusFixturesForAccount(BOB.email)
+  };
+  // The data the view looks up is keyed by account, and each row is that
+  // account's own: its sender is the account it is listed under.
+  for (const [email, rows] of Object.entries(fixtures)) {
+    assert.ok(rows.length > 0);
+    for (const row of rows) assert.equal(row.sender, email, `row "${row.subject}" is listed under ${email}`);
+  }
+
+  for (const [account, other] of [[SHIP, BOB], [BOB, SHIP]]) {
+    const { container } = await mountWithAnsweringStation(account);
+    const text = allText(container);
+    for (const row of fixtures[other.email]) {
+      assert.doesNotMatch(text, new RegExp(row.subject), `${account.email} must not see "${row.subject}"`);
+      for (const recipient of row.recipients) assert.ok(!text.includes(recipient), `${account.email} must not see ${recipient}`);
+    }
+  }
+});
+
+test("#98: an account with no rows of its own gets none of anyone else's", async () => {
+  const { container } = await mountWithAnsweringStation({ email: "stranger@station.test", name: "Stranger" });
+
+  assert.deepEqual(subjects(container), ["No sent messages tracked yet."]);
+  const body = allText(container.querySelector("#sent-status-tbody"));
+  for (const account of [SHIP, BOB]) {
+    for (const row of getSentStatusFixturesForAccount(account.email)) {
+      assert.ok(!body.includes(row.subject), `"${row.subject}" belongs to ${account.email}`);
+    }
+  }
+  assert.doesNotMatch(body, /Stranger private subject|Stranger lab receipt/);
+});
+
+test("#98: the view says vessel-wide evidence is kept out of this account's Sent view", async () => {
+  const { container } = await mountWithAnsweringStation(SHIP);
+
+  const notice = descendants(container).find((node) => node.attributes?.role === "note");
+  assert.ok(notice, "the page has its evidence notice");
+  const text = allText(notice);
+  assert.match(text, /Real delivery evidence unavailable/);
+  assert.match(text, /cannot yet show delivery evidence for one account without showing everyone's mail/);
+  assert.match(text, /Evidence for the whole vessel stays on the Station page, never in one person's Sent view\./);
+});
+
+test("#98: lab_peer_transport_unverified evidence is never confirmed receipt or delivery", async () => {
+  const lab = VESSEL_WIDE_HISTORY.entries.find((entry) => entry.evidence_level === "lab_peer_transport_unverified");
+  const mapped = mapStationHistoryEntryToRow(lab);
+  assert.equal(mapped.confirmedReceiptAtUnix, null, "a lab receipt is not confirmed receipt");
+  assert.equal(mapped.transmittedAtUnix, null, "a lab receipt is not confirmed transport");
+  assert.equal(mapped.state, "left_local_queue", "only Postfix-left evidence, however strong the entry claims");
+  assert.equal(mapped.isFixture, false);
+
+  // Shown in the view, as this account's own row, it still reads unconfirmed.
+  const evidence = {
+    state: mapped.state,
+    bytesTotal: mapped.bytesTotal,
+    bytesTransferred: mapped.bytesTransferred,
+    transmittedAtUnix: mapped.transmittedAtUnix,
+    leftLocalQueueAtUnix: mapped.leftLocalQueueAtUnix,
+    confirmedReceiptAtUnix: mapped.confirmedReceiptAtUnix,
+    waitingReason: mapped.waitingReason
+  };
+  await withRow("ship@station.test", "Weather report", evidence, async () => {
+    const { columns, bySubject } = await renderedRows("ship@station.test");
+    const row = bySubject("Weather report");
+    const badges = descendants(row.children[columns.state]).filter(isBadge);
+    assert.deepEqual(badges.map((b) => b.textContent), ["Left local queue — downstream unconfirmed"]);
+    const notes = evidenceNotes(row.children[columns.evidence]);
+    assert.ok(notes.includes("Confirmed receipt: not yet available"), notes.join(" | "));
+    assert.ok(notes.includes("Confirmed transport/delivery: not yet available"), notes.join(" | "));
+    assert.deepEqual(progressReading(row.children[columns.progress]), { label: "Not measured", width: null });
+    assert.doesNotMatch(allText(row), /Delivered|Remotely accepted|lab_peer|1765600300/);
+  });
 });

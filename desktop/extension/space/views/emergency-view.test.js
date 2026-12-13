@@ -353,3 +353,9 @@ test("the Emergency view renders its page from nodes, with the same headings and
   assert.equal(container.querySelector("#emergency-draft-text").hidden, false);
   assert.equal(container.querySelector("#emergency-select-btn").hidden, false);
 });
+
+test("#68: the source writes no markup", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const src = await readFile(new URL("./emergency-view.js", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
+});

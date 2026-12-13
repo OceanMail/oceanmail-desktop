@@ -2,6 +2,7 @@ import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { mountDashboardView, readDashboardStation, setDashboardPreview } from "./dashboard-view.js";
+import { mountWatchView } from "./watch-view.js";
 
 // Reproduces a stale-async-response race: `renderStationDashboardSection`
 // (space.js) can call this again (the user re-clicks the Watch/Dashboard
@@ -242,4 +243,169 @@ test("the sample preview button re-renders the Dashboard with demo data, and bac
   toggle().listeners.click[0]();
   await new Promise((resolve) => setImmediate(resolve));
   assert.doesNotMatch(text(container), /Demo data/);
+});
+
+// --- #104: overlapping reads resolved out of order -------------------------
+//
+// space.js's renderStationDashboardSection bumps a generation on every call
+// (Watch/Dashboard toggle, re-pairing) and passes `isCurrent` as "my
+// generation is still the newest". `renders()` drives the views the same
+// way, so these tests exercise the guard the page relies on: whichever read
+// resolves last, only the newest render may reach the container.
+
+// A promise whose settlement the test controls.
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+// Lets every already-settled promise callback run (the views await a few
+// times between the read settling and the final write).
+function settle() {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+// A paired client whose every read stays pending until the test settles it:
+// client.reads[0] is the first link() call's read, and so on;
+// client.attemptReads the same for linkAttempts() (Watch only).
+function pendingClient() {
+  const client = { reads: [], attemptReads: [] };
+  const pending = (list) => () => {
+    const read = deferred();
+    list.push(read);
+    return read.promise;
+  };
+  client.link = pending(client.reads);
+  client.linkAttempts = pending(client.attemptReads);
+  return client;
+}
+
+// Mirrors renderStationDashboardSection's generation check.
+function renders(container) {
+  let generation = 0;
+  return (mount, statusClient) => {
+    const mine = ++generation;
+    return mount(container, () => mine === generation, { statusClient });
+  };
+}
+
+test("#104: two overlapping Dashboard reads resolved out of order render only the newer one", async () => {
+  forbidFetch();
+  console.warn = () => {};
+  for (const [olderOutcome, newerOutcome, newerShown, olderShown] of [
+    ["refused", "answered", /Answering \(paired\)/, /Not authorized/],
+    ["answered", "refused", /Not authorized/, /Answering \(paired\)/]
+  ]) {
+    const container = stubDom();
+    const client = pendingClient();
+    const render = renders(container);
+    const outcome = (read, which) =>
+      which === "answered" ? read.resolve(LINK) : read.reject(coded("unauthorized"));
+
+    const older = render(mountDashboardView, client);
+    const newer = render(mountDashboardView, client);
+    assert.equal(client.reads.length, 2, "both reads are in flight at once");
+
+    outcome(client.reads[1], newerOutcome);
+    await newer;
+    assert.match(text(container), newerShown, `${newerOutcome} newer read`);
+
+    outcome(client.reads[0], olderOutcome);
+    await older;
+    await settle();
+    assert.match(text(container), newerShown, "the newer read still shows after the older one resolves");
+    assert.doesNotMatch(text(container), olderShown, "the older read never reaches the page");
+  }
+});
+
+test("#104: two overlapping Dashboard reads resolved in order end on the newer one", async () => {
+  forbidFetch();
+  console.warn = () => {};
+  const container = stubDom();
+  const client = pendingClient();
+  const render = renders(container);
+
+  const older = render(mountDashboardView, client);
+  const newer = render(mountDashboardView, client);
+  client.reads[0].reject(coded("unauthorized"));
+  await older;
+  assert.ok(isLoading(container), "the superseded read leaves the newer render's loading state alone");
+  client.reads[1].resolve(LINK);
+  await newer;
+  assert.match(text(container), /Answering \(paired\)/);
+});
+
+test("#104: toggling Watch then Dashboard: a late Watch read never replaces the Dashboard", async () => {
+  forbidFetch();
+  console.warn = () => {};
+  const container = stubDom();
+  const client = pendingClient();
+  const render = renders(container);
+
+  const watch = render(mountWatchView, client);
+  const dashboard = render(mountDashboardView, client);
+
+  client.reads[1].resolve(LINK);
+  await dashboard;
+  assert.match(text(container), /Answering \(paired\)/);
+
+  client.reads[0].resolve({ ...LINK, transport_recorder_present: false, remote_systems: [], radio: { observer: "not_configured" } });
+  client.attemptReads[0].resolve([]);
+  await watch;
+  await settle();
+  assert.equal(container.children[0].tag, "div", "still the Dashboard's heading row");
+  assert.equal(container.children[0].children[0].textContent, "Dashboard");
+  assert.ok(!descendants(container).some((node) => node.className === "watch-view"), "no Watch content");
+});
+
+test("#104: re-pairing: a late read from the previous pairing never replaces the new pairing's Dashboard", async () => {
+  forbidFetch();
+  console.warn = () => {};
+  const container = stubDom();
+  const previous = pendingClient();
+  const next = pendingClient();
+  let paired = previous;
+  const render = renders(container);
+
+  const older = render(mountDashboardView, () => paired);
+  paired = next;
+  const newer = render(mountDashboardView, () => paired);
+
+  next.reads[0].resolve(LINK);
+  await newer;
+  previous.reads[0].reject(coded("unauthorized"));
+  await older;
+  await settle();
+  assert.match(text(container), /Answering \(paired\)/);
+  assert.doesNotMatch(text(container), /Not authorized/);
+});
+
+test("#104: a sample-preview re-render that a toggle supersedes never overwrites the newer render", async () => {
+  forbidFetch();
+  console.warn = () => {};
+  const container = stubDom();
+  const client = pendingClient();
+  const render = renders(container);
+
+  const first = render(mountDashboardView, client);
+  client.reads[0].resolve(LINK);
+  await first;
+  const toggle = descendants(container).find((node) => node.attributes?.["data-action"] === "toggle-preview");
+  toggle.listeners.click[0]();
+  assert.equal(client.reads.length, 2, "the preview re-render reads again, under the first render's generation");
+
+  const newer = render(mountDashboardView, client);
+  client.reads[2].reject(coded("unauthorized"));
+  await newer;
+  assert.match(text(container), /Not authorized/);
+
+  client.reads[1].resolve(LINK);
+  await settle();
+  assert.match(text(container), /Not authorized/, "the superseded preview render stays out");
+  assert.doesNotMatch(text(container), /Answering \(paired\)/);
 });

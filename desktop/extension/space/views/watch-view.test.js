@@ -542,3 +542,158 @@ test("Station tile: answering or not answering, never a live-link word, in every
     assert.doesNotMatch(`${shown} ${sub}`, /reachable|online|connected|contact/i, value);
   }
 });
+
+// --- #104: overlapping reads resolved out of order -------------------------
+//
+// space.js's renderStationDashboardSection bumps a generation on every call
+// (Watch/Dashboard toggle, re-pairing) and passes `isCurrent` as "my
+// generation is still the newest". `renders()` drives Watch the same way:
+// whichever read resolves last, only the newest render may reach the page.
+
+// A promise whose settlement the test controls.
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function settle() {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+// A paired client whose reads stay pending until the test settles them:
+// client.reads[i] is the i-th render's { link, attempts } pair.
+function pendingClient() {
+  const client = { reads: [] };
+  client.link = () => {
+    const read = { link: deferred(), attempts: null };
+    client.reads.push(read);
+    return read.link.promise;
+  };
+  client.linkAttempts = () => {
+    const read = client.reads[client.reads.length - 1];
+    read.attempts = deferred();
+    return read.attempts.promise;
+  };
+  return client;
+}
+
+// Mirrors renderStationDashboardSection's generation check.
+function renders(container) {
+  let generation = 0;
+  return (statusClient) => {
+    const mine = ++generation;
+    return mountWatchView(container, () => mine === generation, { statusClient });
+  };
+}
+
+// One read's answer, told apart by the remote system's name.
+function answer(read, remote) {
+  read.link.resolve({ ...LINK, remote_systems: [{ ...LINK.remote_systems[0], remote_system: remote }] });
+  read.attempts.resolve(ATTEMPTS.map((a) => ({ ...a, remote_system: remote })));
+}
+
+function refuse(read) {
+  read.link.reject(codeError("unauthorized"));
+  read.attempts.reject(codeError("unauthorized"));
+}
+
+test("#104: two overlapping Watch reads resolved out of order render only the newer one", async () => {
+  forbidFetch();
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    const container = mountPoint();
+    const client = pendingClient();
+    const render = renders(container);
+
+    const older = render(client);
+    const newer = render(client);
+    assert.equal(client.reads.length, 2, "both renders' reads are in flight at once");
+
+    answer(client.reads[1], "newer-shore");
+    await newer;
+    assert.match(allText(container), /Latest: newer-shore/);
+
+    answer(client.reads[0], "older-shore");
+    await older;
+    await settle();
+    assert.match(allText(container), /Latest: newer-shore/, "the newer read still shows after the older one resolves");
+    assert.doesNotMatch(allText(container), /older-shore/, "the older read never reaches the page");
+    assert.equal(stateOf(container), "ok");
+  } finally {
+    console.warn = warn;
+  }
+});
+
+test("#104: a late refusal from a superseded Watch read never replaces the newer answer, nor the reverse", async () => {
+  forbidFetch();
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    for (const newerRefused of [false, true]) {
+      const container = mountPoint();
+      const client = pendingClient();
+      const render = renders(container);
+
+      const older = render(client);
+      const newer = render(client);
+      if (newerRefused) refuse(client.reads[1]);
+      else answer(client.reads[1], "newer-shore");
+      await newer;
+      const expected = newerRefused ? "unauthorized" : "ok";
+      assert.equal(stateOf(container), expected);
+
+      if (newerRefused) answer(client.reads[0], "older-shore");
+      else refuse(client.reads[0]);
+      await older;
+      await settle();
+      assert.equal(stateOf(container), expected, `newer ${expected} stays after the older read resolves`);
+      assert.doesNotMatch(allText(container), /older-shore/);
+    }
+  } finally {
+    console.warn = warn;
+  }
+});
+
+test("#104: two overlapping Watch reads resolved in order end on the newer one", async () => {
+  forbidFetch();
+  const container = mountPoint();
+  const client = pendingClient();
+  const render = renders(container);
+
+  const older = render(client);
+  const newer = render(client);
+  answer(client.reads[0], "older-shore");
+  await older;
+  assert.ok(isLoading(container), "the superseded read leaves the newer render's loading state alone");
+  answer(client.reads[1], "newer-shore");
+  await newer;
+  assert.match(allText(container), /Latest: newer-shore/);
+  assert.doesNotMatch(allText(container), /older-shore/);
+});
+
+test("#104: re-pairing: a late read from the previous pairing never replaces the new pairing's Watch", async () => {
+  forbidFetch();
+  const container = mountPoint();
+  const previous = pendingClient();
+  const next = pendingClient();
+  let paired = previous;
+  const render = renders(container);
+
+  const older = render(() => paired);
+  paired = next;
+  const newer = render(() => paired);
+
+  answer(next.reads[0], "new-pairing");
+  await newer;
+  answer(previous.reads[0], "old-pairing");
+  await older;
+  await settle();
+  assert.match(allText(container), /Latest: new-pairing/);
+  assert.doesNotMatch(allText(container), /old-pairing/);
+});

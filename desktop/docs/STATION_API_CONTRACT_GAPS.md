@@ -62,9 +62,12 @@ without the permission is 403), on top of the loopback Host/Origin guard (Statio
 The loopback listener also serves the authenticated route set listed below
 (each route checks its own permission) and the M0 operator web UI page, which
 grants nothing. Loopback is not authorization: Desktop makes no unauthenticated
-Station read as a data source (#110). `Implemented.health()`/`station()` in
-`extension/station/station-client.js` remain only for the opt-in development
-panel; since #116, `station()` there answers 401 without a credential. Station's `capabilities.api_authentication` still reports `false` at
+Station read as a data source (#110). `Implemented.health()` in
+`extension/station/station-client.js` remains only for the Station page's
+opt-in development panel. The panel's identity read (`GET /api/v1/station`)
+was removed in #177, because since Station #116 it answers 401 without a
+credential; the panel reads health only and states a refusal in words
+("Station refused this computer (401)"), not as a Station error. Station's `capabilities.api_authentication` still reports `false` at
 9971fca; Desktop does not read that flag as a claim either way.
 
 ### TLS LAN listener route set (at 9971fca)

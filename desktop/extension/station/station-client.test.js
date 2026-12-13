@@ -46,24 +46,19 @@ test("Implemented.health uses the default base URL when none is given", async ()
   assert.equal(requestedUrl, "http://127.0.0.1:8080/api/v1/health");
 });
 
-test("Implemented.station calls GET /api/v1/station", async () => {
-  let requestedUrl;
-  globalThis.fetch = async (url) => {
-    requestedUrl = url;
-    return { ok: true, status: 200, json: async () => ({ name: "station" }) };
-  };
-
-  const result = await Implemented.station("http://127.0.0.1:8080");
-
-  assert.equal(requestedUrl, "http://127.0.0.1:8080/api/v1/station");
-  assert.deepEqual(result, { name: "station" });
+// #177: since Station #116, GET /api/v1/station needs a station_status_read
+// credential and answers 401 without one, so the unauthenticated identity
+// read is gone.
+test("Implemented has no unauthenticated identity read", () => {
+  assert.equal(Implemented.station, undefined);
 });
 
 // #110: the queue, queue history, queue observer and storage security
-// loopback reads had no caller and are gone. Only the two development reads
-// used by the Station page's opt-in development panel remain.
-test("Implemented keeps only the development health and identity reads", () => {
-  assert.deepEqual(Object.keys(Implemented).sort(), ["health", "station"]);
+// loopback reads had no caller and are gone, and the identity read went in
+// #177. Only the development health read used by the Station page's opt-in
+// development panel remains.
+test("Implemented keeps only the development health read", () => {
+  assert.deepEqual(Object.keys(Implemented), ["health"]);
 });
 
 // #110: the paired device client is the normal path. The only non-test
@@ -96,6 +91,15 @@ test("Implemented.health throws with the HTTP status on a non-ok response", asyn
   );
 });
 
+test("Implemented.health's HTTP error carries the status, so a 401 can be stated in words", async () => {
+  mockFetch(401, {});
+
+  await assert.rejects(
+    () => Implemented.health("http://127.0.0.1:8080"),
+    (err) => err.status === 401 && /HTTP 401/.test(err.message)
+  );
+});
+
 test("Implemented.health bounds its request with an AbortSignal so a hung Station cannot hang the caller forever", async () => {
   let requestedSignal;
   globalThis.fetch = async (url, options) => {
@@ -117,7 +121,7 @@ test("Implemented.health surfaces a clear timeout message instead of a raw Abort
 
   await assert.rejects(
     () => Implemented.health("http://127.0.0.1:8080"),
-    /did not respond within \d+ms/
+    (err) => err.code === "timeout" && /did not respond within \d+ms/.test(err.message)
   );
 });
 

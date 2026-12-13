@@ -10,6 +10,7 @@
 
 import { Implemented } from "../../station/station-client.js";
 import { formatEvidenceTrail, formatLinkStatus } from "./link-status-format.js";
+import { readWithLastKnown, lastKnownNote } from "../lib/last-known.js";
 
 // `statusClient` is an authenticated Station client exposing link() and
 // messageEvidenceByMessageId(), or a function returning the current one (or
@@ -99,14 +100,18 @@ const NO_AUTH_MESSAGE =
   "Pair this computer with the Station above first. A Station admin must " +
   "also grant the permission this needs.";
 
-function errorText(err) {
+// `notFound` is what a 404 means for this read: the evidence lookup's 404 is
+// "no record for that Message-ID"; for the link read it means the Station
+// does not offer the read at all (#90).
+function errorText(err, notFound = "Station does not offer this read (404). It may need an update.") {
   switch (err && err.code) {
     case "unauthorized": return "Station refused the credential (401).";
     case "forbidden": return "This credential lacks the required Station permission (403).";
-    case "not_found": return "Station has no record for that Message-ID.";
+    case "not_found": return notFound;
+    case "rate_limited": return "Station is busy; try again shortly (429).";
     case "invalid_argument": return "Enter a Message-ID.";
     case "invalid_response": return "Station response failed validation; nothing shown.";
-    case "connection_failed": return "Station not reachable.";
+    case "connection_failed": return "Station not answering.";
     default: return "Station unavailable.";
   }
 }
@@ -127,11 +132,20 @@ function mountLinkPanels(container, statusClientOrGetter) {
     if (!statusClient) { linkEl.textContent = NO_AUTH_MESSAGE; return; }
     const generation = ++linkGeneration;
     linkEl.textContent = "Checking...";
+    // DT-17: an unreachable Station leaves the last link status read through
+    // this pairing on screen, with its read time (lib/last-known.js).
+    const result = await readWithLastKnown(statusClient, "link", () => statusClient.link());
+    if (generation !== linkGeneration) return;
     try {
-      const link = await statusClient.link();
-      if (generation === linkGeneration) linkEl.textContent = formatLinkStatus(link);
+      if (result.live) {
+        linkEl.textContent = formatLinkStatus(result.value);
+      } else if (result.value != null) {
+        linkEl.textContent = `${errorText(result.error)}\n${lastKnownNote(result.readAtUnix)}\n\n${formatLinkStatus(result.value)}`;
+      } else {
+        linkEl.textContent = errorText(result.error);
+      }
     } catch (err) {
-      if (generation === linkGeneration) linkEl.textContent = errorText(err);
+      linkEl.textContent = errorText(err);
     }
   });
 
@@ -144,7 +158,7 @@ function mountLinkPanels(container, statusClientOrGetter) {
       const trail = await statusClient.messageEvidenceByMessageId(midInput.value.trim());
       if (generation === evidenceGeneration) evidenceEl.textContent = formatEvidenceTrail(trail);
     } catch (err) {
-      if (generation === evidenceGeneration) evidenceEl.textContent = errorText(err);
+      if (generation === evidenceGeneration) evidenceEl.textContent = errorText(err, "Station has no record for that Message-ID.");
     }
   });
 

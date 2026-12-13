@@ -18,10 +18,15 @@
 // density toggle). It never renders navigation between pages/accounts;
 // that is exclusively the native Spaces toolbar's and native folder pane's
 // job.
+//
+// One exception, for review only: `?page=preview` mounts the Desktop preview
+// (views/preview-shell.js), a page-local list of links to every preview
+// screen. It is reached from a link on the Station page, not from the native
+// Spaces toolbar, and it does not replace any native destination.
 
-import { Implemented } from "../station/station-client.js";
 import { createPreferencesStore, createInMemoryStorageArea } from "./lib/preferences.js";
-import { formatFreshness } from "./lib/freshness.js";
+import { createStatusBarRefresher } from "./lib/status-bar-refresh.js";
+import { openDashboard, listenForOpenDashboard, STATUS_BAR_CHANNEL } from "./lib/status-bar-nav.js";
 import { mountAvailableView } from "./views/available-view.js";
 import { mountSentStatusView } from "./views/sent-status-view.js";
 import { mountDashboardView } from "./views/dashboard-view.js";
@@ -29,15 +34,26 @@ import { mountEmergencyView } from "./views/emergency-view.js";
 import { mountWatchView } from "./views/watch-view.js";
 import { mountStationView } from "./views/station-view.js";
 import { mountWelcomeView } from "./views/welcome-view.js";
+import { mountStationPreview } from "./views/station-preview-view.js";
 import { mountStationPairing } from "./views/station-pairing-view.js";
+import { mountNotificationSettingsView } from "./views/notification-settings-view.js";
 import { createPairingService } from "../station/pairing-service.js";
+import {
+  BUILT_IN_SCREENS,
+  loadStationPreviewScreens,
+  mountPreviewShell,
+  orderScreens
+} from "./views/preview-shell.js";
 
 const PAGE_TITLES = {
+  preview: "Desktop preview",
   available: "Available",
   sent: "Sent status",
   station: "Station",
   emergency: "Emergency",
-  welcome: "Welcome"
+  welcome: "Welcome",
+  settings: "Notifications",
+  "station-preview": "Station preview"
 };
 
 const storageArea =
@@ -60,6 +76,13 @@ const account = queryParams.has("account")
 let dashboardSectionGeneration = 0;
 // Paired device client for the Station page, or null (see mountStationPage).
 let deviceClient = null;
+// Background work never steals focus (DT-13): the refresh only rewrites the
+// bar in place; see lib/status-bar-refresh.js.
+const refreshStatusPill = createStatusBarRefresher({
+  doc: document,
+  getClient: statusBarClient,
+  online: () => (typeof navigator !== "undefined" ? navigator.onLine : undefined)
+});
 
 init();
 
@@ -93,7 +116,9 @@ async function init() {
 
 async function mountPage() {
   const root = document.getElementById("page-root");
-  if (page === "available") {
+  if (page === "preview") {
+    await mountPreviewPage(root);
+  } else if (page === "available") {
     mountAvailableView(root, requireAccount());
   } else if (page === "sent") {
     await mountSentStatusView(root, requireAccount());
@@ -101,9 +126,70 @@ async function mountPage() {
     mountWelcomeView(root, { closePage: closeThisTab });
   } else if (page === "emergency") {
     mountEmergencyView(root);
+  } else if (page === "settings") {
+    // Notification categories (DT-15). Page-local settings, not navigation.
+    await mountNotificationSettingsView(root, preferences);
+  } else if (page === "station-preview") {
+    // Desktop preview: Station screens on sample data only. `#link`,
+    // `#evidence` or `#approvals` picks the screen.
+    const preview = mountStationPreview(root, {
+      screen: window.location.hash.slice(1),
+      onScreenChange: (id) => history.replaceState(null, "", `#${id}`)
+    });
+    window.addEventListener("hashchange", () => preview.show(window.location.hash.slice(1)));
   } else {
     await mountStationPage(root);
   }
+}
+
+// Desktop preview: every preview screen behind one page-local list of links
+// (views/preview-shell.js). The URL hash names the screen.
+async function mountPreviewPage(root) {
+  const station = await loadStationPreviewScreens();
+  if (station.status === "missing") {
+    console.info("[OceanMail] Station preview screens not in this build:", station.error);
+  }
+  const shell = mountPreviewShell(root, {
+    screens: orderScreens(BUILT_IN_SCREENS, station.screens),
+    hash: window.location.hash,
+    onNavigate: (id) => history.replaceState(null, "", `#${id}`)
+  });
+  window.addEventListener("hashchange", () => {
+    if (window.location.hash.slice(1) !== shell.current()) shell.show(window.location.hash, { focus: true });
+  });
+  await shell.ready;
+}
+
+// Opens the Desktop preview in a new tab. A plain link is the fallback
+// outside Thunderbird.
+function wirePreviewLink(root) {
+  const link = root.querySelector("#open-preview");
+  if (!link) return;
+  link.addEventListener("click", async (event) => {
+    if (typeof browser === "undefined" || !browser.tabs) return;
+    event.preventDefault();
+    try {
+      await browser.tabs.create({ url: browser.runtime.getURL("space/index.html?page=preview") });
+    } catch (err) {
+      console.error("[OceanMail] failed to open Desktop preview:", err);
+    }
+  });
+}
+
+// Opens another OceanMail page (`?page=<name>`) in a new tab. A plain link
+// is the fallback outside Thunderbird.
+function wirePageLink(root, selector, name) {
+  const link = root.querySelector(selector);
+  if (!link) return;
+  link.addEventListener("click", async (event) => {
+    if (typeof browser === "undefined" || !browser.tabs) return;
+    event.preventDefault();
+    try {
+      await browser.tabs.create({ url: browser.runtime.getURL(`space/index.html?page=${name}`) });
+    } catch (err) {
+      console.error(`[OceanMail] failed to open ${name} page:`, err);
+    }
+  });
 }
 
 // Closes the tab this page is in (the first-run welcome tab).
@@ -140,7 +226,13 @@ async function mountStationPage(root) {
     <div id="station-section"></div>
     <hr class="section-divider" />
     <div id="station-dashboard-section"></div>
+    <p class="gap-note"><a id="open-preview" href="index.html?page=preview" target="_blank" rel="noopener">Open the Desktop preview</a>:
+      every preview screen in one place, most of them on sample data.</p>
+    <p class="gap-note"><a id="open-settings" href="index.html?page=settings" target="_blank" rel="noopener">Notification settings</a>:
+      choose which notices OceanMail shows on this computer.</p>
   `;
+  wirePreviewLink(root);
+  wirePageLink(root, "#open-settings", "settings");
   // ADR-013 device client, set by the pairing card once paired/restored.
   // Module-level so the Dashboard mount (renderStationDashboardSection) reads
   // through the same paired client.
@@ -160,6 +252,7 @@ async function mountStationPage(root) {
       onClient: (client) => {
         if (client === deviceClient) return;
         deviceClient = client;
+        refreshStatusPill().catch(() => {});
         // Results shown so far belong to the previous Station (or to none).
         stationView.resetLinkPanels();
         if (dashboardSectionGeneration > 0) {
@@ -189,7 +282,7 @@ async function renderStationDashboardSection() {
   if (prefs.watchMode) {
     await mountWatchView(container, isCurrent, { statusClient: () => deviceClient });
   } else {
-    await mountDashboardView(container, isCurrent);
+    await mountDashboardView(container, isCurrent, { statusClient: () => deviceClient });
   }
 }
 
@@ -262,57 +355,63 @@ function wireTopbar() {
 }
 
 // ---------------------------------------------------------------------------
-// Persistent status pill
+// Persistent link status bar
 //
-// Truthfulness corrections (PR #7 review):
+// Five fields (models/link-status-bar-model.js): Station, Internet, Radio,
+// Grid, queued count. Station says how the paired device client's
+// /api/v1/link read went (#69); Radio comes from that read. A read that fails or is not possible (not paired) leaves
+// the field "not reported", never filled in.
 //  - navigator.onLine is device/OS network-availability, not verified
-//    Internet reachability — labeled "unverified", never a confident "Online".
-//  - GRID freshness must never be derived from the Postfix queue-observer's
-//    observed_at_unix; Station exposes no Grid/link freshness at all, so
-//    this always reads an explicit gap until such an endpoint exists.
-//  - The queue-observer count/freshness is shown as its own honestly-labeled
-//    segment, never blended into "GRID".
+//    Internet reachability: "unverified", never a confident "Online".
+//  - Grid reads "not reported": Station serves no Grid freshness field.
+//  - Queued reads "not reported": the outbound queue route needs a
+//    StationStatusRead credential, and there are no unauthenticated
+//    loopback reads (#81).
 // ---------------------------------------------------------------------------
 
+// DT-02: the bar is one button (Tab reaches it; Enter or Space activates
+// it) that opens the Dashboard (lib/status-bar-nav.js).
 function wireStatusPill() {
+  const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel(STATUS_BAR_CHANNEL) : null;
+  if (channel && page === "station") listenForOpenDashboard(channel, document);
   document.getElementById("status-pill").addEventListener("click", async () => {
     try {
-      const spaces = await browser.spaces.query({ name: "oceanmail_station", isSelfOwned: true });
-      if (spaces[0]) {
-        await browser.spaces.open(spaces[0].id);
-      }
+      await openDashboard({ page, doc: document, openStationSpace, channel });
     } catch (err) {
-      console.error("[OceanMail] failed to open Station space:", err);
+      console.error("[OceanMail] failed to open the Dashboard:", err);
     }
   });
 }
 
-async function refreshStatusPill() {
-  const internetDot = document.getElementById("status-dot-internet");
-  const internetLabel = document.getElementById("status-label-internet");
-  const online = typeof navigator !== "undefined" ? navigator.onLine : true;
-  internetDot.className = `status-dot ${online ? "is-neutral" : "is-down"}`;
-  internetLabel.textContent = online ? "Internet: unverified" : "Internet: offline";
-
-  const stationDot = document.getElementById("status-dot-station");
-  const stationLabel = document.getElementById("status-label-station");
-  const gridLabel = document.getElementById("status-label-grid");
-  const queueLabel = document.getElementById("status-label-queue");
-
-  // GRID/link freshness has no Station API yet — always an explicit gap,
-  // regardless of Station reachability or queue-observer freshness.
-  gridLabel.textContent = "Grid: not reported";
-
-  try {
-    const [, outboundQueue] = await Promise.all([Implemented.health(), Implemented.outboundQueue()]);
-    stationDot.className = "status-dot is-ok";
-    stationLabel.textContent = "Station: reachable";
-    const now = Math.floor(Date.now() / 1000);
-    const entryCount = (outboundQueue.entries || []).length;
-    queueLabel.textContent = `Queue: ${entryCount} in Postfix (${formatFreshness(now, outboundQueue.observed_at_unix)})`;
-  } catch {
-    stationDot.className = "status-dot is-down";
-    stationLabel.textContent = "Station: unreachable";
-    queueLabel.textContent = "Queue: not observed";
+async function openStationSpace() {
+  const spaces = await browser.spaces.query({ name: "oceanmail_station", isSelfOwned: true });
+  if (spaces[0]) {
+    await browser.spaces.open(spaces[0].id);
   }
 }
+
+// On the Station page the pairing card supplies the client (deviceClient).
+// Other pages restore the saved pairing once, read-only, just for this bar.
+// The result (or null) is cached for the life of the page, so a pairing made
+// or forgotten in another tab shows up here only after a reload.
+let statusBarClientPromise = null;
+function statusBarClient() {
+  if (page === "station") return Promise.resolve(deviceClient);
+  if (!statusBarClientPromise) {
+    statusBarClientPromise = (async () => {
+      if (typeof browser === "undefined" || !browser.oceanmailStationTrust || !browser.permissions) return null;
+      const service = createPairingService({
+        storage: browser.storage.local,
+        idb: indexedDB,
+        permissions: browser.permissions,
+        trust: browser.oceanmailStationTrust,
+        fetchImpl: (...args) => fetch(...args),
+        subtle: crypto.subtle
+      });
+      const restored = await service.restore();
+      return restored && restored.client ? restored.client : null;
+    })().catch(() => null);
+  }
+  return statusBarClientPromise;
+}
+

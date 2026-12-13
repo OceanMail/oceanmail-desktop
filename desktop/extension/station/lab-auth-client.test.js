@@ -131,7 +131,7 @@ test("lab adapter status routes send the bearer header, validate and map errors"
   };
   const client = createLabAuthClient(config);
   assert.equal((await client.link()).remote_systems[0].remote_system, "stationb");
-  assert.equal((await client.messageEvidenceByMessageId("<m@a.test>")).steps.length, 8);
+  assert.equal((await client.messageEvidenceByMessageId("<m@a.test>")).steps.length, 9);
   assert.equal(seen[1], "http://127.0.0.1:8080/api/v1/messages/evidence?message_id=%3Cm%40a.test%3E");
   await assert.rejects(client.messageEvidenceByMessageId("<missing@a.test>"), { code: "not_found" });
   await assert.rejects(client.linkAttempts({ remoteSystem: "b", limit: 5 }), { code: "forbidden" });

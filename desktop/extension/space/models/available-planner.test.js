@@ -364,3 +364,65 @@ test("invalid move directions cannot corrupt selected work", () => {
     assert.deepEqual(p.getOrderedSelection(), ["m1", "m2"]);
   }
 });
+
+test("with no budget source the planner reports unknown budget, applies no cap and has no credit to approve", () => {
+  for (const budget of [null, undefined]) {
+    const p = createAvailablePlanner({ rows: baseRows(), budget });
+    p.toggleBodySelect("m1");
+    assert.equal(p.setAttachmentRepresentation("m2", "medium").ok, true, "no unseen figure refuses a plan");
+    p.toggleBodySelect("m4");
+    p.approveCredit(true);
+    const agg = p.aggregate();
+    assert.equal(agg.budgetKnown, false);
+    assert.equal(agg.selectedCount, 3);
+    assert.equal(agg.selectedBytes, 420 + 21000 + 7000);
+    assert.equal(agg.estimatedSeconds, 2 + 35 + 18);
+    for (const key of ["includedRemainingBytes", "projectedRemainingIncludedBytes", "creditNeededBytes", "availableCreditBytes", "withinHardCapacity"]) {
+      assert.equal(agg[key], null, `${key} is null, not an invented figure`);
+    }
+    assert.equal(agg.requiresApproval, false);
+    assert.equal(agg.creditApproved, false);
+  }
+});
+
+test("aggregate counts selected work items, including attachment-only work", () => {
+  const p = planner();
+  assert.equal(p.aggregate().selectedCount, 0);
+  p.toggleBodySelect("m1");
+  p.setAttachmentRepresentation("m2", "preview");
+  assert.equal(p.aggregate().selectedCount, 2);
+  assert.equal(p.aggregate().budgetKnown, true);
+  p.toggleBodySelect("m1");
+  assert.equal(p.aggregate().selectedCount, 1);
+});
+
+test("DT-04: selection order is transfer order, and clearing one renumbers the rest", () => {
+  const p = createAvailablePlanner({
+    rows: ["a", "b", "c", "d"].map((id, index) => ({
+      id, sender: "s", subject: id, bodyBytes: 10, bodySeconds: 1, freshnessUnix: index,
+      eligible: true, blockedReason: null, attachment: null
+    })),
+    budget: null
+  });
+  const orders = () => p.getRows().map((row) => row.order);
+  // Ticked c, a, d: numbers follow tick order, not list order.
+  p.toggleBodySelect("c");
+  p.toggleBodySelect("a");
+  p.toggleBodySelect("d");
+  assert.deepEqual(p.getOrderedSelection(), ["c", "a", "d"]);
+  assert.deepEqual(orders(), [2, null, 1, 3]);
+  // Clearing number 1 moves everyone after it up one, with no gap.
+  p.toggleBodySelect("c");
+  assert.deepEqual(orders(), [1, null, null, 2]);
+  // A new or re-ticked selection joins the end.
+  p.toggleBodySelect("b");
+  p.toggleBodySelect("c");
+  assert.deepEqual(p.getOrderedSelection(), ["a", "d", "b", "c"]);
+  assert.deepEqual(orders(), [1, 3, 4, 2]);
+  // Hold also leaves the order and renumbers the rest.
+  p.toggleHold("d");
+  assert.deepEqual(orders(), [1, 2, 3, null]);
+  // Numbers are always 1..n with no gaps or repeats.
+  const numbers = orders().filter((order) => order !== null).sort((x, y) => x - y);
+  assert.deepEqual(numbers, [1, 2, 3]);
+});

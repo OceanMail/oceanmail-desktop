@@ -149,6 +149,37 @@ export function sortForDisplay(rows) {
   });
 }
 
+// User-facing wording for each lifecycle state (DT-09; source
+// 0.1-prototype@5761fdf:docs/USER-INTERFACE-DESIGN.md:133, "Successful
+// local submission is not equivalent to remote delivery").
+//
+// "queued" means the Station has accepted the message into its outbound
+// queue and nothing more, so it reads "Queued at Station" — never "Sent",
+// which in a mail client reads as "it went out", and never "Delivered".
+// Only the "delivered" state, which needs delivery evidence, may say
+// "Delivered", and no state is labelled plain "Sent". The wording of the
+// compose button itself is a separate, still-open owner question (Q8) and
+// is not decided here. sent-status-model.test.js guards these rules.
+export const SENT_STATE_LABEL = Object.freeze({
+  queued: "Queued at Station",
+  transmitting: "Transmitting",
+  left_local_queue: "Left local queue — downstream unconfirmed",
+  remote_accepted: "Remotely accepted — receipt unconfirmed",
+  delivered: "Delivered",
+  failed: "Failed",
+  cancelled: "Cancelled",
+  unknown: "Unknown / unconfirmed"
+});
+
+/**
+ * @param {SentStatusRow["state"]} state
+ * @returns {string} the label shown for a state; an unrecognised state reads
+ *   as unknown rather than echoing a raw value that might overstate it
+ */
+export function sentStateLabel(state) {
+  return SENT_STATE_LABEL[state] ?? SENT_STATE_LABEL.unknown;
+}
+
 const VALID_NEXT_ACTIONS_BY_STATE = {
   queued: ["cancel"],
   transmitting: [],

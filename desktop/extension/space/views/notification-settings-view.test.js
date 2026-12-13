@@ -1,0 +1,144 @@
+import { afterEach, test } from "node:test";
+import assert from "node:assert/strict";
+import { mountNotificationSettingsView } from "./notification-settings-view.js";
+import { createPreferencesStore, createInMemoryStorageArea } from "../lib/preferences.js";
+
+// STATIC / UNIT: a minimal DOM double checks the DT-15 settings page: one
+// labelled checkbox per category, Grid status on by default, Emergency
+// locked on, and that a change is saved (or rolled back when saving fails).
+// Not layout or Thunderbird behaviour.
+const originalDocument = globalThis.document;
+afterEach(() => { globalThis.document = originalDocument; });
+
+class Node {
+  constructor(tag) {
+    this.tag = tag; this.children = []; this.attributes = {}; this.listeners = {};
+    this.textContent = ""; this.className = ""; this.checked = false; this.disabled = false;
+  }
+  appendChild(child) { this.children.push(child); return child; }
+  replaceChildren() { this.children = []; }
+  setAttribute(key, value) { this.attributes[key] = value; }
+  addEventListener(name, fn) { this.listeners[name] = fn; }
+}
+
+function all(node) { return [node, ...node.children.flatMap(all)]; }
+const checkboxes = (root) => all(root).filter((n) => n.tag === "input" && n.attributes.type === "checkbox");
+const box = (root, id) => checkboxes(root).find((n) => n.attributes.id === `notify-${id}`);
+const status = (root) => all(root).find((n) => n.attributes.role === "status");
+
+async function mount(store = createPreferencesStore(createInMemoryStorageArea())) {
+  globalThis.document = { createElement: (tag) => new Node(tag) };
+  const root = new Node("div");
+  await mountNotificationSettingsView(root, store);
+  return { root, store };
+}
+
+test("each category has a checkbox with a label and a description", async () => {
+  const { root } = await mount();
+  const boxes = checkboxes(root);
+  assert.deepEqual(boxes.map((b) => b.attributes.id), ["notify-emergency", "notify-grid-status", "notify-arrival", "notify-weather"]);
+  for (const b of boxes) {
+    const id = b.attributes.id;
+    const label = all(root).find((n) => n.tag === "label" && n.attributes.for === id);
+    assert.ok(label && label.textContent, `${id} has a label`);
+    const desc = all(root).find((n) => n.attributes.id === b.attributes["aria-describedby"]);
+    assert.ok(desc && desc.textContent, `${id} has a description`);
+  }
+  assert.ok(all(root).some((n) => n.tag === "legend" && n.textContent === "Notification categories"));
+});
+
+test("on a fresh profile Grid status is on", async () => {
+  const { root } = await mount();
+  assert.equal(box(root, "grid-status").checked, true);
+});
+
+test("Emergency is shown checked and cannot be changed", async () => {
+  const { root } = await mount();
+  const emergency = box(root, "emergency");
+  assert.equal(emergency.checked, true);
+  assert.equal(emergency.disabled, true);
+  assert.equal(emergency.listeners.change, undefined);
+  assert.match(all(root).map((n) => n.textContent).join("\n"), /always on/);
+});
+
+test("the page shows what is saved", async () => {
+  const storageArea = createInMemoryStorageArea({ notifyGridStatus: false, notifyWeather: false });
+  const { root } = await mount(createPreferencesStore(storageArea));
+  assert.equal(box(root, "grid-status").checked, false);
+  assert.equal(box(root, "weather").checked, false);
+  assert.equal(box(root, "arrival").checked, true);
+});
+
+test("unticking a category saves it and says so", async () => {
+  const storageArea = createInMemoryStorageArea();
+  const { root } = await mount(createPreferencesStore(storageArea));
+  const grid = box(root, "grid-status");
+  grid.checked = false;
+  await grid.listeners.change();
+  assert.deepEqual(await storageArea.get(["notifyGridStatus"]), { notifyGridStatus: false });
+  assert.equal(status(root).textContent, "Grid status notifications off. Saved.");
+  assert.equal(status(root).attributes["aria-live"], "polite");
+});
+
+test("a failed save puts the checkbox back and says the setting is unchanged", async () => {
+  const store = {
+    load: async () => ({ notifyGridStatus: true, notifyArrival: true, notifyWeather: true }),
+    set: async () => { throw new Error("disk full"); }
+  };
+  const originalError = console.error;
+  console.error = () => {};
+  try {
+    const { root } = await mount(store);
+    const arrival = box(root, "arrival");
+    arrival.checked = false;
+    await arrival.listeners.change();
+    assert.equal(arrival.checked, true);
+    assert.equal(status(root).textContent, "Could not save New mail. The setting is unchanged.");
+  } finally {
+    console.error = originalError;
+  }
+});
+
+test("two quick changes whose saves both fail leave the checkbox on the stored value", async (t) => {
+  // Codex review of #146: rolling back to the opposite of each click left
+  // the box unticked while "on" was still stored.
+  t.mock.method(console, "error", () => {});
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const store = {
+    load: async () => ({ notifyGridStatus: true, notifyArrival: true, notifyWeather: true }),
+    set: async () => { await gate; throw new Error("disk full"); }
+  };
+  const { root } = await mount(store);
+  const arrival = box(root, "arrival");
+  arrival.checked = false;
+  const first = arrival.listeners.change();
+  arrival.checked = true;
+  const second = arrival.listeners.change();
+  release();
+  await Promise.all([first, second]);
+  assert.equal(arrival.checked, true);
+});
+
+test("if the stored value cannot be read either, the checkbox goes back to before the click", async (t) => {
+  t.mock.method(console, "error", () => {});
+  let loads = 0;
+  const store = {
+    load: async () => {
+      loads += 1;
+      if (loads > 1) throw new Error("storage gone");
+      return { notifyGridStatus: true, notifyArrival: true, notifyWeather: true };
+    },
+    set: async () => { throw new Error("disk full"); }
+  };
+  const { root } = await mount(store);
+  const weather = box(root, "weather");
+  weather.checked = false;
+  await weather.listeners.change();
+  assert.equal(weather.checked, true);
+});
+
+test("nothing is rendered as markup", async () => {
+  const { root } = await mount();
+  assert.equal(all(root).some((n) => "innerHTML" in n), false);
+});

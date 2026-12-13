@@ -1,168 +1,339 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { renderDashboard, entryPoint, statusTile, meterRow, freshnessBucket, transferProgress } from "./dashboard-view.js";
+import { readFile } from "node:fs/promises";
+import { renderDashboard, entryPoint, statusTile, meterRow, freshnessBucket, transferProgress, stationTile, gridTile } from "./dashboard-view.js";
+import { buildDashboardModel, STATION_STATES } from "../models/dashboard-model.js";
 import { DASHBOARD_PREVIEW } from "../fixtures/dashboard-preview-fixtures.js";
 
-// Unit tests for the Dashboard's pure render helpers. escapeHtml in the view
-// uses document.createElement; this stub escapes the five HTML specials so
-// tests can check that untrusted text never lands as markup.
+// Unit tests for the Dashboard's render helpers, which build DOM nodes
+// (#114). The DOM double below has no innerHTML and parses no markup: text
+// shows only if the view set it with textContent or a text node, so a
+// markup-bearing string can only ever appear as text.
+class Element {
+  constructor(tag, ns = null) {
+    this.tag = tag;
+    this.ns = ns;
+    this.className = "";
+    this.textContent = "";
+    this.children = [];
+    this.attributes = {};
+    this.style = {};
+    this.listeners = {};
+  }
+  get firstChild() { return this.children[0] ?? null; }
+  appendChild(child) { this.children.push(child); return child; }
+  replaceChildren(...children) { this.children = children; }
+  setAttribute(key, value) { this.attributes[key] = String(value); }
+  addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); }
+}
+
 const originalDocument = globalThis.document;
 before(() => {
   globalThis.document = {
-    createElement: () => {
-      let text = "";
-      return {
-        set textContent(v) {
-          text = v;
-        },
-        get innerHTML() {
-          return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-        }
-      };
-    }
+    createElement: (tag) => new Element(tag),
+    createElementNS: (ns, tag) => new Element(tag, ns),
+    createTextNode: (text) => ({ nodeType: 3, textContent: String(text), children: [] })
   };
 });
 after(() => {
   globalThis.document = originalDocument;
 });
 
-function baseModel(overrides = {}) {
-  return {
-    stationConnectivity: { reachable: true, stationId: "station-test", serviceVersion: "0.0.0" },
-    internet: { online: true },
-    warnings: [],
-    queue: { entryCount: 2, freshness: "just now" },
-    observer: null,
-    security: null,
-    ...overrides
-  };
+function all(nodes) {
+  return [nodes].flat().flatMap((node) => [node, ...all(node.children ?? [])]);
+}
+
+// Text a reader would get, in document order, with whitespace collapsed.
+function text(nodes) {
+  return all(nodes).map((node) => node.textContent).filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+}
+
+function byClass(nodes, name) {
+  return all(nodes).filter((node) => (node.className ?? "").split(" ").includes(name));
+}
+
+function one(nodes, name) {
+  const found = byClass(nodes, name);
+  assert.equal(found.length, 1, `exactly one .${name}`);
+  return found[0];
+}
+
+function byAction(nodes, action) {
+  return all(nodes).find((node) => node.attributes?.["data-action"] === action);
+}
+
+function baseModel(station = { state: "ok", link: { observed_at_unix: 1 } }, internetOnline = true) {
+  return buildDashboardModel({ station, internetOnline });
 }
 
 test("freshnessBucket shows a dash when no count is given", () => {
-  const html = freshnessBucket("fresh", "Fresh", "heard under 10 min ago");
-  assert.match(html, /freshness-dot is-fresh/);
-  assert.match(html, /<span class="freshness-count">—<\/span>/);
+  const node = freshnessBucket("fresh", "Fresh", "heard under 10 min ago");
+  assert.equal(one(node, "freshness-dot").className, "freshness-dot is-fresh");
+  const count = one(node, "freshness-count");
+  assert.equal(count.className, "freshness-count");
+  assert.equal(count.textContent, "—");
 });
 
 test("freshnessBucket shows a whole, non-negative count, including zero", () => {
-  assert.match(freshnessBucket("stale", "Stale", "h", 0), /freshness-count has-value">0</);
-  assert.match(freshnessBucket("stale", "Stale", "h", 8), /freshness-count has-value">8</);
+  for (const n of [0, 8]) {
+    const count = one(freshnessBucket("stale", "Stale", "h", n), "freshness-count");
+    assert.equal(count.className, "freshness-count has-value");
+    assert.equal(count.textContent, String(n));
+  }
 });
 
 test("freshnessBucket rejects counts that are not whole non-negative numbers", () => {
   for (const bad of [-1, 2.5, NaN, "3", undefined, null]) {
-    assert.match(freshnessBucket("aging", "Aging", "h", bad), /freshness-count">—</, `count ${String(bad)}`);
+    const count = one(freshnessBucket("aging", "Aging", "h", bad), "freshness-count");
+    assert.equal(count.textContent, "—", `count ${String(bad)}`);
+    assert.equal(count.className, "freshness-count", `count ${String(bad)}`);
   }
 });
 
-test("freshnessBucket escapes its label and hint", () => {
-  const html = freshnessBucket("none", "<b>x</b>", "a<b");
-  assert.ok(!html.includes("<b>x</b>"));
-  assert.ok(html.includes("&lt;b&gt;x&lt;/b&gt;"));
-  assert.ok(html.includes("a&lt;b"));
+test("freshnessBucket keeps its label and hint as text, and an unknown kind falls back to none", () => {
+  const node = freshnessBucket("x\" onclick=\"y", "<b>x</b>", "a<b");
+  assert.equal(text(node), "<b>x</b> — a<b");
+  assert.equal(all(node).filter((n) => n.tag === "b").length, 0);
+  assert.equal(one(node, "freshness-dot").className, "freshness-dot is-none");
 });
 
 test("meterRow with no reading draws the hatched not-reported track", () => {
-  const html = meterRow("Send");
-  assert.match(html, /progress-track is-empty/);
-  assert.match(html, /meter-value">—</);
-  assert.ok(!html.includes("progress-fill"));
+  const node = meterRow("Send");
+  assert.equal(one(node, "progress-track").className, "progress-track is-empty");
+  assert.equal(one(node, "meter-value").textContent, "—");
+  assert.equal(byClass(node, "progress-fill").length, 0);
 });
 
 test("meterRow with used and limit draws a filled track and the ratio", () => {
-  const html = meterRow("Send", { used: 63_000, limit: 100_000 });
-  assert.match(html, /aria-valuenow="63"/);
-  assert.match(html, /width:63%/);
-  assert.match(html, /63 KB \/ 100 KB/);
-  assert.ok(!html.includes("is-empty"));
+  const node = meterRow("Send", { used: 63_000, limit: 100_000 });
+  const track = one(node, "progress-track");
+  assert.equal(track.className, "progress-track");
+  assert.equal(track.attributes["aria-valuenow"], "63");
+  assert.equal(track.attributes["aria-label"], "Send");
+  assert.equal(one(node, "progress-fill").style.width, "63%");
+  assert.equal(one(node, "meter-value").textContent, "63 KB / 100 KB");
 });
 
 test("meterRow caps the fill at 100% and flags high and warning usage", () => {
-  assert.match(meterRow("R", { used: 250, limit: 100 }), /width:100%/);
-  assert.match(meterRow("R", { used: 95, limit: 100 }), /progress-fill is-high/);
-  assert.match(meterRow("R", { used: 80, limit: 100 }), /progress-fill is-warn/);
-  assert.match(meterRow("R", { used: 10, limit: 100 }), /class="progress-fill" /);
+  assert.equal(one(meterRow("R", { used: 250, limit: 100 }), "progress-fill").style.width, "100%");
+  assert.equal(one(meterRow("R", { used: 95, limit: 100 }), "progress-fill").className, "progress-fill is-high");
+  assert.equal(one(meterRow("R", { used: 80, limit: 100 }), "progress-fill").className, "progress-fill is-warn");
+  assert.equal(one(meterRow("R", { used: 10, limit: 100 }), "progress-fill").className, "progress-fill");
 });
 
 test("meterRow treats a zero or missing limit as not reported", () => {
-  assert.match(meterRow("R", { used: 5, limit: 0 }), /is-empty/);
-  assert.match(meterRow("R", { used: 5, limit: null }), /is-empty/);
-  assert.match(meterRow("R", { used: -1, limit: 10 }), /is-empty/);
+  for (const reading of [{ used: 5, limit: 0 }, { used: 5, limit: null }, { used: -1, limit: 10 }]) {
+    assert.equal(one(meterRow("R", reading), "progress-track").className, "progress-track is-empty");
+  }
 });
 
 test("meterRow shows a remaining balance without a ratio", () => {
-  const html = meterRow("Grid credits", { used: null, limit: null, remainingText: "840 KB" });
-  assert.match(html, /meter-value">840 KB</);
-  assert.ok(!html.includes("progress-track"));
+  const node = meterRow("Grid credits", { used: null, limit: null, remainingText: "840 KB" });
+  assert.equal(one(node, "meter-value").textContent, "840 KB");
+  assert.equal(byClass(node, "progress-track").length, 0);
 });
 
-test("statusTile escapes title and label and keeps a known state", () => {
-  const html = statusTile({ icon: "", title: "<i>T</i>", state: "ok", label: "<b>L</b>", detail: "d" });
-  assert.match(html, /status-tile is-ok/);
-  assert.ok(html.includes("&lt;i&gt;T&lt;/i&gt;"));
-  assert.ok(html.includes("&lt;b&gt;L&lt;/b&gt;"));
+test("statusTile keeps title, label and detail as text and keeps a known state", () => {
+  const node = statusTile({ icon: "station", title: "<i>T</i>", state: "ok", label: "<b>L</b>", detail: "<img src=x>" });
+  assert.equal(node.className, "status-tile is-ok");
+  assert.equal(one(node, "status-tile-title").textContent, "<i>T</i>");
+  assert.equal(text(one(node, "status-tile-state")), "<b>L</b>");
+  assert.equal(one(node, "status-tile-detail").textContent, "<img src=x>");
+  assert.deepEqual(all(node).filter((n) => ["i", "b", "img"].includes(n.tag)), []);
 });
 
 test("statusTile falls back to the none state for an unknown state", () => {
-  const html = statusTile({ icon: "", title: "T", state: "bogus\" onclick=\"x", label: "L", detail: "d" });
-  assert.match(html, /status-tile is-none/);
-  assert.ok(!html.includes("onclick"));
+  const node = statusTile({ icon: "", title: "T", state: "bogus\" onclick=\"x", label: "L", detail: "d" });
+  assert.equal(node.className, "status-tile is-none");
+  assert.equal(one(node, "status-dot").className, "status-dot is-none");
+});
+
+test("statusTile draws a known icon as SVG and no icon for an unknown name", () => {
+  const svg = one(statusTile({ icon: "station", title: "T", state: "ok", label: "L", detail: "d" }), "status-tile-icon").children[0];
+  assert.equal(svg.tag, "svg");
+  assert.equal(svg.ns, "http://www.w3.org/2000/svg");
+  assert.equal(svg.attributes.viewBox, "0 0 24 24");
+  assert.ok(svg.children.length > 0);
+  assert.ok(svg.children.every((child) => child.ns === "http://www.w3.org/2000/svg"));
+  for (const icon of ["", "constructor", "<svg>"]) {
+    assert.deepEqual(one(statusTile({ icon, title: "T", state: "ok", label: "L", detail: "d" }), "status-tile-icon").children, []);
+  }
 });
 
 test("transferProgress shows percent, bytes, ETA and a demo badge", () => {
-  const html = transferProgress(DASHBOARD_PREVIEW.transfer);
-  assert.match(html, /aria-valuenow="47"/);
-  assert.match(html, /1\.5 KB \/ 3\.2 KB/);
-  assert.match(html, /ETA/);
-  assert.match(html, /Demo data/);
+  const node = transferProgress(DASHBOARD_PREVIEW.transfer);
+  assert.equal(one(node, "progress-track").attributes["aria-valuenow"], "47");
+  assert.equal(one(node, "progress-fill").style.width, "47%");
+  assert.match(text(node), /1\.5 KB \/ 3\.2 KB/);
+  assert.match(text(node), /ETA/);
+  assert.equal(one(node, "badge-fixture").textContent, "Demo data");
 });
 
 test("transferProgress copes with a zero total", () => {
-  assert.match(transferProgress({ ...DASHBOARD_PREVIEW.transfer, totalBytes: 0 }), /aria-valuenow="0"/);
+  const node = transferProgress({ ...DASHBOARD_PREVIEW.transfer, totalBytes: 0 });
+  assert.equal(one(node, "progress-track").attributes["aria-valuenow"], "0");
+});
+
+test("renderDashboard returns the page's top-level nodes in order", () => {
+  const classes = (nodes) => nodes.map((node) => node.className);
+  assert.deepEqual(classes(renderDashboard(baseModel())), [
+    "card-title-row dashboard-heading",
+    "page-lead",
+    "status-tiles",
+    "dashboard-grid",
+    "card stations-in-range"
+  ]);
+  assert.deepEqual(classes(renderDashboard(baseModel({ state: "unreachable", link: null }), DASHBOARD_PREVIEW)), [
+    "card-title-row dashboard-heading",
+    "page-lead",
+    "notice notice-fixture",
+    "warning-list",
+    "status-tiles",
+    "dashboard-grid",
+    "card stations-in-range"
+  ]);
 });
 
 test("renderDashboard without a preview shows no demo data and no sample values", () => {
-  const html = renderDashboard(baseModel());
-  assert.ok(!html.includes("Demo data"));
-  assert.ok(!html.includes("PACTOR"));
-  assert.ok(!html.includes("52°30.2"));
-  assert.match(html, /Show sample preview/);
-  assert.match(html, /aria-pressed="false"/);
-  assert.equal((html.match(/progress-track is-empty/g) || []).length, 3);
+  const nodes = renderDashboard(baseModel());
+  const shown = text(nodes);
+  assert.ok(!shown.includes("Demo data"));
+  assert.ok(!shown.includes("PACTOR"));
+  assert.ok(!shown.includes("52°30.2"));
+  const toggle = byAction(nodes, "toggle-preview");
+  assert.equal(toggle.textContent, "Show sample preview");
+  assert.equal(toggle.attributes["aria-pressed"], "false");
+  assert.equal(byClass(nodes, "is-empty").length, 3);
 });
 
 test("renderDashboard with the preview marks sample sections as demo data and keeps real ones", () => {
-  const html = renderDashboard(baseModel(), DASHBOARD_PREVIEW);
-  assert.match(html, /notice notice-fixture/);
-  assert.match(html, /Hide sample preview/);
-  assert.match(html, /aria-pressed="true"/);
+  const nodes = renderDashboard(baseModel(), DASHBOARD_PREVIEW);
+  const shown = text(nodes);
+  assert.equal(byClass(nodes, "notice-fixture").length, 1);
+  const toggle = byAction(nodes, "toggle-preview");
+  assert.equal(toggle.textContent, "Hide sample preview");
+  assert.equal(toggle.attributes["aria-pressed"], "true");
   // Radio, Grid, transfer, budgets, regions, position, grid visibility, stations in range.
-  assert.ok((html.match(/badge-fixture/g) || []).length >= 8);
-  assert.match(html, /station-test/, "real Station connectivity still shows");
-  assert.match(html, /Messages waiting to leave/, "real queue still shows");
-  assert.match(html, /Not for navigation/);
-  assert.ok(!html.includes("progress-track is-empty"));
+  assert.ok(byClass(nodes, "badge-fixture").length >= 8);
+  assert.match(shown, /Answering \(paired\)/, "the real Station tile still shows");
+  assert.match(shown, /Last custody record 06:12Z/, "sample Grid uses the ruling's time form");
+  assert.doesNotMatch(shown, /Healthy|last contact/i);
+  assert.match(shown, /Not for navigation/);
+  assert.equal(byClass(nodes, "is-empty").length, 0);
 });
 
-test("renderDashboard with the preview never claims the Station is reachable when it is not", () => {
-  const html = renderDashboard(baseModel({ stationConnectivity: { reachable: false }, queue: null }), DASHBOARD_PREVIEW);
-  assert.match(html, /Unreachable/);
-  assert.match(html, /Not available: Station unreachable/);
+test("renderDashboard with the preview never claims the Station answered when it did not", () => {
+  const shown = text(renderDashboard(baseModel({ state: "unreachable", link: null }), DASHBOARD_PREVIEW));
+  assert.match(shown, /Not answering/);
+  assert.doesNotMatch(shown, /Answering \(paired\)/);
+  assert.match(shown, /⚠ The Station did not answer\. Communications state below is unavailable, not zero\./);
+});
+
+test("renderDashboard wires the preview button only when given a handler", () => {
+  let clicks = 0;
+  const toggle = byAction(renderDashboard(baseModel(), null, { onTogglePreview: () => clicks++ }), "toggle-preview");
+  assert.equal(toggle.listeners.click.length, 1);
+  toggle.listeners.click[0]();
+  assert.equal(clicks, 1);
+  assert.equal(byAction(renderDashboard(baseModel()), "toggle-preview").listeners.click, undefined);
+});
+
+// DT-25: no unauthenticated reads, so the queue and storage security are
+// not reported, even when the paired Station answered.
+test("renderDashboard reports the queue and storage security as not reported, never as values", () => {
+  const shown = text(renderDashboard(baseModel()));
+  assert.match(shown, /Messages waiting to leave: not reported \(the Station does not serve this to a paired computer yet\)/);
+  assert.match(shown, /Encryption and key separation: not reported/);
+  assert.doesNotMatch(shown, /Production storage ready|Observer mode|Last observed/);
+});
+
+test("stationTile: one label per state, and the last read time only for a recalled link", () => {
+  const labels = {
+    not_paired: "Not paired",
+    ok: "Answering (paired)",
+    unauthorized: "Not authorized",
+    forbidden: "Not authorized",
+    unreachable: "Not answering",
+    error: "Station error",
+    not_found: "Read not offered",
+    rate_limited: "Busy, try again shortly",
+    local: "Not read"
+  };
+  assert.deepEqual(Object.keys(labels), [...STATION_STATES]);
+  for (const [state, label] of Object.entries(labels)) {
+    const node = stationTile({ state, lastKnownReadAtUnix: null });
+    assert.equal(text(one(node, "status-tile-state")), label, state);
+    assert.doesNotMatch(text(node), /last values read/, state);
+  }
+  const recalled = text(stationTile(baseModel({ state: "unreachable", link: { observed_at_unix: 1 }, linkReadAtUnix: 1_000 }).stationConnectivity));
+  assert.match(recalled, /Not answering/);
+  assert.match(recalled, /Showing the last values read, as of/);
+});
+
+test("gridTile uses only the Grid ruling's two forms", () => {
+  assert.equal(text(gridTile(null)), "Grid Not reported The Station does not report the Grid yet.");
+  assert.equal(text(gridTile(null, DASHBOARD_PREVIEW.grid)), "Grid Last custody record 06:12Z A custody record is not proof of Grid contact. Demo data");
+  // A real time, should the Station report one, wins over the sample and carries no demo badge.
+  const real = gridTile(Date.UTC(2026, 11, 13, 23, 5) / 1000, DASHBOARD_PREVIEW.grid);
+  assert.equal(text(real), "Grid Last custody record 23:05Z A custody record is not proof of Grid contact.");
+  assert.equal(byClass(real, "badge-fixture").length, 0);
+});
+
+test("Dashboard wording follows the Grid ruling in every state, with and without the preview", () => {
+  for (const state of STATION_STATES) {
+    for (const preview of [null, DASHBOARD_PREVIEW]) {
+      for (const online of [true, false]) {
+        const shown = text(renderDashboard(baseModel({ state, link: null }, online), preview));
+        assert.doesNotMatch(shown, /reachable|\bconnected\b|last contact|healthy/i, `${state} preview=${Boolean(preview)}`);
+      }
+    }
+  }
 });
 
 test("entryPoint draws a disabled button described by a not-reported note", () => {
-  const html = entryPoint("map-grid", "Open Map / Grid", "The Map / Grid view");
-  assert.match(html, /<button[^>]*data-action="open-map-grid"[^>]*disabled/);
-  assert.match(html, /aria-describedby="entry-note-map-grid"/);
-  assert.match(html, /id="entry-note-map-grid">The Map \/ Grid view needs data not reported by the Station yet\./);
+  const node = entryPoint("map-grid", "Open Map / Grid", "The Map / Grid view");
+  const [button, note] = node.children;
+  assert.equal(button.tag, "button");
+  assert.equal(button.attributes["data-action"], "open-map-grid");
+  assert.equal(button.attributes.disabled, "");
+  assert.equal(button.attributes["aria-describedby"], "entry-note-map-grid");
+  assert.equal(note.attributes.id, "entry-note-map-grid");
+  assert.equal(note.textContent, "The Map / Grid view needs data not reported by the Station yet.");
 });
 
 test("renderDashboard shows both mockup entry points disabled, with and without preview", () => {
   for (const preview of [null, DASHBOARD_PREVIEW]) {
-    const html = renderDashboard(baseModel(), preview);
-    assert.match(html, /data-action="open-full-dashboard" disabled/);
-    assert.match(html, /data-action="open-map-grid" disabled/);
-    assert.ok(html.includes("View full dashboard"));
-    assert.ok(html.includes("Open Map / Grid"));
+    const nodes = renderDashboard(baseModel(), preview);
+    for (const [action, label] of [["open-full-dashboard", "View full dashboard"], ["open-map-grid", "Open Map / Grid"]]) {
+      const button = byAction(nodes, action);
+      assert.equal(button.attributes.disabled, "");
+      assert.equal(button.textContent, label);
+    }
   }
+});
+
+// DT-10: the active transfer names its direction with an arrow and a word,
+// and still does with colour (every class and style) removed.
+test("transferProgress shows the direction as arrow plus word, readable with colour removed", () => {
+  const head = (node) => text(one(node, "transfer-progress-head").children[0]);
+  assert.equal(head(transferProgress(DASHBOARD_PREVIEW.transfer)), "⇣ RECEIVING Charts update Demo data");
+  for (const [direction, shown] of [["outgoing", "↑ OUTGOING"], ["incoming", "↓ INCOMING"], ["receiving", "⇣ RECEIVING"]]) {
+    const node = transferProgress({ ...DASHBOARD_PREVIEW.transfer, direction });
+    assert.ok(head(node).startsWith(shown), direction);
+    assert.equal(one(node, "transfer-arrow").attributes["aria-hidden"], "true");
+  }
+  const unknown = transferProgress({ ...DASHBOARD_PREVIEW.transfer, direction: "<b>x" });
+  assert.equal(head(unknown), "Charts update (direction not reported) Demo data");
+  assert.equal(byClass(unknown, "transfer-arrow").length, 0);
+});
+
+test("transferProgress keeps the item name as text", () => {
+  const node = transferProgress({ ...DASHBOARD_PREVIEW.transfer, item: "<img src=x>" });
+  assert.equal(all(node).filter((n) => n.tag === "img").length, 0);
+  assert.match(text(node), /<img src=x>/);
+});
+
+test("#114: the source writes no markup", async () => {
+  const src = await readFile(new URL("./dashboard-view.js", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
 });

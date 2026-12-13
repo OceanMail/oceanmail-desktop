@@ -13,7 +13,7 @@ const CARDS = [
   },
   {
     title: "Station",
-    text: "The Station button in the left toolbar shows whether your boat's OceanMail Station is reachable and what the radio link is doing. Each account's Sent folder shows what happened to the mail you sent."
+    text: "The Station button in the left toolbar shows whether your boat's OceanMail Station is answering and what the radio link is doing. Each account's Sent folder shows what happened to the mail you sent."
   },
   {
     title: "Emergency",

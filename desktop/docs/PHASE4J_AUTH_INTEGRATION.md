@@ -39,10 +39,13 @@ mismatched or Message-ID-conflicting record) is rejected rather than shown.
 `scripts/station-status-integration.mjs` exercises these against a built
 Station binary, with OCP spool files in the format `oceanmail-ocp` writes.
 
-Legacy `Implemented` observation calls are unchanged. Production
-`NotYetAvailable.authenticate`, Available, budget and Emergency methods still
-fail explicitly. Station's global `api_authentication: false` remains truthful:
-the legacy lab evidence API is not protected by this new context-only slice.
+`Implemented` keeps only the health and Station identity reads, for the opt-in
+development panel (#110); the queue, queue history, queue observer and storage
+security reads were removed. Production `NotYetAvailable.authenticate`,
+Available, budget and Emergency methods still fail explicitly. Since Station
+#116, every loopback route but health needs a `station_status_read` credential,
+even though Station's `capabilities.api_authentication` still reports `false`
+(see [STATION_API_CONTRACT_GAPS.md](STATION_API_CONTRACT_GAPS.md)).
 
 STATIC / UNIT: Node tests exercise request restrictions, identity/scoping,
 redacted errors, schema rejection, immutable results and no stale auth fallback.

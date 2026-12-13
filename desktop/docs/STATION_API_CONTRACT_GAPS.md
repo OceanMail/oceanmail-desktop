@@ -38,48 +38,96 @@ All Available rows, representation sizes/times and budget inputs remain fixtures
 
 Phase 4I returned-receipt/Message-ID evidence is accepted on Station `main`; its `lab_peer_transport_unverified` receipt trust does not supply account authorization, holder identity, or remote manifest confidentiality. The merged Station compatibility work proves the post-transfer Debian trixie/Dovecot 2.4 authenticated writable-IMAP path, including a non-mutating `BODY.PEEK[]` retrieval followed by an explicit `\Seen` state transition. That post-transfer mailbox proof is not pre-transfer Available and does not satisfy the Available authorization model. A nondeterministic Phase 4I attempt-snapshot readiness race observed during compatibility reconciliation was corrected by bounded readiness-gate hardening and validated by a subsequent Phase 4I run. The correction preserves the accepted evidence semantics.
 
-## What the Station exposes today (loopback-only, no authentication)
+## What the Station exposes today (Station `main` at 9971fca)
 
-Pending bounded integration: Station
-adds protected laboratory auth-context endpoints only. Desktop has an explicit
-opt-in [Phase 4J adapter](PHASE4J_AUTH_INTEGRATION.md) for that contract, with
-runtime credentials and identity/account response validation. It is not normal
-UI provisioning, production authentication, or a replacement for Available
-fixtures. The legacy observation API and the gaps below remain unchanged.
+Route sets below are read from `oceanmail-station` at commit 9971fca
+("station history: keep recipients Postfix no longer lists (#429)"), in
+`src/main.rs` and the routers it merges. Update the commit when re-reading them.
 
-- `GET /api/v1/health`
+### Loopback listener: every route but health needs `station_status_read`
+
+Station #116 put a credential gate on the loopback listener. `GET /api/v1/health`
+is the only public route there. Every other loopback route needs a credential
+with `station_status_read` (a missing, unknown or expired credential is 401; one
+without the permission is 403), on top of the loopback Host/Origin guard (Station
+#11), which is not authentication. The routes gated this way:
+
 - `GET /api/v1/station`
 - `GET /api/v1/queues/outbound`
 - `GET /api/v1/queues/outbound/history`
 - `GET /api/v1/queues/outbound/observer`
 - `GET /api/v1/security/storage`
+- `GET /api/v1/status/summary` (Station #322: Internet, Radio, Grid, queued)
 
-Pending Station PR "Read-only link/radio status and evidence-trail API"
-(oceanmail-station #39) adds bearer-authenticated, loopback-only reads:
+The loopback listener also serves the authenticated route set listed below
+(each route checks its own permission) and the M0 operator web UI page, which
+grants nothing. Loopback is not authorization: Desktop makes no unauthenticated
+Station read as a data source (#110). `Implemented.health()`/`station()` in
+`extension/station/station-client.js` remain only for the opt-in development
+panel; since #116, `station()` there answers 401 without a credential. Station's `capabilities.api_authentication` still reports `false` at
+9971fca; Desktop does not read that flag as a claim either way.
 
-- `GET /api/v1/link`, `GET /api/v1/link/attempts` (`station_status_read`)
-- `GET /api/v1/messages/{observation_id}/evidence`,
-  `GET /api/v1/messages/evidence?message_id=` (`outbound_evidence_read`,
-  vessel-wide)
+### TLS LAN listener route set (at 9971fca)
 
-Desktop consumes them only through the opt-in lab adapter
-(`createLabAuthClient().link()/linkAttempts()/messageEvidenceByMessageId()`),
-validated by `extension/station/status-parse.js`, which drops sender/recipient
-addresses. The Station Space shows a "needs authenticated Station access"
-notice when no authenticated client is supplied, which is the normal UI case.
-The vessel-wide trail must not appear in a user's account-scoped Sent view; that
-needs an account-scoped route and recorded submission-account binding
-(project ADR-013, proposed). Queue cancel/retry and gateway/relay settings
-remain missing.
+The LAN listener (`OCEANMAIL_LAN_TLS_BIND`) accepts paired-device tokens only
+(ADR-013; Phase 4J runtime bearer credentials stay on loopback). None of the
+loopback diagnostics above are mounted there. It serves:
 
-These are real Postfix-queue observation/evidence endpoints. None of them represent
-OceanMail-specific product concepts (Available/Manifest, budgets, accounts) yet.
+- Public: `GET /api/v1/health`, and the crew-device pairing page (`/`,
+  `/pair/...`).
+- Auth context: `GET /api/v1/auth/context`,
+  `GET /api/v1/accounts/{account_id}/auth/context`.
+- Status and evidence: `GET /api/v1/link`, `GET /api/v1/link/attempts`,
+  `GET /api/v1/link/outbound-queue`, `GET /api/v1/link/outbound-queue/summary`,
+  `GET /api/v1/messages/evidence?message_id=`,
+  `GET /api/v1/messages/{observation_id}/evidence`,
+  `GET /api/v1/accounts/{account_id}/sent`,
+  `GET /api/v1/accounts/{account_id}/messages/evidence`,
+  `GET /api/v1/accounts/{account_id}/messages/{observation_id}/evidence`.
+- Account grants: `GET|POST /api/v1/devices/self/accounts`,
+  `DELETE /api/v1/devices/self/accounts/{account_id}`,
+  `POST /api/v1/devices/self/accounts/{account_id}/grants`,
+  `POST /api/v1/devices/self/accounts/{account_id}/grants/{device_id}/remove`,
+  `GET|PUT /api/v1/accounts/departure-policy`,
+  `GET|PUT|DELETE /api/v1/accounts/{account_id}/departure`.
+- Delivery approvals: `GET /api/v1/accounts/{account_id}/approvals`,
+  `POST .../approvals/{fingerprint}/approve`, `POST .../approvals/{fingerprint}/reject`,
+  `GET .../approvals/{fingerprint}/evidence`,
+  `GET|PUT /api/v1/accounts/{account_id}/approval-rules`.
+- Devices: `GET /api/v1/devices`, `POST /api/v1/devices/pairings`,
+  `POST /api/v1/devices/pair`, `POST /api/v1/devices/{device_id}/challenge`,
+  `POST /api/v1/devices/{device_id}/token`,
+  `PUT /api/v1/devices/{device_id}/permissions`,
+  `POST /api/v1/devices/{device_id}/revoke`.
+
+Desktop's paired device client (`extension/station/device-pairing.js`) calls
+pairing, token, `auth/context`, `link`, `link/attempts` and
+`messages/evidence` from this set, validated by `extension/station/status-parse.js`,
+which drops sender/recipient addresses. The vessel-wide evidence trail must not
+appear in a user's account-scoped Sent view; that needs the account-scoped
+routes and a recorded submission-account binding (project ADR-013). Queue
+cancel/retry and gateway/relay settings remain missing.
+
+### Requested of the Station ship: outbound queue summary
+
+Desktop's status bar shows Queued as "not reported", because the device client
+has no outbound-queue read (`space/models/link-status-bar-model.js`).  It is
+requested of the Station ship: Station #133 AC 6 asks for a one-line outbound
+queue summary for Desktop. At 9971fca the Station serves it as
+`GET /api/v1/link/outbound-queue/summary` (`station_status_read`, OCP spool
+`out` only, no peer names; added in Station #412). Desktop does not call it yet,
+so the request stays listed here until the device client reads it and the
+status bar shows its count truthfully.
+
+These are real Postfix-queue and OCP-spool observation/evidence endpoints. None
+of them represent OceanMail-specific product concepts (Available/Manifest,
+budgets) yet.
 
 ## Required and not yet available
 
 | Capability | Needed by | Notes |
 |---|---|---|
-| Authenticated Station API access | all Station-backed capabilities below | `oceanmail-station` remains loopback-only and unauthenticated for current laboratory observation APIs; `design/client-connectivity.md` and `ARCHITECTURE.md` require a permission-scoped authenticated API before private/account-scoped Station capabilities can be real. Station-less hosted/Lite client authorization belongs to the hosted Server/service rather than a nonexistent Station. |
+| Authenticated Station API access | all Station-backed capabilities below | Partly shipped: loopback routes except health need `station_status_read` (Station #116) and the LAN listener accepts paired-device tokens only (see above). Permission-scoped account authorization for the Available, budget and submission capabilities below is still missing; `design/client-connectivity.md` and `ARCHITECTURE.md` require a permission-scoped authenticated API before private/account-scoped Station capabilities can be real. Station-less hosted/Lite client authorization belongs to the hosted Server/service rather than a nonexistent Station. |
 | Available OMail / retrieval manifest | `design/mail-transfer-and-retrieval.md` | See the logical contract above: holder-protected pre-transfer metadata with account grants, source-bound identities, components/representations and explicit unknown estimates. |
 | Selective retrieval ordering | `design/mail-transfer-and-retrieval.md` | Read/update durable revision-protected account plans; selection, ordering, hold and representation intent are receive-side preferences, not a transport Priority class. |
 | OMail compose submission (with transport class) | `design/client-user-experience.md` | Needs a submission endpoint distinct from raw SMTP where OceanMail-specific fields such as Emergency/Ordinary semantics and budget authorization must be preserved. `Important` is ordinary interoperable email metadata, not a proprietary OceanMail transport field. |

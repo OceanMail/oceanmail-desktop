@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseAttempts, parseEvidenceTrail, parseLinkSummary } from "./status-parse.js";
+import { parseAttempts, parseEvidenceTrail, parseLinkSummary, parseOutboundQueueSummary } from "./status-parse.js";
+import { rawQueueSummary } from "../space/fixtures/link-status-bar-fixtures.js";
 import { linkFixture, spoolOnlyTrailFixture, stepRecord, trailFixture } from "../space/fixtures/station-status-fixtures.js";
 
 const at = (trail, step) => trail.steps.find((s) => s.step === step);
@@ -202,4 +203,34 @@ test("attempt parse rejects unknown recorded states", () => {
   assert.equal(ok[0].recorded_state, "no_finish_recorded");
   assert.throws(() => parseAttempts({ source: "station-sqlite-transport-evidence",
     attempts: [{ ...attempt, recorded_state: "connected" }] }), { code: "invalid_response" });
+});
+
+test("outbound queue summary: known counts, an empty queue, and unknown with null counts", () => {
+  const two = parseOutboundQueueSummary(rawQueueSummary(2));
+  assert.equal(two.state, "known");
+  assert.equal(two.item_count, 2);
+  assert.equal(two.total_bytes, 3000);
+  assert.equal(Object.isFrozen(two), true);
+  const empty = parseOutboundQueueSummary(rawQueueSummary(0));
+  assert.deepEqual([empty.item_count, empty.oldest_item_queued_at_unix], [0, null]);
+  const unknown = parseOutboundQueueSummary(rawQueueSummary(null));
+  assert.deepEqual([unknown.state, unknown.item_count, unknown.total_bytes], ["unknown", null, null]);
+  // A queued item whose time the Station could not read has no oldest time.
+  const noTime = { ...rawQueueSummary(1), oldest_item_queued_at_unix: null, oldest_item_age_seconds: null };
+  assert.equal(parseOutboundQueueSummary(noTime).item_count, 1);
+});
+
+test("outbound queue summary: rejects other sources, unknown with a count, and bad counts", () => {
+  const bad = (patch, items = 2) => assert.throws(
+    () => parseOutboundQueueSummary({ ...rawQueueSummary(items), ...patch }), { code: "invalid_response" });
+  bad({ source: "postfix" });
+  bad({ evidence_level: "sent" });
+  bad({ state: "connected" });
+  bad({ item_count: 0 }, null); // unknown is never zero
+  bad({ item_count: -1 });
+  bad({ item_count: "2" });
+  bad({ total_bytes: null });
+  bad({ oldest_item_age_seconds: null }); // age without its time, or the other way
+  bad({ oldest_item_queued_at_unix: 5, oldest_item_age_seconds: 1 }, 0); // oldest item in an empty queue
+  assert.throws(() => parseOutboundQueueSummary(null), { code: "invalid_response" });
 });

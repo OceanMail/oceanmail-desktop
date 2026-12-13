@@ -101,23 +101,25 @@ loopback diagnostics above are mounted there. It serves:
   `POST /api/v1/devices/{device_id}/revoke`.
 
 Desktop's paired device client (`extension/station/device-pairing.js`) calls
-pairing, token, `auth/context`, `link`, `link/attempts` and
-`messages/evidence` from this set, validated by `extension/station/status-parse.js`,
+pairing, token, `auth/context`, `link`, `link/attempts`,
+`link/outbound-queue/summary` and `messages/evidence` from this set, validated by `extension/station/status-parse.js`,
 which drops sender/recipient addresses. The vessel-wide evidence trail must not
 appear in a user's account-scoped Sent view; that needs the account-scoped
 routes and a recorded submission-account binding (project ADR-013). Queue
 cancel/retry and gateway/relay settings remain missing.
 
-### Requested of the Station ship: outbound queue summary
+### Outbound queue summary (requested of the Station ship, now read)
 
-Desktop's status bar shows Queued as "not reported", because the device client
-has no outbound-queue read (`space/models/link-status-bar-model.js`).  It is
-requested of the Station ship: Station #133 AC 6 asks for a one-line outbound
-queue summary for Desktop. At 9971fca the Station serves it as
+Station #133 AC 6 asked the Station ship for a one-line outbound queue summary
+for Desktop. At 9971fca the Station serves it as
 `GET /api/v1/link/outbound-queue/summary` (`station_status_read`, OCP spool
-`out` only, no peer names; added in Station #412). Desktop does not call it yet,
-so the request stays listed here until the device client reads it and the
-status bar shows its count truthfully.
+`out` only, no peer names; added in Station #412). Desktop's paired device
+client now reads it (`outboundQueueSummary()`, validated by
+`parseOutboundQueueSummary` in `extension/station/status-parse.js`), and the
+status bar's Queued field shows its item count. A count is "queued", not sent.
+The field reads "unknown" when the Station could not read its queue, never 0,
+and "not reported" when the read fails or is refused; no count is carried over
+from an earlier read.
 
 These are real Postfix-queue and OCP-spool observation/evidence endpoints. None
 of them represent OceanMail-specific product concepts (Available/Manifest,

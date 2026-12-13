@@ -6,7 +6,7 @@
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { createStatusBarRefresher } from "./status-bar-refresh.js";
-import { FIXTURE_NOW_UNIX as NOW, healthyLinkFixture } from "../fixtures/link-status-bar-fixtures.js";
+import { FIXTURE_NOW_UNIX as NOW, healthyLinkFixture, queueSummaryFixture } from "../fixtures/link-status-bar-fixtures.js";
 
 // Every element records any call that would move focus, scroll the page or
 // replace the element (which would drop focus from it).
@@ -240,4 +240,80 @@ test("#69 a refused read never shows a radio reading, even one read earlier", as
     await refresh();
     assert.equal(doc.els.get("status-label-radio").textContent, "Radio: not reported", next);
   }
+});
+
+// Queued: a count only from a queue summary read that succeeded in this
+// refresh. Any failure or refusal is "not reported", and no count is kept
+// from an earlier read (#69 AC 3).
+const QUEUE_CASES = [
+  ["read succeeds", async () => queueSummaryFixture(4), "Queued: 4"],
+  ["empty queue", async () => queueSummaryFixture(0), "Queued: 0"],
+  ["Station could not read its queue", async () => queueSummaryFixture(null),
+    "Queued: unknown (the Station could not read its queue)"],
+  ...["connection_failed", "unavailable", "unauthorized", "forbidden", "not_found", "rate_limited",
+    "invalid_response", undefined].map((code) => [
+    `read fails (${code ?? "no code"})`,
+    async () => { throw Object.assign(new Error("x"), code === undefined ? {} : { code }); },
+    "Queued: not reported"
+  ])
+];
+
+for (const [label, outboundQueueSummary, text] of QUEUE_CASES) {
+  test(`Queued, ${label}: "${text}"`, async () => {
+    installBrowserSpy();
+    const doc = fakeDoc([]);
+    const client = { link: async () => healthyLinkFixture(), outboundQueueSummary };
+    const refresh = createStatusBarRefresher({ doc, getClient: async () => client, online: () => true, now: () => NOW * 1000 });
+    await refresh();
+    assert.equal(doc.els.get("status-label-queue").textContent, text);
+    // The queue read does not change the Station field, which is the link read's.
+    assert.equal(doc.els.get("status-label-station").textContent, "Station: answering");
+  });
+}
+
+test("Queued: a failed read after a good one drops the count; it is never carried over", async () => {
+  installBrowserSpy();
+  const doc = fakeDoc([]);
+  let code = null;
+  const client = {
+    link: async () => healthyLinkFixture(),
+    outboundQueueSummary: async () => {
+      if (code) throw Object.assign(new Error("x"), { code });
+      return queueSummaryFixture(5);
+    }
+  };
+  const refresh = createStatusBarRefresher({ doc, getClient: async () => client, online: () => true, now: () => NOW * 1000 });
+  await refresh();
+  assert.equal(doc.els.get("status-label-queue").textContent, "Queued: 5");
+  for (const next of ["connection_failed", "forbidden", "unauthorized", "invalid_response"]) {
+    code = next;
+    await refresh();
+    assert.equal(doc.els.get("status-label-queue").textContent, "Queued: not reported", next);
+  }
+});
+
+test("Queued: the Station not answering at all shows no count, even with a good queue read earlier", async () => {
+  installBrowserSpy();
+  const doc = fakeDoc([]);
+  let down = false;
+  const fail = () => { throw Object.assign(new Error("x"), { code: "connection_failed" }); };
+  const client = {
+    link: async () => (down ? fail() : healthyLinkFixture()),
+    outboundQueueSummary: async () => (down ? fail() : queueSummaryFixture(3))
+  };
+  const refresh = createStatusBarRefresher({ doc, getClient: async () => client, online: () => true, now: () => NOW * 1000 });
+  await refresh();
+  down = true;
+  await refresh();
+  assert.equal(doc.els.get("status-label-station").textContent, "Station: not answering");
+  assert.equal(doc.els.get("status-label-queue").textContent, "Queued: not reported");
+});
+
+test("Queued: a client without the queue read (lab adapter) stays 'not reported'", async () => {
+  installBrowserSpy();
+  const doc = fakeDoc([]);
+  const refresh = createStatusBarRefresher({ doc, getClient: async () => ({ link: async () => healthyLinkFixture() }),
+    online: () => true, now: () => NOW * 1000 });
+  await refresh();
+  assert.equal(doc.els.get("status-label-queue").textContent, "Queued: not reported");
 });

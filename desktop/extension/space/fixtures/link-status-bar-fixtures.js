@@ -1,7 +1,7 @@
 // TEST FIXTURES ONLY. Synthetic /api/v1/link responses for the link status
 // bar, shaped like the Station status API (remote_systems is always empty on
 // a current Station). Never shown as real data.
-import { parseLinkSummary } from "../../station/status-parse.js";
+import { parseLinkSummary, parseOutboundQueueSummary } from "../../station/status-parse.js";
 import { linkFixture } from "./station-status-fixtures.js";
 
 export const FIXTURE_NOW_UNIX = 10_000;
@@ -48,4 +48,28 @@ export function staleLinkFixture() {
   link.radio.last_error = "connection refused";
   link.radio.last_snapshot.observed_at_unix = FIXTURE_NOW_UNIX - 1800;
   return parseLinkSummary(link);
+}
+
+// Raw /api/v1/link/outbound-queue/summary body, as Station 9971fca writes it
+// (status_api.rs outbound_queue_summary). `items` null gives the "unknown"
+// shape: the Station could not read its queue.
+export function rawQueueSummary(items = 2) {
+  const known = items !== null;
+  const oldest = known && items > 0 ? FIXTURE_NOW_UNIX - 600 : null;
+  return {
+    state: known ? "known" : "unknown",
+    ...(known ? {} : { reason: "OCP spool out/ directory could not be read" }),
+    item_count: known ? items : null,
+    total_bytes: known ? items * 1500 : null,
+    oldest_item_queued_at_unix: oldest,
+    oldest_item_age_seconds: oldest === null ? null : 600,
+    source: "ocp-spool:out",
+    evidence_level: "queued",
+    observed_at_unix: FIXTURE_NOW_UNIX,
+    note: "Evidence level: queued, not sent."
+  };
+}
+
+export function queueSummaryFixture(items = 2) {
+  return parseOutboundQueueSummary(rawQueueSummary(items));
 }

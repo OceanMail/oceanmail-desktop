@@ -217,7 +217,7 @@ test("Station stops answering: the link panel keeps the last link status, marked
   down = true;
   await click();
   const lines = result.textContent.split("\n");
-  assert.equal(lines[0], "Station not reachable.");
+  assert.equal(lines[0], "Station not answering.");
   assert.match(lines[1], /^The Station did not answer\. Showing the last values read, as of \d\d:\d\d; they are not current\.$/);
   // The last link status follows, below a blank line.
   assert.equal(lines[2], "");

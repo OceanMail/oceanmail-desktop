@@ -111,7 +111,7 @@ function errorText(err, notFound = "Station does not offer this read (404). It m
     case "rate_limited": return "Station is busy; try again shortly (429).";
     case "invalid_argument": return "Enter a Message-ID.";
     case "invalid_response": return "Station response failed validation; nothing shown.";
-    case "connection_failed": return "Station not reachable.";
+    case "connection_failed": return "Station not answering.";
     default: return "Station unavailable.";
   }
 }

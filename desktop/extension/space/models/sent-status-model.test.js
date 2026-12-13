@@ -208,3 +208,123 @@ test("Station acceptance never upgrades to a sent or delivered label as evidence
   assert.equal(sentStateLabel(nothingKnown.state), "Unknown / unconfirmed");
   assert.equal(sentStateLabel("made_up_state"), "Unknown / unconfirmed");
 });
+
+// #106 (#13 item 3, Decision 0009): Important is display-only. Rows that
+// differ only in Important must keep the same State, sort order and next
+// actions, and Station evidence never gains an Important value it doesn't
+// carry. A mutation that sorts by Important (primary key or tie-break)
+// fails the tests below.
+
+const IMPORTANT_VALUES = [true, false, null];
+const ALL_STATES = Object.keys(SENT_STATE_LABEL);
+const ALL_TRANSPORT_CLASSES = ["emergency", "ordinary", "unclassified"];
+
+// Every way of giving `count` rows an Important value of true, false or null.
+function importantAssignments(count) {
+  let assignments = [[]];
+  for (let i = 0; i < count; i += 1) {
+    assignments = assignments.flatMap((prefix) => IMPORTANT_VALUES.map((value) => [...prefix, value]));
+  }
+  return assignments;
+}
+
+function withImportant(rows, assignment) {
+  return rows.map((r, index) => ({ ...r, important: assignment[index] }));
+}
+
+test("rows that differ only in Important keep the same state label and next actions, in every state and transport class", () => {
+  for (const state of ALL_STATES) {
+    for (const transportClass of ALL_TRANSPORT_CLASSES) {
+      const [baseline, ...variants] = IMPORTANT_VALUES.map((important) => row({ state, transportClass, important }));
+      for (const variant of variants) {
+        const context = `${state}/${transportClass}, important=${variant.important}`;
+        assert.equal(variant.state, baseline.state, context);
+        assert.equal(sentStateLabel(variant.state), sentStateLabel(baseline.state), context);
+        assert.deepEqual(validNextActions(variant), validNextActions(baseline), context);
+      }
+    }
+  }
+});
+
+// Rows chosen so any Important-based ordering shows: an older and a newer
+// row in each band, and two ordinary rows first seen at the same second
+// (only a tie-break on Important could reorder those).
+const ORDER_PROBE_ROWS = [
+  row({ id: "ordinary-newest", transportClass: "ordinary", firstSeenUnix: 300 }),
+  row({ id: "emergency-newer", transportClass: "emergency", firstSeenUnix: 250 }),
+  row({ id: "unclassified-mid", transportClass: "unclassified", firstSeenUnix: 200 }),
+  row({ id: "tie-a", transportClass: "ordinary", firstSeenUnix: 150 }),
+  row({ id: "tie-b", transportClass: "ordinary", firstSeenUnix: 150 }),
+  row({ id: "emergency-older", transportClass: "emergency", firstSeenUnix: 120 }),
+  row({ id: "ordinary-oldest", transportClass: "ordinary", firstSeenUnix: 100 })
+];
+const ORDER_PROBE_EXPECTED = [
+  "emergency-older",
+  "emergency-newer",
+  "ordinary-oldest",
+  "tie-a",
+  "tie-b",
+  "unclassified-mid",
+  "ordinary-newest"
+];
+
+test("sortForDisplay gives the same order for every assignment of Important across the rows", () => {
+  const assignments = importantAssignments(ORDER_PROBE_ROWS.length);
+  assert.equal(assignments.length, 3 ** ORDER_PROBE_ROWS.length);
+  for (const assignment of assignments) {
+    const sorted = sortForDisplay(withImportant(ORDER_PROBE_ROWS, assignment)).map((r) => r.id);
+    assert.deepEqual(sorted, ORDER_PROBE_EXPECTED, `important=${JSON.stringify(assignment)}`);
+  }
+});
+
+test("marking only the newest ordinary row Important leaves it last, behind older ordinary and unclassified rows", () => {
+  const rows = ORDER_PROBE_ROWS.map((r) => ({ ...r, important: r.id === "ordinary-newest" ? true : false }));
+  assert.deepEqual(sortForDisplay(rows).map((r) => r.id), ORDER_PROBE_EXPECTED);
+});
+
+test("combineSentStatusRows gives the same order and fixture marking whatever Important says on real or fixture rows", () => {
+  const real = ORDER_PROBE_ROWS.slice(0, 4);
+  const fixture = ORDER_PROBE_ROWS.slice(4);
+  const baseline = combineSentStatusRows(real, fixture).map((r) => [r.id, r.isFixture]);
+  for (const assignment of importantAssignments(ORDER_PROBE_ROWS.length)) {
+    const combined = combineSentStatusRows(withImportant(real, assignment.slice(0, 4)), withImportant(fixture, assignment.slice(4)));
+    assert.deepEqual(combined.map((r) => [r.id, r.isFixture]), baseline, `important=${JSON.stringify(assignment)}`);
+  }
+});
+
+test("sortForDisplay leaves every row's Important, transport class and state as given", () => {
+  const rows = withImportant(ORDER_PROBE_ROWS, [true, false, null, true, false, null, true]);
+  const before = structuredClone(rows);
+  const sorted = sortForDisplay(rows);
+  assert.deepEqual(rows, before, "the input array and its rows are not changed");
+  for (const sortedRow of sorted) {
+    assert.deepEqual(sortedRow, before.find((r) => r.id === sortedRow.id));
+  }
+});
+
+test("Station evidence with Important-like fields maps to the same row, with Important still unknown", () => {
+  const entry = {
+    observation_id: "obs-imp",
+    queue_id: "IMP1",
+    first_seen_at_unix: 1000,
+    last_seen_at_unix: 1005,
+    sender: "ship@station.test",
+    message_size: 512,
+    recipients: [{ address: "harbor.office@example.test" }],
+    present_in_postfix: true,
+    left_postfix_at_unix: null
+  };
+  const baseline = mapStationHistoryEntryToRow(entry);
+  for (const extra of [
+    { important: true },
+    { important: false },
+    { priority: "high" },
+    { importance: "high" },
+    { x_priority: "1 (Highest)" }
+  ]) {
+    const mapped = mapStationHistoryEntryToRow({ ...entry, ...extra });
+    assert.deepEqual(mapped, baseline, `extra fields ${JSON.stringify(extra)}`);
+    assert.equal(mapped.important, null);
+    assert.equal(mapped.transportClass, "unclassified");
+  }
+});

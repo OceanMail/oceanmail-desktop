@@ -10,13 +10,14 @@
 // background.js has no Thunderbird-privileged dependencies (no Ci/Services/
 // ChromeUtils/ExtensionAPI — see mail-folders.js for those) — it only calls
 // the public `browser.*` WebExtension API, which makes it genuinely
-// mockable in plain Node, unlike experiment/mail-folders.js (a privileged
-// Experiment script; its own idempotency guards — statusColumnRegistered,
-// the `doc.getElementById(rowId)` check in ensureAvailableRow, the named-
-// handler-plus-dataset-flag guard in wireSelectListener — are documented
-// and code-reviewed here rather than unit-tested, and are exactly what
-// verification workstation's live "restart: no duplicate Spaces/pseudo-folders/columns/listener
-// behavior" re-verification checks directly).
+// mockable in plain Node. experiment/mail-folders.js is a privileged
+// Experiment script and cannot be imported here; its idempotency guards
+// (statusColumnRegistered, the `doc.getElementById(rowId)` check in
+// ensureAvailableRow, the named-handler-plus-dataset-flag guard in
+// wireSelectListener) are code-reviewed and checked live on restart. Its
+// account scoping and its onShutdown() cleanup are covered at the end of
+// this file (issue #109) by running the real script in a `node:vm` context
+// against a small fake about:3pane document.
 //
 // Each test imports background.js fresh via a uniquely-querystringed
 // specifier (a distinct resolved module URL forces Node's ESM loader to
@@ -27,6 +28,8 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 
 let importCounter = 0;
 
@@ -522,4 +525,398 @@ test("both OceanMail profiles turn off Thunderbird's new-mail alert and sound", 
     // Visible but quiet (UI-58): the unread badge and tray icon stay on.
     assert.doesNotMatch(prefs, /mail\.biff\.show_(badge|tray_icon)", false/, file);
   }
+});
+
+// ---------------------------------------------------------------------------
+// Issue #109 (#13 item 4): unrelated accounts are never touched, and the
+// listeners and UI OceanMail adds go away on disable, reload or uninstall.
+// ---------------------------------------------------------------------------
+
+const SHIP = { id: "acct-ship@station.test", name: "Ship", rootFolder: { id: "root-ship" } };
+const BOB = { id: "acct-bob@station.test", name: "Bob", rootFolder: { id: "root-bob" } };
+const GMAIL = { id: "acct-unrelated-gmail", name: "Someone's Gmail", rootFolder: { id: "root-gmail" } };
+const LOCAL = { id: "account-local", name: "Local Folders", rootFolder: { id: "root-local" } };
+
+test("startup with an unrelated account in the profile: provisioning, Saved folders and every folder sync see only OceanMail's accounts", async (t) => {
+  // The unrelated accounts are in the profile from the start, so the
+  // module's own startup run is the one under test.
+  const { calls } = installBrowserMock({ existingAccounts: [GMAIL, SHIP, LOCAL, BOB] });
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+
+  assert.deepEqual(calls.ensureAccount, ["ship@station.test", "bob@station.test"], "only OceanMail's own two accounts are provisioned");
+  assert.deepEqual(calls.foldersQuery, [SHIP.id, BOB.id], "only OceanMail accounts are queried for Saved");
+  assert.deepEqual(
+    calls.foldersCreate.map((c) => c.rootFolderId),
+    ["root-ship", "root-bob"],
+    "Saved is created only under OceanMail accounts"
+  );
+
+  // The 10 s folder-sync timer keeps passing the same explicit list.
+  for (let i = 0; i < 2; i++) {
+    t.mock.timers.tick(10_000);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.ok(calls.syncFolders.length >= 3, "startup sync plus timer syncs ran");
+  for (const ids of calls.syncFolders) {
+    assert.deepEqual(ids, [SHIP.id, BOB.id], "folder sync is given exactly the OceanMail account ids");
+  }
+});
+
+// background.js has no shutdown code of its own: every listener it adds is
+// on a `browser.*` event of its own background context, and Thunderbird
+// unregisters those itself when it unloads that context on disable, reload
+// or uninstall. This pins that inventory, so a listener added somewhere
+// Thunderbird would not clean up (a global or chrome target) fails here and
+// needs its own removal path. The UI and the chrome listener OceanMail adds
+// to Thunderbird's windows belong to the Experiment, whose onShutdown() is
+// tested below.
+test("every listener background.js adds is on its own browser.* events, which Thunderbird unregisters when the background unloads", async (t) => {
+  installBrowserMock({ existingAccounts: [] });
+  const added = [];
+  const removed = [];
+  const spyEvent = (name) => ({
+    addListener(fn) { added.push({ name, fn }); },
+    removeListener(fn) { removed.push({ name, fn }); },
+    hasListener(fn) { return added.some((a) => a.fn === fn); }
+  });
+  const b = globalThis.browser;
+  b.runtime.onStartup = spyEvent("runtime.onStartup");
+  b.tabs = { onRemoved: spyEvent("tabs.onRemoved"), async query() { return []; } };
+  b.compose.onAttachmentAdded = spyEvent("compose.onAttachmentAdded");
+  b.compose.onAttachmentRemoved = spyEvent("compose.onAttachmentRemoved");
+  b.compose.onIdentityChanged = spyEvent("compose.onIdentityChanged");
+  b.compose.onComposeStateChanged = spyEvent("compose.onComposeStateChanged");
+  b.composeAction.onClicked = spyEvent("composeAction.onClicked");
+  const globalAdds = [];
+  globalThis.addEventListener = (...args) => globalAdds.push(args);
+  t.after(() => { delete globalThis.addEventListener; });
+
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+
+  assert.deepEqual(
+    added.map((a) => a.name).sort(),
+    [
+      "compose.onAttachmentAdded",
+      "compose.onAttachmentRemoved",
+      "compose.onComposeStateChanged",
+      "compose.onIdentityChanged",
+      "composeAction.onClicked",
+      "runtime.onStartup",
+      "tabs.onRemoved"
+    ],
+    "the full listener inventory; a new one needs a look at how it is removed"
+  );
+  assert.ok(added.every((a) => typeof a.fn === "function"));
+  assert.equal(new Set(added.map((a) => a.name)).size, added.length, "each event gets one listener, not one per run");
+  assert.deepEqual(globalAdds, [], "no listener on a global target");
+  assert.deepEqual(removed, [], "background.js removes none itself; it relies on the context unload");
+});
+
+// --- The Experiment (experiment/mail-folders.js) in a node:vm context ------
+//
+// A fake about:3pane document just big enough for syncFolders() and
+// onShutdown(): a folder tree with one row per account (Ship and an
+// unrelated Gmail account, each with Inbox, Saved and Sent rows), a thread
+// pane and the account-central browser. Every addEventListener and
+// removeEventListener call on any node is recorded.
+
+const FOLDER_FLAGS = { Inbox: 0x1000, SentMail: 0x200 };
+
+class FakeNode {
+  constructor(doc, tag) {
+    this.ownerDocument = doc;
+    this.tagName = tag;
+    this.id = "";
+    this.children = [];
+    this.parentElement = null;
+    this.dataset = {};
+    this.attributes = {};
+    this.hidden = false;
+    this.textContent = "";
+    this.icon = {};
+    const classes = new Set();
+    this.classList = {
+      add: (c) => classes.add(c),
+      remove: (c) => classes.delete(c),
+      contains: (c) => classes.has(c)
+    };
+  }
+  setAttribute(name, value) { this.attributes[name] = String(value); }
+  getAttribute(name) { return name in this.attributes ? this.attributes[name] : null; }
+  addEventListener(type, fn) { this.ownerDocument.listenerLog.push({ op: "add", node: this, type, fn }); }
+  removeEventListener(type, fn) { this.ownerDocument.listenerLog.push({ op: "remove", node: this, type, fn }); }
+  detach() {
+    if (this.parentElement) {
+      const siblings = this.parentElement.children;
+      siblings.splice(siblings.indexOf(this), 1);
+      this.parentElement = null;
+    }
+  }
+  appendChild(node) { node.detach(); node.parentElement = this; this.children.push(node); return node; }
+  prepend(node) { node.detach(); node.parentElement = this; this.children.unshift(node); }
+  after(node) {
+    node.detach();
+    const siblings = this.parentElement.children;
+    siblings.splice(siblings.indexOf(this) + 1, 0, node);
+    node.parentElement = this.parentElement;
+  }
+  remove() { this.detach(); }
+  get nextElementSibling() {
+    if (!this.parentElement) return null;
+    const siblings = this.parentElement.children;
+    return siblings[siblings.indexOf(this) + 1] || null;
+  }
+  get isConnected() {
+    let node = this;
+    while (node.parentElement) node = node.parentElement;
+    return node === this.ownerDocument.root;
+  }
+  *descendants() {
+    for (const child of this.children) {
+      yield child;
+      yield* child.descendants();
+    }
+  }
+  matches(selector) {
+    // Only the selectors mail-folders.js uses.
+    if (selector.startsWith("#")) return this.id === selector.slice(1);
+    if (selector === "[data-oceanmail-pseudo]") return "oceanmailPseudo" in this.dataset;
+    if (selector === 'li[is="folder-tree-row"][data-server-key]') {
+      return this.tagName === "li" && this.attributes.is === "folder-tree-row" && "serverKey" in this.dataset;
+    }
+    throw new Error(`fake DOM does not support selector ${selector}`);
+  }
+  querySelectorAll(selector) { return [...this.descendants()].filter((n) => n.matches(selector)); }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+}
+
+function folderWithColumns(name, { isServer = false, flags = 0, columnStates = {} } = {}) {
+  let stored = JSON.stringify(columnStates);
+  return {
+    name,
+    isServer,
+    getFlag: (flag) => (flags & flag) !== 0,
+    msgDatabase: { dBFolderInfo: {
+      getCharProperty: (key) => (key === "columnStates" ? stored : ""),
+      setCharProperty: (key, value) => { if (key === "columnStates") stored = value; }
+    } },
+    get columnStates() { return JSON.parse(stored); }
+  };
+}
+
+function buildAccount(doc, foldersByUri, key, email) {
+  const folders = {
+    root: folderWithColumns(email, { isServer: true }),
+    inbox: folderWithColumns("Inbox", { flags: FOLDER_FLAGS.Inbox }),
+    saved: folderWithColumns("Saved"),
+    sent: folderWithColumns("Sent", { flags: FOLDER_FLAGS.SentMail, columnStates: { subjectCol: { visible: true } } })
+  };
+  const serverKey = `server-${key}`;
+  const serverRow = doc.createElement("li", { is: "folder-tree-row" });
+  serverRow.dataset.serverKey = serverKey;
+  serverRow.uri = `imap://${key}/`;
+  serverRow.childList = doc.createElement("ul");
+  serverRow.appendChild(serverRow.childList);
+  foldersByUri.set(serverRow.uri, folders.root);
+  for (const part of ["inbox", "sent", "saved"]) {
+    const row = doc.createElement("li", { is: "folder-tree-row" });
+    row.dataset.serverKey = serverKey;
+    row.uri = `imap://${key}/${part}`;
+    foldersByUri.set(row.uri, folders[part]);
+    serverRow.childList.appendChild(row);
+  }
+  folders.root.getFolderWithFlags = (flag) =>
+    [folders.inbox, folders.sent].find((f) => f.getFlag(flag)) || null;
+  const account = {
+    key,
+    incomingServer: { key: serverKey, prettyName: email, rootFolder: folders.root },
+    defaultIdentity: { email, fullName: key }
+  };
+  return { account, serverRow, folders };
+}
+
+function loadMailFoldersExperiment() {
+  const doc = {
+    readyState: "complete",
+    listenerLog: [],
+    createElement(tag, options) {
+      const node = new FakeNode(doc, tag);
+      if (options?.is) node.setAttribute("is", options.is);
+      return node;
+    },
+    createXULElement(tag) { return doc.createElement(tag); },
+    getElementById(id) { return id ? doc.root.querySelector(`#${id}`) : null; },
+    querySelectorAll(selector) { return doc.root.querySelectorAll(selector); }
+  };
+  doc.root = new FakeNode(doc, "html");
+  doc.head = doc.root.appendChild(doc.createElement("head"));
+  doc.body = doc.root.appendChild(doc.createElement("body"));
+  const folderTree = doc.createElement("ul");
+  folderTree.id = "folderTree";
+  doc.body.appendChild(folderTree);
+  const threadPane = doc.createElement("div");
+  threadPane.id = "threadPane";
+  doc.body.appendChild(threadPane);
+  const accountCentral = doc.createElement("browser");
+  accountCentral.id = "accountCentralBrowser";
+  doc.body.appendChild(accountCentral);
+
+  const foldersByUri = new Map();
+  const ship = buildAccount(doc, foldersByUri, "ship", "ship@station.test");
+  const gmail = buildAccount(doc, foldersByUri, "gmail", "someone@gmail.example");
+  folderTree.appendChild(gmail.serverRow);
+  folderTree.appendChild(ship.serverRow);
+
+  const columns = { added: [], removed: [], refreshed: [] };
+  const xul = new Map();
+  const paneWindow = { folderPane: { hideLocalFolders: false } };
+  const MailServices = {
+    accounts: { accounts: [gmail.account, ship.account] },
+    folderLookup: {
+      getFolderForURL(uri) {
+        if (!foldersByUri.has(uri)) throw new Error(`no folder ${uri}`);
+        return foldersByUri.get(uri);
+      }
+    }
+  };
+  const modules = {
+    "resource:///modules/MailServices.sys.mjs": { MailServices },
+    "resource:///modules/MailE10SUtils.sys.mjs": { MailE10SUtils: { loadURI() {} } },
+    "chrome://messenger/content/ThreadPaneColumns.mjs": { ThreadPaneColumns: {
+      addCustomColumn: (id) => columns.added.push(id),
+      refreshCustomColumn: (id) => columns.refreshed.push(id),
+      removeCustomColumn: (id) => columns.removed.push(id)
+    } }
+  };
+  const chromeBrowser = { currentURI: { spec: "about:3pane" }, contentDocument: doc, contentWindow: paneWindow };
+  const mailWindow = { document: { getElementById: (id) => (id === "tabmail" ? { tabInfo: [{ chromeBrowser }] } : null) } };
+  const context = {
+    console,
+    ExtensionAPI: class {},
+    Ci: { nsMsgFolderFlags: FOLDER_FLAGS },
+    ChromeUtils: { importESModule: (url) => modules[url] },
+    Services: {
+      wm: { *getEnumerator() { yield mailWindow; } },
+      prefs: { getIntPref: (_name, fallback) => fallback },
+      xulStore: {
+        hasValue: (...key) => xul.has(key.join("|")),
+        getValue: (...key) => xul.get(key.join("|")) ?? "",
+        setValue: (uri, id, attr, value) => xul.set([uri, id, attr].join("|"), value),
+        removeValue: (...key) => xul.delete(key.join("|"))
+      }
+    }
+  };
+  const source = readFileSync(new URL("./experiment/mail-folders.js", import.meta.url), "utf8");
+  runInNewContext(source, context, { filename: "mail-folders.js" });
+  const experiment = new context.oceanmailMailFolders();
+  const api = experiment.getAPI({ extension: { baseURI: { spec: "moz-extension://oceanmail/" } } }).oceanmailMailFolders;
+  return { api, experiment, doc, folderTree, ship, gmail, columns, xul, paneWindow };
+}
+
+function liveListeners(doc) {
+  const live = [];
+  for (const entry of doc.listenerLog) {
+    if (entry.op === "add") {
+      live.push(entry);
+    } else {
+      const i = live.findIndex((l) => l.node === entry.node && l.type === entry.type && l.fn === entry.fn);
+      if (i !== -1) live.splice(i, 1);
+    }
+  }
+  return live;
+}
+
+test("Experiment folder sync touches only the given OceanMail account: no row, column state or Sent change under an unrelated account", async () => {
+  const { api, doc, ship, gmail, columns } = loadMailFoldersExperiment();
+  const gmailSentBefore = gmail.folders.sent.columnStates;
+  const gmailRowsBefore = gmail.serverRow.childList.children.slice();
+
+  const result = await api.syncFolders([ship.account.key]);
+  assert.equal(result.docErrors.length, 0, result.docErrors.join("\n"));
+  assert.equal(result.accountCount, 1);
+  assert.equal(result.rowsInserted, 1);
+  // A second pass is idempotent.
+  assert.equal((await api.syncFolders([ship.account.key])).rowsInserted, 0);
+
+  const pseudo = doc.querySelectorAll("[data-oceanmail-pseudo]");
+  assert.equal(pseudo.length, 1, "one Available row in all");
+  assert.equal(pseudo[0].parentElement, ship.serverRow.childList, "Available sits under Ship");
+  assert.equal(pseudo[0].dataset.oceanmailAccount, "ship");
+  assert.equal(ship.serverRow.childList.children[1], pseudo[0], "Available follows Ship's Inbox");
+  assert.equal(ship.serverRow.childList.children[2].uri, "imap://ship/saved", "Saved follows Available");
+
+  assert.deepEqual(gmail.serverRow.childList.children, gmailRowsBefore, "the Gmail folder rows are untouched");
+  assert.deepEqual(gmail.folders.sent.columnStates, gmailSentBefore, "the Gmail Sent layout is untouched");
+  assert.deepEqual(gmail.folders.inbox.columnStates, {}, "the Gmail Inbox layout is untouched");
+  assert.equal(ship.folders.sent.columnStates.oceanmailStatus.visible, true, "Ship's Sent shows the status column");
+  assert.deepEqual(columns.added, ["oceanmailStatus"]);
+
+  // An empty or missing list touches nothing at all.
+  const fresh = loadMailFoldersExperiment();
+  for (const ids of [[], undefined, [fresh.gmail.account.key + "-not-oceanmail"]]) {
+    const r = await fresh.api.syncFolders(ids);
+    assert.equal(r.accountCount, 0);
+    assert.equal(r.rowsInserted, 0);
+  }
+  assert.equal(fresh.doc.querySelectorAll("[data-oceanmail-pseudo]").length, 0);
+  assert.deepEqual(fresh.gmail.folders.sent.columnStates, { subjectCol: { visible: true } });
+});
+
+test("Experiment onShutdown (disable, reload, uninstall) removes every listener and every piece of UI the folder sync added", async () => {
+  const { api, experiment, doc, folderTree, ship, gmail, columns, xul, paneWindow } = loadMailFoldersExperiment();
+  const xulBefore = new Map(xul);
+  await api.syncFolders([ship.account.key]);
+  await api.syncFolders([ship.account.key]);
+
+  // What the sync added, so the test cannot pass vacuously.
+  const added = doc.listenerLog.filter((e) => e.op === "add");
+  assert.ok(added.some((e) => e.node === folderTree && e.type === "select"), "the folder tree select listener was added");
+  assert.equal(added.filter((e) => e.node === folderTree).length, 1, "the select listener is added once, not on every pass");
+  assert.ok(doc.getElementById("oceanmailOverlay") && doc.getElementById("oceanmailSentBanner") && doc.getElementById("oceanmail-pseudo-style"));
+  assert.equal(paneWindow.folderPane.hideLocalFolders, true);
+  doc.body.classList.add("oceanmail-pseudo-folder"); // as if Available was open
+
+  experiment.onShutdown(false);
+
+  const leftOver = liveListeners(doc).filter((l) => l.node.isConnected);
+  assert.deepEqual(
+    leftOver.map((l) => `${l.node.id || l.node.tagName} ${l.type}`),
+    [],
+    "every listener still attached to the document after shutdown was removed"
+  );
+  assert.equal(doc.querySelectorAll("[data-oceanmail-pseudo]").length, 0, "Available row removed");
+  for (const id of ["oceanmailOverlay", "oceanmailSentBanner", "oceanmail-pseudo-style", "oceanmailCloseButton", "oceanmailPseudoBrowser"]) {
+    assert.equal(doc.getElementById(id), null, `#${id} removed`);
+  }
+  assert.equal(doc.body.classList.contains("oceanmail-pseudo-folder"), false, "body class removed");
+  assert.equal(folderTree.dataset.oceanmailWired, undefined, "wired flag cleared, so a reload wires afresh");
+  assert.equal(folderTree._oceanmailSelectHandler, undefined);
+  assert.equal(doc._oceanmailAccountsByServerKey, undefined);
+  assert.deepEqual(columns.removed, ["oceanmailStatus"], "status column unregistered");
+  assert.equal("oceanmailStatus" in ship.folders.sent.columnStates, false, "Ship's Sent layout keeps no OceanMail entry");
+  assert.deepEqual(gmail.folders.sent.columnStates, { subjectCol: { visible: true } }, "Gmail's Sent layout still untouched");
+  assert.deepEqual(xul, xulBefore, "Local Folders visibility given back as it was");
+  assert.equal(paneWindow.folderPane.hideLocalFolders, false);
+
+  // Reload: enabling again wires exactly one listener and one row again.
+  const reload = loadMailFoldersExperiment();
+  await reload.api.syncFolders([reload.ship.account.key]);
+  reload.experiment.onShutdown(false);
+  await reload.api.syncFolders([reload.ship.account.key]);
+  assert.equal(liveListeners(reload.doc).filter((l) => l.node === reload.folderTree).length, 1, "one select listener after a reload");
+  assert.equal(reload.doc.querySelectorAll("[data-oceanmail-pseudo]").length, 1, "one Available row after a reload");
+  assert.deepEqual(reload.columns.added, ["oceanmailStatus", "oceanmailStatus"], "column registered again after a reload");
+});
+
+test("Experiment onShutdown on application quit leaves the UI alone (Thunderbird is closing anyway)", async () => {
+  const { api, experiment, doc, columns } = loadMailFoldersExperiment();
+  await api.syncFolders(["ship"]);
+  const logLength = doc.listenerLog.length;
+  experiment.onShutdown(true);
+  assert.equal(doc.listenerLog.length, logLength, "no listener work");
+  assert.equal(doc.querySelectorAll("[data-oceanmail-pseudo]").length, 1);
+  assert.deepEqual(columns.removed, []);
 });

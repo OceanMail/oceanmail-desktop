@@ -329,3 +329,57 @@ test("a Station timestamp ahead of this computer's clock is not shown as recent"
 
   assert.ok(container.innerHTML.includes("in the future (clocks disagree)"));
 });
+
+// --- DT-17: offline, last-known data with its read time ----------------------
+
+test("Station stops answering: Watch keeps the last link and attempts, marked as of their read time", async () => {
+  forbidFetch();
+  let down = false;
+  const fail = async () => { throw codeError("connection_failed"); };
+  const client = fakeClient({
+    link: async () => (down ? fail() : LINK),
+    linkAttempts: async () => (down ? fail() : ATTEMPTS)
+  });
+  const container = { innerHTML: "" };
+  await mountWatchView(container, () => true, { statusClient: client });
+  assert.ok(!container.innerHTML.includes("watch-last-known"), "a live read carries no last-known note");
+
+  down = true;
+  await mountWatchView(container, () => true, { statusClient: client });
+  const html = container.innerHTML;
+  assert.ok(html.includes('data-station-state="unreachable"'));
+  assert.ok(html.includes("Unreachable"));
+  // Last values stay on screen, not "Not available".
+  assert.ok(html.includes("1 remote system"));
+  assert.ok(html.includes("2 recent, 1 failed"));
+  assert.ok(!html.includes("Not available: see Station above."));
+  const notes = html.match(/The Station did not answer\. Showing the last values read, as of \d\d:\d\d; they are not current\./g);
+  assert.equal(notes.length, 2, "both the link and attempts tiles carry their read time");
+  assert.doesNotMatch(html, /connected|online|contact/i);
+});
+
+test("a refusal after a good read shows the refusal, not the older values", async () => {
+  forbidFetch();
+  let refused = false;
+  const client = fakeClient({
+    link: async () => { if (refused) throw codeError("forbidden"); return LINK; },
+    linkAttempts: async () => { if (refused) throw codeError("forbidden"); return ATTEMPTS; }
+  });
+  const container = { innerHTML: "" };
+  await mountWatchView(container, () => true, { statusClient: client });
+  refused = true;
+  await mountWatchView(container, () => true, { statusClient: client });
+  assert.ok(container.innerHTML.includes("Not authorized"));
+  assert.ok(!container.innerHTML.includes("1 remote system"));
+  assert.ok(!container.innerHTML.includes("watch-last-known"));
+});
+
+test("a new pairing never shows the previous pairing's values", async () => {
+  forbidFetch();
+  const container = { innerHTML: "" };
+  await mountWatchView(container, () => true, { statusClient: fakeClient() });
+  const fail = async () => { throw codeError("connection_failed"); };
+  await mountWatchView(container, () => true, { statusClient: fakeClient({ link: fail, linkAttempts: fail }) });
+  assert.ok(container.innerHTML.includes("Not available: see Station above."));
+  assert.ok(!container.innerHTML.includes("watch-last-known"));
+});

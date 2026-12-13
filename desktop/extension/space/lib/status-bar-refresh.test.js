@@ -137,3 +137,50 @@ test("an overtaken refresh renders nothing; the newest one wins", async () => {
   assert.match(newest, /rig answering/);
   assert.deepEqual(focusCalls, []);
 });
+
+// DT-17: the Station stops answering; the bar keeps the last radio reading,
+// marked with its read time, and still makes no focus call (DT-13).
+test("Station stops answering: the bar keeps the last radio reading, as of its read time", async () => {
+  const focusCalls = [];
+  const browserCalls = installBrowserSpy();
+  const doc = fakeDoc(focusCalls);
+  let down = false;
+  const client = {
+    link: async () => {
+      if (down) throw Object.assign(new Error("x"), { code: "connection_failed" });
+      return healthyLinkFixture();
+    }
+  };
+  let nowMs = NOW * 1000;
+  const refresh = createStatusBarRefresher({ doc, getClient: async () => client, online: () => true, now: () => nowMs });
+
+  await refresh();
+  assert.equal(doc.els.get("status-label-radio").textContent, "Radio: rig answering, read just now");
+
+  down = true;
+  nowMs += 10 * 60 * 1000;
+  await refresh();
+  const radio = doc.els.get("status-label-radio").textContent;
+  assert.match(radio, /^Radio: rig answering, read 10 min ago; Station not answering, as of \d\d:\d\d$/);
+  assert.equal(doc.els.get("status-dot-radio").className, "status-dot is-warn");
+  assert.doesNotMatch(doc.els.get("status-pill").attrs["aria-label"], /connected|online|contact/i);
+  assert.deepEqual(focusCalls, []);
+  assert.deepEqual(browserCalls, []);
+});
+
+test("a refusal after a good read clears the radio reading to 'not reported'", async () => {
+  installBrowserSpy();
+  const doc = fakeDoc([]);
+  let refused = false;
+  const client = {
+    link: async () => {
+      if (refused) throw Object.assign(new Error("x"), { code: "forbidden" });
+      return healthyLinkFixture();
+    }
+  };
+  const refresh = createStatusBarRefresher({ doc, getClient: async () => client, online: () => true, now: () => NOW * 1000 });
+  await refresh();
+  refused = true;
+  await refresh();
+  assert.equal(doc.els.get("status-label-radio").textContent, "Radio: not reported");
+});

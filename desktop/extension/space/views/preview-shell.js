@@ -31,6 +31,8 @@ import { mountSentStatusView } from "./sent-status-view.js";
 import { mountDashboardView } from "./dashboard-view.js";
 import { mountEmergencyView } from "./emergency-view.js";
 import { mountWelcomeView } from "./welcome-view.js";
+import { mountNotificationSettingsView } from "./notification-settings-view.js";
+import { createPreferencesStore, createInMemoryStorageArea } from "../lib/preferences.js";
 
 /** Account used by account-scoped views in the preview. Not a real account. */
 export const SAMPLE_ACCOUNT = Object.freeze({ email: "preview@example.test", name: "Sample account" });
@@ -44,6 +46,7 @@ export const SOURCES = Object.freeze({
   station: { kind: "info", label: "Reads the local Station", text: "Reads a Station on this computer if one answers. With no Station, the screen shows what is not reported." },
   local: { kind: "neutral", label: "Local only", text: "Works on this computer only. Nothing is sent over the radio link." },
   static: { kind: "neutral", label: "Static text", text: "Fixed text; no data." },
+  preview: { kind: "fixture", label: "Not saved", text: "Settings on this screen start from the defaults and are forgotten when you leave it. Nothing is read from or sent to a Station." },
   missing: { kind: "warning", label: "Not in this build", text: "This build does not include these screens yet." }
 });
 
@@ -82,6 +85,15 @@ export const BUILT_IN_SCREENS = Object.freeze([
     title: "Emergency draft",
     source: "local",
     mount: (container) => mountEmergencyView(container)
+  },
+  {
+    id: "settings",
+    group: "Settings",
+    title: "Notifications",
+    source: "preview",
+    // A fresh in-memory store per mount: changes here are not saved.
+    mount: (container) =>
+      mountNotificationSettingsView(container, createPreferencesStore(createInMemoryStorageArea()))
   }
 ]);
 

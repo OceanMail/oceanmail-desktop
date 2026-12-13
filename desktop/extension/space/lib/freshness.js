@@ -83,6 +83,22 @@ export function formatDuration(seconds) {
 }
 
 /**
+ * Pre-transfer time estimate with an explicit "≈" (DT-03, TR-17), for
+ * planning values such as Available rows and totals. Same rounding as
+ * formatDuration; unknown stays "—" with no "≈".
+ *
+ * @param {number|null|undefined} seconds
+ * @returns {string}
+ */
+export function formatApproxDuration(seconds) {
+  const text = formatDuration(seconds);
+  if (text === "—") {
+    return text;
+  }
+  return `≈ ${text.replace(/^~/, "")}`;
+}
+
+/**
  * @param {number|null|undefined} unixSeconds
  * @returns {string} short local time-of-day/date label for evidence timestamps
  */

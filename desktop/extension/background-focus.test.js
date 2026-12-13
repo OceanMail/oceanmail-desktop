@@ -19,6 +19,7 @@ import { readFile } from "node:fs/promises";
 const BACKGROUND_FILES = [
   "background.js",
   "experiment/mail-folders.js",
+  "space/lib/notice-policy.js",
   "space/lib/status-bar-refresh.js",
   "space/models/link-status-bar-model.js",
   "space/views/link-status-bar-view.js"

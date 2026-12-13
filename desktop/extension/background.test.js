@@ -463,3 +463,63 @@ test("background refresh and sync: no focus() call, no windows.update({focused})
   );
   assert.deepEqual(raised, [], "no window, tab or Space is opened, raised or switched");
 });
+
+// DT-14 (UI-57): only Emergency interrupts. notifyNotice() is the one path
+// for OceanMail notices; an ordinary arrival never reaches
+// browser.notifications, an Emergency notice raises exactly one.
+test("notifyNotice: an ordinary arrival raises no system notification", async () => {
+  installBrowserMock({ existingAccounts: [] });
+  const created = [];
+  globalThis.browser.notifications = { async create(id, options) { created.push({ id, options }); return id; } };
+  const { notifyNotice } = await freshImport();
+  const result = await notifyNotice({ kind: "arrival", title: "New mail", message: "From Alice" });
+  assert.equal(result.delivery, "quiet");
+  assert.deepEqual(created, []);
+});
+
+test("notifyNotice: an Emergency notice raises one system notification", async () => {
+  installBrowserMock({ existingAccounts: [] });
+  const created = [];
+  globalThis.browser.runtime.getURL = (path) => `moz-extension://test/${path}`;
+  globalThis.browser.notifications = { async create(id, options) { created.push({ id, options }); return id; } };
+  const { notifyNotice } = await freshImport();
+  const result = await notifyNotice({ kind: "emergency", title: "Emergency from Windward", message: "Man overboard" });
+  assert.equal(result.delivery, "interrupt");
+  assert.equal(created.length, 1);
+  assert.equal(created[0].options.title, "Emergency from Windward");
+  assert.equal(created[0].options.iconUrl, "moz-extension://test/icons/oceanmail-32.svg");
+});
+
+test("notifyNotice: an arrival is dropped when New mail notifications are off (DT-15)", async () => {
+  installBrowserMock({ existingAccounts: [] });
+  const stored = { notifyArrival: false };
+  globalThis.browser.storage = { local: {
+    async get(keys) { return Object.fromEntries(keys.filter((k) => k in stored).map((k) => [k, stored[k]])); },
+    async set(values) { Object.assign(stored, values); }
+  } };
+  globalThis.browser.notifications = { async create() { throw new Error("must not be called"); } };
+  const { notifyNotice } = await freshImport();
+  const off = await notifyNotice({ kind: "arrival", title: "New mail" });
+  assert.equal(off.reason, "category_off");
+  stored.notifyArrival = true;
+  const on = await notifyNotice({ kind: "arrival", title: "New mail" });
+  assert.equal(on.reason, undefined);
+  assert.equal(on.delivery, "quiet");
+});
+
+test("manifest asks for the notifications permission Emergency needs", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const manifest = JSON.parse(await readFile(new URL("./manifest.json", import.meta.url), "utf8"));
+  assert.ok(manifest.permissions.includes("notifications"));
+});
+
+test("both OceanMail profiles turn off Thunderbird's new-mail alert and sound", async () => {
+  const { readFile } = await import("node:fs/promises");
+  for (const file of ["../packaging/common/oceanmail-user.js", "../scripts/dev-launch.sh"]) {
+    const prefs = await readFile(new URL(file, import.meta.url), "utf8");
+    assert.match(prefs, /user_pref\("mail\.biff\.show_alert", false\);/, file);
+    assert.match(prefs, /user_pref\("mail\.biff\.play_sound", false\);/, file);
+    // Visible but quiet (UI-58): the unread badge and tray icon stay on.
+    assert.doesNotMatch(prefs, /mail\.biff\.show_(badge|tray_icon)", false/, file);
+  }
+});

@@ -23,6 +23,11 @@
 //   - Ordinary constrained-link retrieval requires explicit recipient
 //     selection regardless of size (0.2 supersedes the 0.1 automatic-small-
 //     message threshold — see docs/design/mail-transfer-and-retrieval.md).
+//   - Budget is optional. With no budget (`budget: null`, the Available view
+//     today: the Station reports no budget or credit, owner question Q7) the
+//     planner reports budgetKnown: false, returns null for every budget and
+//     credit figure, and applies no local cap. It never invents a figure;
+//     enforcing a real allowance is the plan owner's job (Station/Server).
 
 /**
  * @typedef {object} AvailableAttachment
@@ -52,9 +57,11 @@
  */
 
 /**
- * @param {{rows: AvailableRow[], budget: AvailableBudget}} config
+ * @param {{rows: AvailableRow[], budget?: AvailableBudget|null}} config
+ *   budget: null or omitted means no budget source is known.
  */
-export function createAvailablePlanner({ rows, budget }) {
+export function createAvailablePlanner({ rows, budget = null }) {
+  const budgetKnown = budget != null;
   const rowsById = new Map(rows.map((row) => [row.id, row]));
   /** @type {string[]} retrieval order for selected work (body and/or attachment) — the
    *  recipient's own retrieval preference (docs/MAIL_MODEL_CORRECTION.md
@@ -122,14 +129,32 @@ export function createAvailablePlanner({ rows, budget }) {
    */
   function aggregate() {
     const { selectedBytes, estimatedSeconds } = totals();
+    const selectedCount = selectedWorkOrder.length;
+    if (!budgetKnown) {
+      return {
+        selectedCount,
+        selectedBytes,
+        estimatedSeconds,
+        budgetKnown: false,
+        includedRemainingBytes: null,
+        projectedRemainingIncludedBytes: null,
+        creditNeededBytes: null,
+        availableCreditBytes: null,
+        creditApproved: false,
+        requiresApproval: false,
+        withinHardCapacity: null
+      };
+    }
     const includedRemainingBytes = budget.includedRemainingBytes;
     const overflow = Math.max(0, selectedBytes - includedRemainingBytes);
     const availableCreditBytes = budget.availableCreditBytes;
     const withinHardCapacity =
       overflow === 0 || (creditApproved && overflow <= availableCreditBytes);
     return {
+      selectedCount,
       selectedBytes,
       estimatedSeconds,
+      budgetKnown: true,
       includedRemainingBytes,
       projectedRemainingIncludedBytes: Math.max(0, includedRemainingBytes - selectedBytes),
       creditNeededBytes: overflow,
@@ -146,7 +171,7 @@ export function createAvailablePlanner({ rows, budget }) {
    * credit up to what's available)?
    */
   function wouldExceedCapacity(deltaBytes) {
-    if (deltaBytes <= 0) {
+    if (!budgetKnown || deltaBytes <= 0) {
       return false;
     }
     const current = aggregate();
@@ -292,7 +317,8 @@ export function createAvailablePlanner({ rows, budget }) {
   }
 
   function approveCredit(approved) {
-    creditApproved = Boolean(approved);
+    // With no known budget there is no credit to approve.
+    creditApproved = budgetKnown && Boolean(approved);
   }
 
   /**

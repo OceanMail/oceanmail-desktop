@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { formatFreshness, formatBytes, formatDuration, formatTimestamp } from "./freshness.js";
+import { formatFreshness, formatBytes, formatDuration, formatApproxDuration, formatTimestamp } from "./freshness.js";
 
 test("formatFreshness reports no contact yet when there is no prior contact", () => {
   assert.equal(formatFreshness(1000, null), "no contact yet");
@@ -47,4 +47,13 @@ test("formatTimestamp returns a placeholder for missing evidence", () => {
 test("formatTimestamp formats a real unix timestamp to a non-empty string", () => {
   const label = formatTimestamp(1_700_000_000);
   assert.ok(typeof label === "string" && label.length > 0 && label !== "—");
+});
+
+test("formatApproxDuration marks every known estimate with ≈ and leaves unknown as a dash", () => {
+  assert.equal(formatApproxDuration(5), "≈ 5 sec");
+  assert.equal(formatApproxDuration(0.4), "≈ <1 sec");
+  assert.equal(formatApproxDuration(125), "≈ 2m 05s");
+  assert.equal(formatApproxDuration(3720), "≈ 1h 2m");
+  assert.equal(formatApproxDuration(null), "—");
+  assert.equal(formatApproxDuration(Number.NaN), "—");
 });

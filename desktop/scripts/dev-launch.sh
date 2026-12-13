@@ -72,6 +72,12 @@ user_pref("mail.chat.enabled", false);
 // not affect any other Thunderbird profile or installation.
 user_pref("xpinstall.signatures.required", false);
 user_pref("extensions.autoDisableScopes", 0);
+// DT-14 (UI-57, UI-58): only Emergency interrupts. An ordinary arrival is
+// visible but quiet: the unread count, badge and tray icon stay, but
+// Thunderbird's new-mail alert pop-up and sound are off. OceanMail raises
+// its own system notification for an Emergency notice only.
+user_pref("mail.biff.show_alert", false);
+user_pref("mail.biff.play_sound", false);
 PREFS
 
 # Extension proxy file: a single line containing the absolute path to the

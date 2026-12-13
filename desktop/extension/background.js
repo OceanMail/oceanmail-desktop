@@ -38,6 +38,8 @@ import {
   formatComposeEstimate,
   formatEstimateBadge
 } from "./space/lib/compose-size.js";
+import { createNotifier } from "./space/lib/notice-policy.js";
+import { createPreferencesStore } from "./space/lib/preferences.js";
 
 const OCEANMAIL_SPACES = [
   {
@@ -255,6 +257,31 @@ export async function ensureWelcomeShown() {
   await browser.storage.local.set({ [WELCOME_SHOWN_KEY]: true });
   await browser.tabs.create({ url: browser.runtime.getURL("space/index.html?page=welcome") });
   return "shown";
+}
+
+// DT-14 (UI-57): only Emergency interrupts. Every notice OceanMail raises
+// goes through this one notifier: an Emergency notice gets a system
+// notification, everything else is kept quietly for a view to show (see
+// space/lib/notice-policy.js). Thunderbird's own new-mail alert and sound
+// are turned off in the OceanMail profile (packaging/common/oceanmail-user.js
+// and scripts/dev-launch.sh), so an ordinary arrival shows only as the
+// unread count and badge. The Station serves no notice feed yet, so nothing
+// calls this until one exists; no notice is invented here.
+let oceanMailNotifier = null;
+
+export function notifyNotice(notice) {
+  if (!oceanMailNotifier) {
+    const storageArea = browser.storage && browser.storage.local;
+    const preferences = storageArea ? createPreferencesStore(storageArea) : null;
+    oceanMailNotifier = createNotifier({
+      notifications: browser.notifications,
+      // DT-15: notification categories, read for each ordinary notice.
+      // Without storage every category counts as on.
+      loadPreferences: preferences ? () => preferences.load() : undefined,
+      iconUrl: browser.runtime.getURL ? browser.runtime.getURL("icons/oceanmail-32.svg") : undefined
+    });
+  }
+  return oceanMailNotifier.notify(notice);
 }
 
 export function initializeOceanMail() {

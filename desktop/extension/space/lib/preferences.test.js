@@ -14,7 +14,7 @@ test("mergeWithDefaults fills in a completely empty stored object", () => {
 
 test("mergeWithDefaults preserves valid stored values", () => {
   const merged = mergeWithDefaults({ theme: "dark", watchMode: true });
-  assert.deepEqual(merged, { theme: "dark", watchMode: true });
+  assert.deepEqual(merged, { ...DEFAULT_PREFERENCES, theme: "dark", watchMode: true });
 });
 
 test("mergeWithDefaults falls back to defaults for invalid/corrupt values", () => {
@@ -24,7 +24,7 @@ test("mergeWithDefaults falls back to defaults for invalid/corrupt values", () =
 
 test("mergeWithDefaults drops a legacy navCollapsed key rather than carrying it forward", () => {
   const merged = mergeWithDefaults({ navCollapsed: true, theme: "dark" });
-  assert.deepEqual(merged, { theme: "dark", watchMode: false });
+  assert.deepEqual(merged, { ...DEFAULT_PREFERENCES, theme: "dark", watchMode: false });
 });
 
 test("createPreferencesStore loads defaults from empty storage", async () => {

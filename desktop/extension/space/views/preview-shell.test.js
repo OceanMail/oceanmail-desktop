@@ -224,7 +224,7 @@ test("guarded import: exported screens are prefixed, grouped and given fresh sam
 
 test("orderScreens puts Station screens right after the Dashboard", () => {
   const ids = orderScreens(BUILT_IN_SCREENS, [{ id: "station-link" }, { id: "station-evidence" }]).map((s) => s.id);
-  assert.deepEqual(ids, ["welcome", "dashboard", "station-link", "station-evidence", "available", "sent", "emergency"]);
+  assert.deepEqual(ids, ["welcome", "dashboard", "station-link", "station-evidence", "available", "sent", "emergency", "settings"]);
 });
 
 test("screenForHash accepts ids with or without '#'", () => {

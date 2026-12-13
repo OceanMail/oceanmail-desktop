@@ -33,6 +33,10 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 - Background work never steals focus (DT-13). The status bar refresh, the Mail folder sync and the compose estimate refresh make no focus() call, raise no window and switch no tab or Space; the status bar is rewritten in place, so keyboard focus on it survives a refresh. The status bar refresh moved from `space.js` to `space/lib/status-bar-refresh.js` so tests can drive it, and a source check covers the privileged folder-sync script that Node cannot run.
 - Link status bar opens the Dashboard (DT-02), not just the Station space. On the Station page, Enter or a click moves focus to the Dashboard heading. On other OceanMail pages it opens the Station space and asks it to show the Dashboard. The accessible name now ends "Open Dashboard". Watch mode is left as the operator set it.
 
+### Removed
+
+- Station client: the unused unauthenticated loopback reads `Implemented.outboundQueue`, `outboundQueueHistory`, `outboundQueueObserver` and `storageSecurity` (#110). No view called them since the Dashboard, Watch view and status bar moved to the paired device client. `Implemented.health` and `Implemented.station` stay only for the Station page's opt-in "Development: check a Station on this computer" panel, and a test fails if any other module uses them. The module header now names the paired device client (ADR-013) as the normal path.
+
 ### Fixed
 
 - Quiet notices keep their arrival order (DT-15 follow-up). Since the notifier reads the notification settings for each ordinary notice, two notices close together could be kept in the order their reads finished. Each read still starts at once, but each notice is now placed after the one before it, so the quiet list and `onQuiet` see arrival order. A notice that is dropped or whose `onQuiet` throws does not hold up the next. An Emergency that cannot interrupt is kept at once, ahead of ordinary notices still waiting.

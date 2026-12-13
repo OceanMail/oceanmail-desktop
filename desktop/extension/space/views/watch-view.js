@@ -119,9 +119,13 @@ export function errorKind(err) {
   }
 }
 
+// Same words as the Dashboard's Station tile and the status bar (DT-25,
+// #69): the Station answered this computer's read or it did not. Never
+// "Reachable", "Connected" or "Online". The state ids ("unreachable", ...)
+// are errorKind's and are not shown.
 const STATION_TILE = Object.freeze({
   not_paired: { value: "Not paired", sub: "Pair this computer with the Station on this page." },
-  ok: { value: "Reachable (paired)", sub: "Link status read through this computer's pairing." },
+  ok: { value: "Answering (paired)", sub: "Link status read through this computer's pairing." },
   // device-pairing.js authedGet has already re-proved possession once, so
   // a 401 here usually means the Station no longer accepts this device.
   unauthorized: {
@@ -132,7 +136,7 @@ const STATION_TILE = Object.freeze({
     value: "Not authorized",
     sub: "This computer's credential lacks a Station permission (403). A Station admin must grant station_status_read."
   },
-  unreachable: { value: "Unreachable", sub: "Paired, but the Station did not answer." },
+  unreachable: { value: "Not answering", sub: "Paired, but the Station did not answer." },
   error: { value: "Station error", sub: "The Station answered with an error or a response that failed validation." },
   local: { value: "Not read", sub: "This computer could not make the request (a local error); the Station was not reached." }
 });

@@ -26,6 +26,7 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 
 ### Fixed
 
+- Quiet notices keep their arrival order (DT-15 follow-up). Since the notifier reads the notification settings for each ordinary notice, two notices close together could be kept in the order their reads finished. Each read still starts at once, but each notice is now placed after the one before it, so the quiet list and `onQuiet` see arrival order. A notice that is dropped or whose `onQuiet` throws does not hold up the next. An Emergency that cannot interrupt is kept at once, ahead of ordinary notices still waiting.
 - Sent status: a message the Station has accepted reads "Queued at Station" (was "Waiting"); no state reads "Sent", and only delivery evidence reads "Delivered". Compose button wording is unchanged.
 
 - Station evidence trail: the parser follows the Station's current nine-step trail (OCP custody and hand-off steps; `uucp_job_created` and `queued_at_transport_attempt_start` removed; remote mailbox receipt and returned receipt now have no recorder) and accepts the vessel-wide `ocp-spool-only` trail, instead of rejecting every current Station response. OCP records are checked: only a stored, non-conflicting record fills a step (#130).

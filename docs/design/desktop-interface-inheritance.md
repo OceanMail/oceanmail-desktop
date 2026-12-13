@@ -176,6 +176,14 @@ The implementation may use MailExtension compose APIs, extension-owned panels/ac
 
 Distinguish traffic direction, Emergency/Ordinary transport class and conventional Important metadata. Important never changes scheduling or automatic retrieval order.
 
+Direction words, by kind of traffic (DT-10; `desktop/extension/space/lib/transfer-direction.js`):
+
+- **OUTGOING** (↑): mail or data leaving this Station over the link.
+- **INCOMING** (↓): mail for someone aboard coming in over the link, such as an approved message downloading.
+- **RECEIVING** (⇣): data that is not mail for someone aboard coming in over the link, such as a chart or software update.
+
+The arrow repeats the word and is hidden from screen readers; colour never carries direction alone. A direction Desktop does not know reads "Direction not reported" and is never guessed. Reading the words by stage instead (for example INCOMING for queued inbound work and RECEIVING for bytes arriving now) is an open owner question, not current behaviour.
+
 Useful row information includes:
 
 - OUTGOING / INCOMING / RECEIVING text;

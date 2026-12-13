@@ -38,6 +38,7 @@ import { mountStationPreview } from "./views/station-preview-view.js";
 import { mountStationPairing } from "./views/station-pairing-view.js";
 import { mountNotificationSettingsView } from "./views/notification-settings-view.js";
 import { createPairingService } from "../station/pairing-service.js";
+import { createStationClientHandler } from "./station-wiring.js";
 import {
   BUILT_IN_SCREENS,
   loadStationPreviewScreens,
@@ -249,18 +250,16 @@ async function mountStationPage(root) {
     });
     await mountStationPairing(root.querySelector("#station-pairing-section"), {
       service,
-      onClient: (client) => {
-        if (client === deviceClient) return;
-        deviceClient = client;
-        refreshStatusPill().catch(() => {});
-        // Results shown so far belong to the previous Station (or to none).
-        stationView.resetLinkPanels();
-        if (dashboardSectionGeneration > 0) {
-          renderStationDashboardSection().catch((err) => {
-            console.error("[OceanMail] re-render after pairing change failed:", err);
-          });
-        }
-      }
+      onClient: createStationClientHandler({
+        getClient: () => deviceClient,
+        setClient: (client) => {
+          deviceClient = client;
+        },
+        refreshStatusPill,
+        resetLinkPanels: () => stationView.resetLinkPanels(),
+        sectionRendered: () => dashboardSectionGeneration > 0,
+        renderSection: renderStationDashboardSection
+      })
     });
   }
   await renderStationDashboardSection();

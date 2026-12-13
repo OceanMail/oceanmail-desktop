@@ -8,12 +8,16 @@
 // source (#110; Dashboard DT-25, Watch #81, status bar DT-01).
 //
 // What remains here:
-// - `Implemented`: two unauthenticated loopback reads (health and identity),
-//   kept only for the Station page's opt-in "Development: check a Station on
-//   this computer" panel (space/views/station-view.js). They are for
-//   development and lab use, alongside the opt-in Phase 4J laboratory adapter
-//   re-exported below; nothing else may call them. The queue, queue history,
-//   queue observer and storage security reads had no caller and are removed.
+// - `Implemented`: one unauthenticated loopback read, `health()`, kept only for
+//   the Station page's opt-in "Development: check a Station on this computer"
+//   panel (space/views/station-view.js). Since Station #116 health is the only
+//   loopback route a Station answers without a credential; every other one
+//   (the identity read `GET /api/v1/station` included) needs
+//   `station_status_read` and answers 401 without it, so the identity read is
+//   removed (#177). It is for development and lab use, alongside the opt-in
+//   Phase 4J laboratory adapter re-exported below; nothing else may call it.
+//   The queue, queue history, queue observer and storage security reads had
+//   no caller and are removed (#110).
 // - `NotYetAvailable`: OceanMail concepts the docs require (see
 //   docs/design/mail-transfer-and-retrieval.md,
 //   scheduling-budgets-and-priority.md, emergency-behavior.md) that the
@@ -42,22 +46,28 @@ async function getJson(baseUrl, path) {
     });
   } catch (err) {
     if (err && err.name === "TimeoutError") {
-      throw new Error(`Station API ${path} did not respond within ${STATION_REQUEST_TIMEOUT_MS}ms`);
+      const timeout = new Error(`Station API ${path} did not respond within ${STATION_REQUEST_TIMEOUT_MS}ms`);
+      timeout.code = "timeout";
+      throw timeout;
     }
     throw err;
   }
   if (!response.ok) {
-    throw new Error(`Station API ${path} returned HTTP ${response.status}`);
+    // `status` lets the caller state the answer in words (401 is "refused
+    // this computer", not a Station fault) instead of showing this message.
+    const error = new Error(`Station API ${path} returned HTTP ${response.status}`);
+    error.status = response.status;
+    throw error;
   }
   return response.json();
 }
 
-// Development and lab only: unauthenticated loopback reads for the Station
-// page's opt-in development panel. Not a data source for any view; use the
-// paired device client instead.
+// Development and lab only: the one unauthenticated loopback read, for the
+// Station page's opt-in development panel. Not a data source for any view;
+// use the paired device client instead. No identity read: since Station #116
+// `GET /api/v1/station` needs a `station_status_read` credential (#177).
 export const Implemented = {
-  health: (baseUrl = DEFAULT_BASE_URL) => getJson(baseUrl, "/api/v1/health"),
-  station: (baseUrl = DEFAULT_BASE_URL) => getJson(baseUrl, "/api/v1/station")
+  health: (baseUrl = DEFAULT_BASE_URL) => getJson(baseUrl, "/api/v1/health")
 };
 
 // OceanMail product concepts with no Station endpoint yet. Calling these is a

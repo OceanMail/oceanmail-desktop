@@ -97,7 +97,9 @@ second, independent instance concurrently. Stop the lab with
 To point the Station panel at a running `oceanmail-station` instance, start
 one from the `oceanmail-station` repo (see its `scripts/phase4a-station-service.sh`
 or run the daemon directly) and use the "Check Station connection" button —
-it calls the real `/api/v1/health` and `/api/v1/station` endpoints.
+it calls the real `/api/v1/health` endpoint, the only one a Station answers
+without a credential (Station #116). For the Station's identity and status,
+pair this computer with the Station instead.
 
 ## Desktop preview
 

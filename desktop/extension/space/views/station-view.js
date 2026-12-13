@@ -40,9 +40,11 @@ export function mountStationView(container, { statusClient } = {}) {
     <pre id="station-evidence-result" class="station-result">Not checked yet.</pre>
     <details class="dev-details">
       <summary>Development: check a Station on this computer</summary>
-      <p class="page-lead">Calls the health and identity routes of an
+      <p class="page-lead">Calls the health route of an
         <code>oceanmail-station</code> running on this computer's loopback
-        address, without pairing. For development and lab use.</p>
+        address, without pairing. Health is the only route a Station answers
+        without a credential; for anything more, pair this computer above.
+        For development and lab use.</p>
       <div class="station-check">
         <label>
           Station base URL
@@ -71,27 +73,43 @@ export function mountStationView(container, { statusClient } = {}) {
     const generation = ++requestGeneration;
     resultEl.textContent = "Checking...";
     try {
-      const [health, station] = await Promise.all([
-        Implemented.health(baseUrl),
-        Implemented.station(baseUrl)
-      ]);
+      const health = await Implemented.health(baseUrl);
       if (generation !== requestGeneration) {
         // A newer click has already started or finished; applying this
         // now-stale response would overwrite it.
         return;
       }
-      resultEl.textContent = JSON.stringify({ health, station }, null, 2);
+      resultEl.textContent = JSON.stringify({ health }, null, 2);
     } catch (err) {
       if (generation !== requestGeneration) {
         return;
       }
-      resultEl.textContent = `Failed: ${err.message}\n\nIs oceanmail-station running and bound to loopback at this address?`;
+      resultEl.textContent = devCheckText(err);
     }
   });
   // Call when the paired Station client changes (paired, forgotten or
   // replaced): clears results that belong to the previous Station and drops
   // its pending reads.
   return { resetLinkPanels };
+}
+
+// The development check's outcome in words (#177). A 401 or 403 is the
+// Station answering and refusing this computer, never a Station error; only
+// an HTTP error status the Station chose to send reads "answered with an
+// error". Same wording as the status bar's Station field (#69).
+export function devCheckText(err) {
+  const status = err && err.status;
+  if (status === 401) {
+    return "Station refused this computer (401). Without a credential a " +
+      "Station answers only its health route; pair this computer above to read more.";
+  }
+  if (status === 403) return "Station answered: this computer is missing a permission (403).";
+  if (status === 404) return "Station does not offer the health read (404). It may need an update.";
+  if (Number.isInteger(status)) return `Station answered with an error (HTTP ${status}).`;
+  if (err && err.code === "timeout") return "Station not answering: no reply within 5 seconds.";
+  if (err && err.name === "SyntaxError") return "Station answered, but not with JSON; nothing shown.";
+  return "Station not answering at this address. Is oceanmail-station running " +
+    "and bound to loopback here?";
 }
 
 // Shown instead of calling the Station when this computer is not paired

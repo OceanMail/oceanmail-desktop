@@ -364,3 +364,34 @@ test("invalid move directions cannot corrupt selected work", () => {
     assert.deepEqual(p.getOrderedSelection(), ["m1", "m2"]);
   }
 });
+
+test("with no budget source the planner reports unknown budget, applies no cap and has no credit to approve", () => {
+  for (const budget of [null, undefined]) {
+    const p = createAvailablePlanner({ rows: baseRows(), budget });
+    p.toggleBodySelect("m1");
+    assert.equal(p.setAttachmentRepresentation("m2", "medium").ok, true, "no unseen figure refuses a plan");
+    p.toggleBodySelect("m4");
+    p.approveCredit(true);
+    const agg = p.aggregate();
+    assert.equal(agg.budgetKnown, false);
+    assert.equal(agg.selectedCount, 3);
+    assert.equal(agg.selectedBytes, 420 + 21000 + 7000);
+    assert.equal(agg.estimatedSeconds, 2 + 35 + 18);
+    for (const key of ["includedRemainingBytes", "projectedRemainingIncludedBytes", "creditNeededBytes", "availableCreditBytes", "withinHardCapacity"]) {
+      assert.equal(agg[key], null, `${key} is null, not an invented figure`);
+    }
+    assert.equal(agg.requiresApproval, false);
+    assert.equal(agg.creditApproved, false);
+  }
+});
+
+test("aggregate counts selected work items, including attachment-only work", () => {
+  const p = planner();
+  assert.equal(p.aggregate().selectedCount, 0);
+  p.toggleBodySelect("m1");
+  p.setAttachmentRepresentation("m2", "preview");
+  assert.equal(p.aggregate().selectedCount, 2);
+  assert.equal(p.aggregate().budgetKnown, true);
+  p.toggleBodySelect("m1");
+  assert.equal(p.aggregate().selectedCount, 1);
+});

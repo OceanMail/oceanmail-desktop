@@ -333,5 +333,5 @@ test("transferProgress keeps the item name as text", () => {
 
 test("#114: the source writes no markup", async () => {
   const src = await readFile(new URL("./dashboard-view.js", import.meta.url), "utf8");
-  assert.doesNotMatch(src, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|directionHtml/);
+  assert.doesNotMatch(src, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
 });

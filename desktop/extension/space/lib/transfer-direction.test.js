@@ -2,11 +2,7 @@
 // RECEIVING, and the direction survives with colour removed.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { TRANSFER_DIRECTIONS, transferDirection, directionText, directionHtml, directionNode } from "./transfer-direction.js";
-
-// Strips every tag and attribute (and so every class and style): what is
-// left is what a reader gets with colour and styling removed.
-const plain = (html) => html.replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
+import { TRANSFER_DIRECTIONS, transferDirection, directionText, directionNode } from "./transfer-direction.js";
 
 test("three directions, each a distinct arrow and its word", () => {
   assert.deepEqual(
@@ -25,20 +21,6 @@ test("lookup is case-insensitive; anything else is 'Direction not reported', nev
   }
 });
 
-test("with colour removed the markup still reads arrow plus word", () => {
-  assert.equal(plain(directionHtml("outgoing")), "↑ OUTGOING");
-  assert.equal(plain(directionHtml("incoming")), "↓ INCOMING");
-  assert.equal(plain(directionHtml("receiving")), "⇣ RECEIVING");
-  assert.equal(plain(directionHtml("nope")), "Direction not reported");
-  // No inline colour, and the arrow is hidden from screen readers so the
-  // word is what is read.
-  for (const id of Object.keys(TRANSFER_DIRECTIONS)) {
-    const html = directionHtml(id);
-    assert.doesNotMatch(html, /style=|color/i);
-    assert.match(html, /<span class="transfer-arrow" aria-hidden="true">/);
-  }
-});
-
 class Node {
   constructor(tag) { this.tag = tag; this.children = []; this.attributes = {}; this.textContent = ""; this.className = ""; }
   appendChild(child) { this.children.push(child); return child; }
@@ -54,4 +36,16 @@ test("DOM version: arrow hidden from assistive technology, word visible", () => 
   assert.equal(arrow.attributes["aria-hidden"], "true");
   assert.equal(word.textContent, "INCOMING");
   assert.equal(all(node).some((n) => "style" in n.attributes), false);
+});
+
+// With every class and style ignored, a reader still gets arrow plus word.
+test("DOM version: with colour removed it still reads arrow plus word", () => {
+  const doc = { createElement: (tag) => new Node(tag) };
+  const plain = (node) => all(node).map((n) => n.textContent).filter(Boolean).join(" ");
+  assert.equal(plain(directionNode("outgoing", doc)), "↑ OUTGOING");
+  assert.equal(plain(directionNode("incoming", doc)), "↓ INCOMING");
+  assert.equal(plain(directionNode("receiving", doc)), "⇣ RECEIVING");
+  const unknown = directionNode("nope", doc);
+  assert.equal(plain(unknown), "Direction not reported");
+  assert.equal(unknown.children.length, 1, "no arrow for an unknown direction");
 });

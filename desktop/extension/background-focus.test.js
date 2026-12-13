@@ -6,8 +6,11 @@
 // the 10 s Mail folder sync and the 2 s compose estimate refresh, and
 // space/lib/status-bar-refresh.test.js drives the status bar refresh. The
 // folder sync's own work runs in a privileged Experiment script
-// (experiment/mail-folders.js) that Node cannot load, so this test reads the
-// source of every file on a background path and rejects the calls that move
+// (experiment/mail-folders.js) that Node cannot load, and so do the account
+// provisioning run at every start (experiment/implementation.js) and the
+// Station CA trust work done while restoring a pairing
+// (experiment/station-trust.js). This test reads the source of every file on
+// a background path and rejects the calls that move
 // focus or raise a window. A user action that needs to move focus (such as
 // DT-02's status bar activation in space/lib/status-bar-nav.js) lives
 // outside these files.
@@ -18,7 +21,9 @@ import { readFile } from "node:fs/promises";
 
 const BACKGROUND_FILES = [
   "background.js",
+  "experiment/implementation.js",
   "experiment/mail-folders.js",
+  "experiment/station-trust.js",
   "space/lib/notice-policy.js",
   "space/lib/status-bar-refresh.js",
   "space/models/link-status-bar-model.js",

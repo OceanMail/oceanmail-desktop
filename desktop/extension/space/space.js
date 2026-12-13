@@ -357,9 +357,9 @@ function wireTopbar() {
 // ---------------------------------------------------------------------------
 // Persistent link status bar
 //
-// Four fields (models/link-status-bar-model.js): Internet, Radio, Grid,
-// queued count. Radio comes from Station's /api/v1/link through the paired
-// device client. A read that fails or is not possible (not paired) leaves
+// Five fields (models/link-status-bar-model.js): Station, Internet, Radio,
+// Grid, queued count. Station says how the paired device client's
+// /api/v1/link read went (#69); Radio comes from that read. A read that fails or is not possible (not paired) leaves
 // the field "not reported", never filled in.
 //  - navigator.onLine is device/OS network-availability, not verified
 //    Internet reachability: "unverified", never a confident "Online".

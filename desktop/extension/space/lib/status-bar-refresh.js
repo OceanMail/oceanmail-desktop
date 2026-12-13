@@ -14,10 +14,15 @@
 // DT-17: when the Station does not answer, the bar keeps the radio reading
 // last read through this pairing, marked with that read's time
 // (lib/last-known.js, models/link-status-bar-model.js).
+//
+// #69: the Station field tells the outcomes of the read apart: answering,
+// not answering (no answer or a timeout), answered with an error, refused
+// this computer (401/403), not paired (no read at all), or a local error.
 
 import { buildLinkStatusBar } from "../models/link-status-bar-model.js";
 import { applyLinkStatusBar } from "../views/link-status-bar-view.js";
 import { readWithLastKnown } from "./last-known.js";
+import { errorKind } from "../views/watch-view.js";
 
 async function readOrNull(read) {
   try {
@@ -43,9 +48,11 @@ export function createStatusBarRefresher({ doc, getClient, online = () => undefi
     const nowUnix = () => Math.floor(now() / 1000);
     const read = client ? await readWithLastKnown(client, "link", () => client.link(), { nowUnix }) : null;
     if (mine !== generation) return;
+    const stationState = !read ? "not_paired" : read.error ? errorKind(read.error) : "ok";
     const bar = buildLinkStatusBar({
       nowUnix: nowUnix(),
       online: online(),
+      stationState,
       link: read ? read.value : null,
       linkReadAtUnix: read && read.value != null && !read.live ? read.readAtUnix : null
     });

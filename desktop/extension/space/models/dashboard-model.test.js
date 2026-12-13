@@ -56,13 +56,15 @@ test("buildDashboardModel reflects this device's own internet signal distinctly 
 });
 
 test("computeWarnings: every failed state warns that state is unavailable, not zero", () => {
-  for (const state of ["unauthorized", "forbidden", "unreachable", "error", "local"]) {
+  for (const state of ["unauthorized", "forbidden", "unreachable", "error", "not_found", "rate_limited", "local"]) {
     const [w] = computeWarnings({ stationConnectivity: { state } });
     assert.equal(w.severity, "warning", state);
     assert.match(w.message, /unavailable, not zero/, state);
   }
   assert.match(computeWarnings({ stationConnectivity: { state: "forbidden" } })[0].message, /refused/);
   assert.match(computeWarnings({ stationConnectivity: { state: "local" } })[0].message, /was not read/);
+  assert.match(computeWarnings({ stationConnectivity: { state: "not_found" } })[0].message, /does not offer this read/);
+  assert.match(computeWarnings({ stationConnectivity: { state: "rate_limited" } })[0].message, /try again shortly/);
 });
 
 test("Dashboard model wording follows the Grid ruling: no reachable, connected or last contact", () => {

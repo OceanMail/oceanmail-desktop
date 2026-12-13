@@ -35,6 +35,8 @@ export const STATION_STATES = Object.freeze([
   "forbidden",
   "unreachable",
   "error",
+  "not_found",
+  "rate_limited",
   "local"
 ]);
 
@@ -104,6 +106,20 @@ export function computeWarnings({ stationConnectivity }) {
         {
           severity: "warning",
           message: "The Station did not answer. Communications state below is unavailable, not zero."
+        }
+      ];
+    case "not_found":
+      return [
+        {
+          severity: "warning",
+          message: "The Station does not offer this read. Communications state below is unavailable, not zero."
+        }
+      ];
+    case "rate_limited":
+      return [
+        {
+          severity: "warning",
+          message: "The Station is busy and asked this computer to try again shortly. Communications state below is unavailable, not zero."
         }
       ];
     case "local":

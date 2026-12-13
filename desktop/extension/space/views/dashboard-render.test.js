@@ -255,6 +255,8 @@ test("stationTile: one label per state, and the last read time only for a recall
     forbidden: "Not authorized",
     unreachable: "Not answering",
     error: "Station error",
+    not_found: "Read not offered",
+    rate_limited: "Busy, try again shortly",
     local: "Not read"
   };
   assert.deepEqual(Object.keys(labels), [...STATION_STATES]);

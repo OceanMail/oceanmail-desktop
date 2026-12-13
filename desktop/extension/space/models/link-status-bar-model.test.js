@@ -108,6 +108,8 @@ const STATION_CASES = [
   ["unauthorized", "Station: refused this computer (401)", "down"],
   ["forbidden", "Station: missing a permission (403)", "down"],
   ["local", "Station: not read (local error)", "none"],
+  ["not_found", "Station: does not offer this read (404)", "down"],
+  ["rate_limited", "Station: busy, try again shortly (429)", "none"],
   [undefined, "Station: not read yet", "none"],
   ["made-up", "Station: not read yet", "none"]
 ];
@@ -118,12 +120,12 @@ test("Station field: each read outcome has its own words and tone", () => {
     assert.equal(station.text, text, String(stationState));
     assert.equal(station.tone, tone, String(stationState));
   }
-  const texts = new Set(STATION_CASES.slice(0, 7).map(([, text]) => text));
-  assert.equal(texts.size, 7, "no two outcomes share words");
+  const texts = new Set(STATION_CASES.slice(0, 9).map(([, text]) => text));
+  assert.equal(texts.size, 9, "no two outcomes share words");
 });
 
 test("Station field: a Station error and a refusal are never 'not answering'; no live-link words", () => {
-  for (const stationState of ["error", "unauthorized", "forbidden", "local", "not_paired"]) {
+  for (const stationState of ["error", "unauthorized", "forbidden", "not_found", "rate_limited", "local", "not_paired"]) {
     const text = byId(buildLinkStatusBar({ nowUnix: NOW, online: true, stationState }), "station").text;
     assert.doesNotMatch(text, /not answering/, stationState);
   }

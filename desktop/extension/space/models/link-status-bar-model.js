@@ -34,9 +34,9 @@ import { formatAsOf } from "../lib/last-known.js";
 // #69: the Station field says how this computer's read of the Station went,
 // in the same words as the Dashboard and Watch Station tiles (DT-25): it
 // answered, it did not answer, it answered with an error, it refused this
-// computer, or there is no pairing to read through. A Station that answered
-// with an error is never called "not answering", and an authorization
-// refusal is neither. Never "online", "connected", "contact" or
+// computer, it does not offer the read (404), it is busy (429), or there is
+// no pairing to read through. A Station that answered with an error is
+// never called "not answering", and an authorization refusal is neither. Never "online", "connected", "contact" or
 // "reachable": the field is about one read, not a live link.
 // States are views/watch-view.js errorKind's, plus "ok" and "not_paired".
 const STATION_FIELD = Object.freeze({
@@ -46,6 +46,8 @@ const STATION_FIELD = Object.freeze({
   error: ["answered with an error", "down"],
   unauthorized: ["refused this computer (401)", "down"],
   forbidden: ["missing a permission (403)", "down"],
+  not_found: ["does not offer this read (404)", "down"],
+  rate_limited: ["busy, try again shortly (429)", "none"],
   local: ["not read (local error)", "none"],
   not_read: ["not read yet", "none"]
 });
@@ -122,7 +124,7 @@ function queueField() {
  *   (station/status-parse.js parseLinkSummary), or null if not read
  * @param {string} [input.stationState] - how the link read went: "ok",
  *   "not_paired", or an errorKind ("unreachable", "error", "unauthorized",
- *   "forbidden", "local"). Anything else reads "not read yet".
+ *   "forbidden", "not_found", "rate_limited", "local"). Anything else reads "not read yet".
  * @param {number|null} [input.linkReadAtUnix] - set only when `link` is a
  *   last-known value recalled because the Station did not answer: when this
  *   computer read it (lib/last-known.js). Null for a value read just now.

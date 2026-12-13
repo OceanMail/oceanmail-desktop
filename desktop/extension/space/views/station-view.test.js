@@ -167,6 +167,20 @@ test("link and evidence panels render client results and stable errors", async (
     "Station has no record for that Message-ID.");
 });
 
+// #90: a 404 or 429 on the link read is said plainly, not "Station unavailable",
+// and a 404 there is not mistaken for a missing Message-ID.
+for (const [code, expected] of [
+  ["not_found", "Station does not offer this read (404). It may need an update."],
+  ["rate_limited", "Station is busy; try again shortly (429)."]
+]) {
+  test(`link panel says ${code} plainly`, async () => {
+    const client = { link: async () => { throw Object.assign(new Error("x"), { code }); } };
+    const container = mountWith(client);
+    await container.querySelector("#station-link-btn").listeners.click();
+    assert.equal(container.querySelector("#station-link-result").textContent, expected);
+  });
+}
+
 test("changing the paired client clears shown results and drops pending reads", async () => {
   globalThis.document = { createElement: (tag) => new Element(tag) };
   const container = new Element("main");
@@ -203,7 +217,7 @@ test("Station stops answering: the link panel keeps the last link status, marked
   down = true;
   await click();
   const lines = result.textContent.split("\n");
-  assert.equal(lines[0], "Station not reachable.");
+  assert.equal(lines[0], "Station not answering.");
   assert.match(lines[1], /^The Station did not answer\. Showing the last values read, as of \d\d:\d\d; they are not current\.$/);
   // The last link status follows, below a blank line.
   assert.equal(lines[2], "");

@@ -217,3 +217,59 @@ test("unknown kinds are kept whatever the settings say", async () => {
   await notifier.notify(notice);
   assert.deepEqual(notifier.quietNotices(), [notice]);
 });
+
+test("quiet notices keep their arrival order when settings reads finish out of order (#148 N1)", async () => {
+  // The first read is slow, the second fast: without ordering, the second
+  // notice would be kept first.
+  const pending = [];
+  const notifier = createNotifier({
+    loadPreferences: () => new Promise((resolve) => pending.push(resolve)),
+    onQuiet: (notice) => seen.push(notice.title)
+  });
+  const seen = [];
+  const first = notifier.notify({ kind: NOTICE_KINDS.ARRIVAL, title: "first" });
+  const second = notifier.notify({ kind: NOTICE_KINDS.GRID_STATUS, title: "second" });
+  assert.equal(pending.length, 2, "both settings reads start when the notices arrive");
+  pending[1]({});
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(seen, [], "the second notice waits for the first");
+  pending[0]({});
+  await Promise.all([first, second]);
+  assert.deepEqual(seen, ["first", "second"]);
+  assert.deepEqual(notifier.quietNotices().map((notice) => notice.title), ["first", "second"]);
+});
+
+test("a dropped or failing quiet notice does not hold up the next one (#148 N1)", async () => {
+  let calls = 0;
+  const notifier = createNotifier({
+    loadPreferences: async () => ({ notifyArrival: false }),
+    onQuiet: (notice) => {
+      calls += 1;
+      if (notice.title === "boom") {
+        throw new Error("view failed");
+      }
+    }
+  });
+  const dropped = notifier.notify({ kind: NOTICE_KINDS.ARRIVAL, title: "off" });
+  const failing = notifier.notify({ kind: NOTICE_KINDS.GRID_STATUS, title: "boom" });
+  const after = notifier.notify({ kind: NOTICE_KINDS.GRID_STATUS, title: "after" });
+  assert.equal((await dropped).reason, "category_off");
+  await assert.rejects(failing, /view failed/);
+  assert.equal((await after).interrupted, false);
+  assert.equal(calls, 2);
+  assert.deepEqual(notifier.quietNotices().map((notice) => notice.title), ["boom", "after"]);
+});
+
+test("an Emergency is not held behind a slow settings read (#148 N1)", async () => {
+  const pending = [];
+  const notifications = fakeNotifications();
+  const notifier = createNotifier({
+    notifications,
+    loadPreferences: () => new Promise((resolve) => pending.push(resolve))
+  });
+  const ordinary = notifier.notify({ kind: NOTICE_KINDS.ARRIVAL, title: "slow" });
+  const emergency = await notifier.notify({ kind: NOTICE_KINDS.EMERGENCY, title: "now" });
+  assert.equal(emergency.interrupted, true);
+  pending[0]({});
+  await ordinary;
+});

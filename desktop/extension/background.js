@@ -354,11 +354,35 @@ initializeOceanMail();
 // is a defense against folder-tree rebuilds AFTER initialization, not a
 // substitute for reliable initialization itself — see initializeOceanMail
 // above for that.
-function syncMailFolders() {
-  browser.oceanmailMailFolders
+//
+// Runs every 10 seconds, so a result is logged only when it differs from the
+// last one logged (Desktop #71); a failure is always logged, and resets the
+// comparison so the next success is logged as a recovery. syncFolders()
+// reports a per-window failure in result.docErrors instead of rejecting, so
+// a result with any docErrors counts as a failure here: always logged (with
+// console.error), never deduplicated. Exported (and returns its promise) for
+// background.test.js only.
+let lastLoggedSyncResult = null;
+
+export function syncMailFolders() {
+  return browser.oceanmailMailFolders
     .syncFolders(currentOceanMailAccountIds)
-    .then((result) => console.log("[OceanMail] mail folders synced:", result))
-    .catch((err) => console.error("[OceanMail] failed to sync mail folders:", err));
+    .then((result) => {
+      if (Array.isArray(result?.docErrors) && result.docErrors.length > 0) {
+        lastLoggedSyncResult = null;
+        console.error("[OceanMail] mail folders synced with document errors:", result);
+        return;
+      }
+      const key = JSON.stringify(result) ?? String(result);
+      if (key !== lastLoggedSyncResult) {
+        lastLoggedSyncResult = key;
+        console.log("[OceanMail] mail folders synced:", result);
+      }
+    })
+    .catch((err) => {
+      lastLoggedSyncResult = null;
+      console.error("[OceanMail] failed to sync mail folders:", err);
+    });
 }
 
 // `.unref()` only exists on Node's Timeout object, never on a browser's

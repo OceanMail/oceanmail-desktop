@@ -17,6 +17,8 @@
 // A kind this module does not recognise is quiet. The policy can only
 // fail towards not interrupting, never towards interrupting.
 
+import { categoryAllows } from "./notification-categories.js";
+
 export const NOTICE_KINDS = Object.freeze({
   EMERGENCY: "emergency",
   ARRIVAL: "arrival",
@@ -52,8 +54,15 @@ export const QUIET_NOTICE_LIMIT = 50;
  * @param {(notice: object) => void} [deps.onQuiet]
  *   Called with each quiet notice, for a view that shows them in place.
  * @param {string} [deps.iconUrl]
+ * @param {() => Promise<object>} [deps.loadPreferences]
+ *   Loads the user's preferences (lib/preferences.js) for the notification
+ *   categories of DT-15. Read for each non-Emergency notice, so a change
+ *   made on the settings page applies to the next notice. A notice whose
+ *   category is off is dropped: not kept, not shown. Never read for an
+ *   Emergency, which cannot be turned off and must not wait on storage.
+ *   If loading fails the notice is kept, as with every category on.
  */
-export function createNotifier({ notifications, onQuiet, iconUrl } = {}) {
+export function createNotifier({ notifications, onQuiet, iconUrl, loadPreferences } = {}) {
   const quiet = [];
   let sequence = 0;
 
@@ -88,8 +97,28 @@ export function createNotifier({ notifications, onQuiet, iconUrl } = {}) {
       }
       return { delivery, interrupted: true, id };
     }
+    if (!(await allowed(notice))) {
+      return { delivery, interrupted: false, kept: false, reason: "category_off" };
+    }
     keepQuiet(notice);
     return { delivery, interrupted: false };
+  }
+
+  // DT-15: whether the user's notification categories let this notice
+  // through. Fails open: an error reading preferences keeps the notice,
+  // because a setting that cannot be read was never a choice to hide it.
+  async function allowed(notice) {
+    if (typeof loadPreferences !== "function") {
+      return true;
+    }
+    let prefs;
+    try {
+      prefs = await loadPreferences();
+    } catch (err) {
+      console.error("[OceanMail] could not read notification settings; keeping the notice:", err);
+      return true;
+    }
+    return categoryAllows(prefs, notice && notice.kind);
   }
 
   function keepQuiet(notice) {

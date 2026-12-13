@@ -12,6 +12,7 @@ import {
   createPreferencesStore,
   createInMemoryStorageArea
 } from "./preferences.js";
+import { NOTICE_KINDS } from "./notice-policy.js";
 
 // STATIC / UNIT: DT-15 (UI-59) category preferences. No Thunderbird.
 
@@ -37,7 +38,10 @@ test("every category except Emergency has its own preference key and a boolean d
   assert.equal(new Set(NOTIFICATION_CATEGORIES.map((c) => c.id)).size, NOTIFICATION_CATEGORIES.length);
 });
 
-test("category ids match DT-14's notice kinds", () => {
+test("category ids are exactly DT-14's notice kinds", () => {
+  // A kind renamed on one side only would count as "unknown, allowed" and
+  // its setting would silently stop working.
+  assert.deepEqual(NOTIFICATION_CATEGORIES.map((c) => c.id).sort(), Object.values(NOTICE_KINDS).sort());
   assert.deepEqual(NOTIFICATION_CATEGORIES.map((c) => c.id).sort(), ["arrival", "emergency", "grid-status", "weather"]);
 });
 

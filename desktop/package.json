@@ -7,7 +7,8 @@
   "scripts": {
     "lint": "node scripts/lint.mjs",
     "test": "node --test",
-    "dev": "scripts/dev-launch.sh"
+    "dev": "scripts/dev-launch.sh",
+    "preview": "node scripts/preview-server.mjs"
   },
   "devDependencies": {
     "web-ext": "10.7.0"

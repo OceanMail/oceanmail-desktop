@@ -33,6 +33,13 @@
 // adapter instead of duplicating its mapping table).
 
 import { normalizeImportance } from "./space/lib/importance.js";
+import {
+  estimateComposeSize,
+  formatComposeEstimate,
+  formatEstimateBadge
+} from "./space/lib/compose-size.js";
+import { createNotifier } from "./space/lib/notice-policy.js";
+import { createPreferencesStore } from "./space/lib/preferences.js";
 
 const OCEANMAIL_SPACES = [
   {
@@ -252,6 +259,31 @@ export async function ensureWelcomeShown() {
   return "shown";
 }
 
+// DT-14 (UI-57): only Emergency interrupts. Every notice OceanMail raises
+// goes through this one notifier: an Emergency notice gets a system
+// notification, everything else is kept quietly for a view to show (see
+// space/lib/notice-policy.js). Thunderbird's own new-mail alert and sound
+// are turned off in the OceanMail profile (packaging/common/oceanmail-user.js
+// and scripts/dev-launch.sh), so an ordinary arrival shows only as the
+// unread count and badge. The Station serves no notice feed yet, so nothing
+// calls this until one exists; no notice is invented here.
+let oceanMailNotifier = null;
+
+export function notifyNotice(notice) {
+  if (!oceanMailNotifier) {
+    const storageArea = browser.storage && browser.storage.local;
+    const preferences = storageArea ? createPreferencesStore(storageArea) : null;
+    oceanMailNotifier = createNotifier({
+      notifications: browser.notifications,
+      // DT-15: notification categories, read for each ordinary notice.
+      // Without storage every category counts as on.
+      loadPreferences: preferences ? () => preferences.load() : undefined,
+      iconUrl: browser.runtime.getURL ? browser.runtime.getURL("icons/oceanmail-32.svg") : undefined
+    });
+  }
+  return oceanMailNotifier.notify(notice);
+}
+
 export function initializeOceanMail() {
   if (initializeOceanMailPromise) {
     return initializeOceanMailPromise;
@@ -355,7 +387,69 @@ const IMPORTANT_ICON = {
   off: "icons/important-off.svg"
 };
 
-async function refreshComposeImportantIcon(tabId) {
+// Compose size estimate (DT-07). For a message from an OceanMail account,
+// the same toolbar button also carries a live estimate of the encoded
+// message size: a short "≈1.2K" badge, and the full wording ("Size
+// estimate: ≈ N bytes encoded (UTF-8), ≈ T at a nominal R B/s. Estimate
+// only, not Station accounting.") in its tooltip. Thunderbird gives an
+// extension one compose toolbar button and no public compose status bar,
+// so the estimate shares the Important button rather than adding an
+// Experiment API. The counting rules live in space/lib/compose-size.js.
+// Grid cost and send budget are left out until owner question Q7 settles.
+//
+// Other accounts get no badge: only OceanMail mail goes over the
+// constrained link.
+async function isOceanMailIdentity(identityId) {
+  if (!identityId || !browser.identities || currentOceanMailAccountIds.length === 0) {
+    return false;
+  }
+  try {
+    const identity = await browser.identities.get(identityId);
+    return Boolean(identity) && currentOceanMailAccountIds.includes(identity.accountId);
+  } catch {
+    return false;
+  }
+}
+
+async function composeSizeEstimate(tabId, details) {
+  if (!(await isOceanMailIdentity(details.identityId))) {
+    return null;
+  }
+  let attachments = [];
+  try {
+    attachments = (await browser.compose.listAttachments?.(tabId)) || [];
+  } catch {
+    attachments = [];
+  }
+  return estimateComposeSize({
+    from: details.from,
+    to: details.to,
+    cc: details.cc,
+    subject: details.subject,
+    body: details.plainTextBody ?? "",
+    attachments: attachments.map((attachment) => ({ name: attachment.name, size: attachment.size || 0 }))
+  });
+}
+
+// Last icon/title/badge set per compose tab, so the periodic refresh below
+// only calls the toolbar API when something changed.
+const composeActionState = new Map();
+
+async function setComposeAction(tabId, next) {
+  const last = composeActionState.get(tabId) || {};
+  composeActionState.set(tabId, next);
+  if (last.icon !== next.icon) {
+    await browser.composeAction.setIcon({ tabId, path: next.icon });
+  }
+  if (last.title !== next.title) {
+    await browser.composeAction.setTitle({ tabId, title: next.title });
+  }
+  if (last.badge !== next.badge && browser.composeAction.setBadgeText) {
+    await browser.composeAction.setBadgeText({ tabId, text: next.badge });
+  }
+}
+
+async function refreshComposeAction(tabId) {
   let details;
   try {
     details = await browser.compose.getComposeDetails(tabId);
@@ -365,11 +459,52 @@ async function refreshComposeImportantIcon(tabId) {
   }
   const importance = normalizeImportance({ nativePriority: details.priority });
   const isImportant = importance.state === "important";
-  await browser.composeAction.setIcon({ tabId, path: IMPORTANT_ICON[isImportant ? "on" : "off"] });
-  await browser.composeAction.setTitle({
-    tabId,
-    title: isImportant ? "Important (click to unmark)" : "Mark Important"
+  const importantTitle = isImportant ? "Important (click to unmark)" : "Mark Important";
+  const estimate = await composeSizeEstimate(tabId, details);
+  await setComposeAction(tabId, {
+    icon: IMPORTANT_ICON[isImportant ? "on" : "off"],
+    title: estimate ? `${importantTitle}\n${formatComposeEstimate(estimate)}` : importantTitle,
+    badge: estimate ? formatEstimateBadge(estimate.totalBytes) : ""
   });
+}
+
+// Thunderbird has no "body changed" event, so open compose windows are
+// re-read every couple of seconds to keep the estimate live while typing.
+// The estimate must be current before the user queues the message.
+async function refreshAllComposeActions() {
+  if (!browser.tabs?.query) {
+    return;
+  }
+  let tabs;
+  try {
+    tabs = await browser.tabs.query({ type: "messageCompose" });
+  } catch {
+    return;
+  }
+  for (const tab of tabs) {
+    await refreshComposeAction(tab.id);
+  }
+}
+
+const composeEstimateIntervalId = setInterval(() => {
+  refreshAllComposeActions().catch((err) => console.error("[OceanMail] compose estimate refresh failed:", err));
+}, 2_000);
+if (typeof composeEstimateIntervalId?.unref === "function") {
+  composeEstimateIntervalId.unref();
+}
+
+if (browser.tabs?.onRemoved) {
+  browser.tabs.onRemoved.addListener((tabId) => composeActionState.delete(tabId));
+}
+
+if (browser.compose.onAttachmentAdded) {
+  browser.compose.onAttachmentAdded.addListener((tab) => refreshComposeAction(tab.id));
+}
+if (browser.compose.onAttachmentRemoved) {
+  browser.compose.onAttachmentRemoved.addListener((tab) => refreshComposeAction(tab.id));
+}
+if (browser.compose.onIdentityChanged) {
+  browser.compose.onIdentityChanged.addListener((tab) => refreshComposeAction(tab.id));
 }
 
 browser.composeAction.onClicked.addListener(async (tab) => {
@@ -388,7 +523,7 @@ browser.composeAction.onClicked.addListener(async (tab) => {
     console.error("[OceanMail] could not set compose priority:", err);
     return;
   }
-  await refreshComposeImportantIcon(tab.id);
+  await refreshComposeAction(tab.id);
 });
 
 // Reflects a resumed draft's or reply's already-set priority in the button
@@ -398,6 +533,6 @@ browser.composeAction.onClicked.addListener(async (tab) => {
 // the button always reads the true current value at click time regardless.
 if (browser.compose.onComposeStateChanged) {
   browser.compose.onComposeStateChanged.addListener((tab) => {
-    refreshComposeImportantIcon(tab.id);
+    refreshComposeAction(tab.id);
   });
 }

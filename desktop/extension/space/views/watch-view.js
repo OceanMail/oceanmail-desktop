@@ -19,6 +19,7 @@
 // OChat activity is deferred (Chat is not implemented) and labelled so.
 
 import { getAllFixtureAvailableRows } from "../fixtures/available-fixtures.js";
+import { readWithLastKnown, lastKnownNote } from "../lib/last-known.js";
 
 // Recent link attempts shown in Watch. Small on purpose: Watch is a glance.
 export const WATCH_ATTEMPT_LIMIT = 5;
@@ -61,29 +62,33 @@ export async function mountWatchView(container, isCurrent = () => true, { status
 // Reads link and recent attempts in parallel. Each read fails on its own;
 // the Station tile shows the most actionable failure (ERROR_RANK), so a
 // 403 on one read is not hidden by a network failure on the other.
-async function readStation(client) {
+// DT-17: when the Station does not answer, each tile keeps the values last
+// read through this pairing, with their read time (lib/last-known.js).
+export async function readStation(client) {
   const [link, attempts] = await Promise.all([
-    settle("link", () => client.link()),
-    settle("linkAttempts", () => client.linkAttempts({ limit: WATCH_ATTEMPT_LIMIT }))
+    settle(client, "link", () => client.link()),
+    settle(client, "linkAttempts", () => client.linkAttempts({ limit: WATCH_ATTEMPT_LIMIT }))
   ]);
   const kinds = [link, attempts].filter((r) => r.error).map((r) => errorKind(r.error));
   kinds.sort((a, b) => ERROR_RANK.indexOf(a) - ERROR_RANK.indexOf(b));
   return {
     state: kinds[0] ?? "ok",
     link: link.value ?? null,
-    attempts: attempts.value ?? null
+    linkReadAtUnix: link.value != null && !link.live ? link.readAtUnix : null,
+    attempts: attempts.value ?? null,
+    attemptsReadAtUnix: attempts.value != null && !attempts.live ? attempts.readAtUnix : null
   };
 }
 
-async function settle(name, read) {
-  try {
-    return { value: await read() };
-  } catch (error) {
+async function settle(client, name, read) {
+  const result = await readWithLastKnown(client, name, read);
+  if (result.error) {
     // Device-client errors carry only a code (no URLs or headers); log the
     // code, or the error class for an uncoded local failure.
+    const error = result.error;
     console.warn(`[OceanMail] Watch: ${name} failed: ${error?.code ?? error?.name ?? "unknown"}`);
-    return { error };
   }
+  return result;
 }
 
 // Most actionable first: an authorization problem needs an admin, an
@@ -195,7 +200,7 @@ function linkTile(station, nowUnix) {
   const sub = lastStarted >= 0 ? `Last attempt started ${ago(lastStarted, nowUnix)}` : "No attempt recorded";
   return `
     <div class="watch-tile-value">${value}</div>
-    <div class="watch-tile-sub">${escapeHtml(sub)} · Radio: ${escapeHtml(radioText(link.radio))}</div>`;
+    <div class="watch-tile-sub">${escapeHtml(sub)} · Radio: ${escapeHtml(radioText(link.radio))}</div>${lastKnownSub(station.linkReadAtUnix, nowUnix)}`;
 }
 
 function radioText(radio) {
@@ -218,13 +223,19 @@ function attemptsTile(station, nowUnix) {
     return `<div class="watch-tile-value">—</div><div class="watch-tile-sub">${notShown(station)}</div>`;
   }
   if (attempts.length === 0) {
-    return `<div class="watch-tile-value">None recorded</div>`;
+    return `<div class="watch-tile-value">None recorded</div>${lastKnownSub(station.attemptsReadAtUnix, nowUnix)}`;
   }
   const latest = attempts.reduce((a, b) => (b.started_at_unix > a.started_at_unix ? b : a));
   const failures = attempts.filter((a) => a.recorded_state === "process_exit_failure").length;
   return `
     <div class="watch-tile-value">${attempts.length} recent, ${failures} failed</div>
-    <div class="watch-tile-sub">Latest: ${escapeHtml(latest.remote_system)}, ${escapeHtml(ATTEMPT_LABELS[latest.recorded_state] || latest.recorded_state)}, ${escapeHtml(ago(latest.started_at_unix, nowUnix))}. Process success is not delivery.</div>`;
+    <div class="watch-tile-sub">Latest: ${escapeHtml(latest.remote_system)}, ${escapeHtml(ATTEMPT_LABELS[latest.recorded_state] || latest.recorded_state)}, ${escapeHtml(ago(latest.started_at_unix, nowUnix))}. Process success is not delivery.</div>${lastKnownSub(station.attemptsReadAtUnix, nowUnix)}`;
+}
+
+// DT-17: recalled values say so, with their read time.
+function lastKnownSub(readAtUnix, nowUnix) {
+  if (readAtUnix == null) return "";
+  return `<div class="watch-tile-sub watch-last-known">${escapeHtml(lastKnownNote(readAtUnix, nowUnix))}</div>`;
 }
 
 function ago(unix, nowUnix) {

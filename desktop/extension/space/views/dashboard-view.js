@@ -1,62 +1,86 @@
 // Dashboard view: opened from the persistent status pill. Renders
-// models/dashboard-model.js's view-model, built from real Station responses
-// plus this device's own navigator.onLine signal. Never fabricates
-// observations — see dashboard-model.js for the exact real/gap boundary.
+// models/dashboard-model.js's view-model, built from what the paired Station
+// answered plus this device's own navigator.onLine signal. Never fabricates
+// observations; see dashboard-model.js for the exact real/gap boundary.
+//
+// DT-25: no unauthenticated loopback reads. Station data comes only through
+// the paired device client; without a pairing the Dashboard reads nothing.
 
-import { Implemented } from "../../station/station-client.js";
 import { buildDashboardModel } from "../models/dashboard-model.js";
 import { formatBytes, formatDuration } from "../lib/freshness.js";
 import { directionHtml, transferDirection } from "../lib/transfer-direction.js";
+import { readWithLastKnown, lastKnownNote } from "../lib/last-known.js";
+import { gridValue } from "../lib/grid-wording.js";
+import { errorKind } from "./watch-view.js";
 import { DASHBOARD_PREVIEW } from "../fixtures/dashboard-preview-fixtures.js";
 
 /**
  * @param {HTMLElement} container
  * @param {() => boolean} [isCurrent] - Checked both before this call writes
- *   anything and again after the async Station reads resolve, right before
+ *   anything and again after the async Station read resolves, right before
  *   the final render write. Defaults to always-current for direct callers.
  *   A caller that can re-trigger this mount before a prior call's own
- *   preceding async work (e.g. loading preferences) or Station reads
- *   resolve (a toggle a user can click repeatedly) must pass a real check:
+ *   preceding async work (e.g. loading preferences) or Station read
+ *   resolves (a toggle a user can click repeatedly) must pass a real check:
  *   the entry check stops an already-superseded call from ever replacing an
  *   up-to-date render with its own "Loading…" placeholder — a call stale
- *   only *after* Promise.all still needs the second check, since it already
+ *   only *after* the read still needs the second check, since it already
  *   passed the entry check and wrote that placeholder itself — see
  *   space.js's `renderStationDashboardSection`.
+ * @param {object} [options]
+ * @param {object|(() => object|null)|null} [options.statusClient] - the
+ *   paired device client (exposing link()), a function returning the
+ *   current one, or null. Null means not paired: no Station read is made.
  */
-export async function mountDashboardView(container, isCurrent = () => true) {
+export async function mountDashboardView(container, isCurrent = () => true, { statusClient = null } = {}) {
   if (!isCurrent()) {
     // Already superseded before doing anything: leave whatever the current
     // render put in the container alone, including its own loading state.
     return;
   }
-  container.innerHTML = `<h1>Dashboard</h1><p class="placeholder-copy">Loading Station state…</p>`;
+  const client = (typeof statusClient === "function" ? statusClient() : statusClient) || null;
 
-  const [health, station, outboundQueue, observerStatus, storageSecurity] = await Promise.all([
-    Implemented.health().catch(() => null),
-    Implemented.station().catch(() => null),
-    Implemented.outboundQueue().catch(() => null),
-    Implemented.outboundQueueObserver().catch(() => null),
-    Implemented.storageSecurity().catch(() => null)
-  ]);
-
-  if (!isCurrent()) {
-    // A newer render (e.g. a fast second toggle click) has already started
-    // or finished; applying this now-stale response would overwrite it.
-    return;
+  let station;
+  if (!client) {
+    station = { state: "not_paired", link: null, linkReadAtUnix: null };
+  } else {
+    container.innerHTML = `<h1>Dashboard</h1><p class="placeholder-copy">Loading Station state…</p>`;
+    station = await readDashboardStation(client);
+    if (!isCurrent()) {
+      // A newer render (e.g. a fast second toggle click) has already started
+      // or finished; applying this now-stale response would overwrite it.
+      return;
+    }
   }
 
   const model = buildDashboardModel({
-    health,
     station,
-    outboundQueue,
-    observerStatus,
-    storageSecurity,
-    internetOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
-    nowUnix: Math.floor(Date.now() / 1000)
+    internetOnline: typeof navigator !== "undefined" ? navigator.onLine : true
   });
 
   container.innerHTML = renderDashboard(model, previewOn ? DASHBOARD_PREVIEW : null);
-  wirePreviewToggle(container, isCurrent);
+  wirePreviewToggle(container, isCurrent, statusClient);
+}
+
+/**
+ * One authenticated /api/v1/link read through the paired client. When the
+ * Station does not answer, the link summary last read through this pairing
+ * comes back with its read time (DT-17); a refusal or error does not.
+ * @param {object} client - paired device client
+ * @returns {Promise<{state: string, link: object|null, linkReadAtUnix: number|null}>}
+ */
+export async function readDashboardStation(client) {
+  const result = await readWithLastKnown(client, "link", () => client.link());
+  if (result.error) {
+    const error = result.error;
+    // Device-client errors carry only a code (no URLs or headers).
+    console.warn(`[OceanMail] Dashboard: link failed: ${error?.code ?? error?.name ?? "unknown"}`);
+  }
+  return {
+    state: result.error ? errorKind(result.error) : "ok",
+    link: result.value ?? null,
+    linkReadAtUnix: result.value != null && !result.live ? result.readAtUnix : null
+  };
 }
 
 // Sample-data preview switch. Kept in memory for this page only, so a
@@ -68,14 +92,14 @@ export function setDashboardPreview(on) {
   previewOn = Boolean(on);
 }
 
-function wirePreviewToggle(container, isCurrent) {
+function wirePreviewToggle(container, isCurrent, statusClient) {
   const button = typeof container.querySelector === "function" ? container.querySelector('[data-action="toggle-preview"]') : null;
   if (!button) {
     return;
   }
   button.addEventListener("click", () => {
     previewOn = !previewOn;
-    mountDashboardView(container, isCurrent);
+    mountDashboardView(container, isCurrent, { statusClient });
   });
 }
 
@@ -87,6 +111,8 @@ function wirePreviewToggle(container, isCurrent) {
 // carries a "Demo data" badge and the page shows a demo-data notice.
 const NOT_REPORTED = "Not reported by the Station yet";
 const NOT_REPORTED_LC = "not reported by the Station yet";
+// DT-25: values the Station served only over unauthenticated loopback.
+const NOT_REPORTED_PAIRED = "not reported (the Station does not serve this to a paired computer yet)";
 const DEMO_BADGE = `<span class="badge badge-fixture">Demo data</span>`;
 
 /**
@@ -120,8 +146,7 @@ export function renderDashboard(model, preview = null) {
             ${DEMO_BADGE}
             <span>Sample preview. Sections marked Demo data are filled with
             sample values to show the planned layout. They are not from your
-            Station. Station connectivity, the outgoing queue and storage
-            security are still real.</span>
+            Station. The Station tile is still real.</span>
           </div>`
         : ""
     }
@@ -140,24 +165,16 @@ export function renderDashboard(model, preview = null) {
     }
 
     <div class="status-tiles" role="list">
-      ${statusTile({
-        icon: ICONS.station,
-        title: "Station connectivity",
-        state: station.reachable ? "ok" : "down",
-        label: station.reachable ? "Connected" : "Unreachable",
-        detail: station.reachable
-          ? `${escapeHtml(station.stationId)} · version ${escapeHtml(station.serviceVersion)}`
-          : "Check that the Station is on and this computer is paired."
-      })}
+      ${stationTile(station)}
       ${previewTile(ICONS.radio, "Radio", p?.radio)}
-      ${previewTile(ICONS.grid, "Grid", p?.grid)}
+      ${gridTile(model.gridLastCustodyRecordUnix, p?.grid)}
       ${statusTile({
         icon: ICONS.internet,
         title: "Internet (this computer)",
         state: internetOnline ? "warn" : "none",
         label: internetOnline ? "Network up, unverified" : "Offline",
         detail: internetOnline
-          ? "This computer has a network. That does not prove the Internet is reachable."
+          ? "This computer has a network. That does not prove Internet access works."
           : "This computer reports no network."
       })}
     </div>
@@ -166,21 +183,9 @@ export function renderDashboard(model, preview = null) {
       <div class="card">
         <div class="card-title-row"><h2>Active transfer</h2></div>
         ${
-          model.queue
-            ? `<div class="field-grid">
-                <div class="field"><span class="field-label">Messages waiting to leave</span><span class="field-value">${model.queue.entryCount}</span></div>
-                <div class="field"><span class="field-label">Last observed</span><span class="field-value">${escapeHtml(model.queue.freshness)}</span></div>
-              </div>`
-            : `<span class="gap-note">Not available: Station unreachable.</span>`
-        }
-        ${
-          model.observer
-            ? `<div class="field-grid" style="margin-top:10px;">
-                <div class="field"><span class="field-label">Observer mode</span><span class="field-value">${escapeHtml(model.observer.mode)}</span></div>
-                <div class="field"><span class="field-label">Last success</span><span class="field-value">${escapeHtml(model.observer.lastSuccessFreshness)}</span></div>
-                <div class="field"><span class="field-label">Consecutive failures</span><span class="field-value">${model.observer.consecutiveFailures}</span></div>
-              </div>`
-            : ""
+          // DT-25: the queue was an unauthenticated loopback read. The
+          // paired connection does not serve it yet, so it is not reported.
+          `<p class="gap-note">Messages waiting to leave: ${NOT_REPORTED_PAIRED}.</p>`
         }
         ${
           p?.transfer
@@ -222,23 +227,13 @@ export function renderDashboard(model, preview = null) {
         ${
           p?.gridVisibility
             ? gridVisibility(p.gridVisibility)
-            : `<p class="gap-note">Relays, known contacts and hops reachable: ${NOT_REPORTED_LC}.</p>`
+            : `<p class="gap-note">Relays, known contacts and hop count: ${NOT_REPORTED_LC}.</p>`
         }
       </div>
 
       <div class="card">
         <div class="card-title-row"><h2>Storage security</h2></div>
-        ${
-          model.security
-            ? `<div class="field-grid">
-                <div class="field"><span class="field-label">Production storage ready</span><span class="field-value">${boolBadge(model.security.productionStorageReady)}</span></div>
-                <div class="field"><span class="field-label">Application-layer encryption</span><span class="field-value">${boolBadge(model.security.applicationStorageEncryption)}</span></div>
-                <div class="field"><span class="field-label">Per-user key separation</span><span class="field-value">${boolBadge(model.security.perUserKeySeparation)}</span></div>
-                <div class="field"><span class="field-label">Host volume encryption verified</span><span class="field-value">${boolBadge(model.security.hostVolumeEncryptionVerified)}</span></div>
-              </div>
-              ${model.security.note ? `<p class="gap-note" style="margin-top:8px;">${escapeHtml(model.security.note)}</p>` : ""}`
-            : `<span class="gap-note">Not available: Station unreachable.</span>`
-        }
+        <p class="gap-note">Encryption and key separation: ${NOT_REPORTED_PAIRED}.</p>
       </div>
     </div>
 
@@ -270,6 +265,87 @@ export function entryPoint(id, label, what) {
       <button type="button" class="btn btn-sm" data-action="open-${id}" disabled aria-describedby="${noteId}">${label}</button>
       <span class="gap-note" id="${noteId}">${what} needs data ${NOT_REPORTED_LC}.</span>
     </span>`;
+}
+
+// The Station tile. Wording follows the Grid ruling and the Watch view: the
+// Station answered this computer's read or it did not; never "Connected"
+// or "Reachable".
+const STATION_TILE = Object.freeze({
+  not_paired: {
+    state: "none",
+    label: "Not paired",
+    detail: "Pair this computer with the Station on this page. Until then the Dashboard reads nothing from the Station."
+  },
+  ok: { state: "ok", label: "Answering (paired)", detail: "Read through this computer's pairing." },
+  unauthorized: {
+    state: "down",
+    label: "Not authorized",
+    detail: "The Station refused this computer's credential (401). It may have been revoked; pair this computer again."
+  },
+  forbidden: {
+    state: "down",
+    label: "Not authorized",
+    detail: "This computer's credential lacks a Station permission (403). A Station admin must grant station_status_read."
+  },
+  unreachable: { state: "down", label: "Not answering", detail: "Paired, but the Station did not answer." },
+  error: {
+    state: "down",
+    label: "Station error",
+    detail: "The Station answered with an error or a response that failed validation."
+  },
+  local: {
+    state: "none",
+    label: "Not read",
+    detail: "This computer could not make the request (a local error); the Station was not reached."
+  }
+});
+
+export function stationTile(station) {
+  const t = STATION_TILE[station.state] || STATION_TILE.error;
+  const recalled =
+    station.lastKnownReadAtUnix != null ? ` ${escapeHtml(lastKnownNote(station.lastKnownReadAtUnix))}` : "";
+  return statusTile({
+    icon: ICONS.station,
+    title: "Station",
+    state: t.state,
+    label: t.label,
+    detail: `${escapeHtml(t.detail)}${recalled}`
+  });
+}
+
+/**
+ * The Grid tile, in the Grid ruling's two forms only: "Grid: not reported"
+ * or "Grid: last custody record HH:MMZ" (lib/grid-wording.js). The Station
+ * reports no Grid time yet, so the real tile always reads not reported; the
+ * sample preview shows the time form, marked as demo data.
+ * @param {number|null} lastCustodyRecordUnix - real value from the model
+ * @param {{lastCustodyRecordUnix: number}|null} [sample] - preview fixture
+ */
+export function gridTile(lastCustodyRecordUnix, sample = null) {
+  const real = gridValue(lastCustodyRecordUnix);
+  if (real !== "not reported" || !sample) {
+    return statusTile({
+      icon: ICONS.grid,
+      title: "Grid",
+      state: "none",
+      label: capitalize(real),
+      detail:
+        real === "not reported"
+          ? escapeHtml("The Station does not report the Grid yet.")
+          : escapeHtml("A custody record is not proof of Grid contact.")
+    });
+  }
+  return statusTile({
+    icon: ICONS.grid,
+    title: "Grid",
+    state: "none",
+    label: capitalize(gridValue(sample.lastCustodyRecordUnix)),
+    detail: `${escapeHtml("A custody record is not proof of Grid contact.")} ${DEMO_BADGE}`
+  });
+}
+
+function capitalize(text) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 function previewTile(icon, title, sample) {
@@ -402,7 +478,7 @@ function gridVisibility(g) {
     ["Eager relays", g.eagerRelays],
     ["Known contacts", g.knownContacts],
     ["Reluctant relays", g.reluctantRelays],
-    ["Hops reachable", g.hopsReachable]
+    ["Hop count", g.hopCount]
   ];
   return `<table class="compact-table">
       <tbody>

@@ -12,7 +12,9 @@
 
 export const DASHBOARD_PREVIEW = Object.freeze({
   radio: Object.freeze({ state: "ok", label: "Listening", detail: "PACTOR (HF)" }),
-  grid: Object.freeze({ state: "ok", label: "Healthy", detail: "Last contact 2 min ago" }),
+  // Grid ruling (DT-25): the time form "last custody record HH:MMZ", never
+  // "Healthy" or "last contact". 2026-12-13 06:12Z.
+  grid: Object.freeze({ lastCustodyRecordUnix: 1_797_142_320 }),
   transfer: Object.freeze({
     direction: "receiving",
     item: "Charts update",
@@ -47,7 +49,7 @@ export const DASHBOARD_PREVIEW = Object.freeze({
     eagerRelays: 3,
     knownContacts: 12,
     reluctantRelays: 1,
-    hopsReachable: 4
+    hopCount: 4
   }),
   stationsInRange: Object.freeze({ fresh: 8, aging: 3, stale: 1, none: 0 })
 });

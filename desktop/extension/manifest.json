@@ -16,6 +16,7 @@
     "accountsRead",
     "accountsFolders",
     "management",
+    "notifications",
     "storage"
   ],
   "host_permissions": [

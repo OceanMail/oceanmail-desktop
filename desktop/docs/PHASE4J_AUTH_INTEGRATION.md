@@ -39,9 +39,10 @@ mismatched or Message-ID-conflicting record) is rejected rather than shown.
 `scripts/station-status-integration.mjs` exercises these against a built
 Station binary, with OCP spool files in the format `oceanmail-ocp` writes.
 
-`Implemented` keeps only the health and Station identity reads, for the opt-in
-development panel (#110); the queue, queue history, queue observer and storage
-security reads were removed. Production `NotYetAvailable.authenticate`,
+`Implemented` keeps only the health read, for the opt-in development panel
+(#110, #177); the queue, queue history, queue observer and storage security
+reads were removed, and so was the Station identity read, which answers 401
+without a credential since Station #116. Production `NotYetAvailable.authenticate`,
 Available, budget and Emergency methods still fail explicitly. Since Station
 #116, every loopback route but health needs a `station_status_read` credential,
 even though Station's `capabilities.api_authentication` still reports `false`

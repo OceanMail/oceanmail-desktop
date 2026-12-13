@@ -63,7 +63,7 @@ test("a stale first check does not overwrite a newer second check's result", asy
   let fetchCall = 0;
   globalThis.fetch = async () => {
     fetchCall += 1;
-    if (fetchCall <= 2) {
+    if (fetchCall === 1) {
       await firstGate;
       return { ok: true, status: 200, json: async () => ({ call: "first" }) };
     }
@@ -96,7 +96,7 @@ test("a stale first check's error does not overwrite a newer second check's succ
   let fetchCall = 0;
   globalThis.fetch = async () => {
     fetchCall += 1;
-    if (fetchCall <= 2) {
+    if (fetchCall === 1) {
       await firstGate;
     }
     return { ok: true, status: 200, json: async () => ({ call: "second" }) };
@@ -125,6 +125,51 @@ test("a single check renders its result normally", async () => {
   await checkBtn.listeners.click();
 
   assert.match(resultEl.textContent, /"ok": true/);
+});
+
+// #177: since Station #116 only health answers without a credential. The
+// panel reads health only, and states each outcome in words.
+test("the development check reads only the health route", async () => {
+  const { checkBtn, resultEl } = mount();
+  const urls = [];
+  globalThis.fetch = async (url) => {
+    urls.push(url);
+    return { ok: true, status: 200, json: async () => ({ status: "ok" }) };
+  };
+
+  await checkBtn.listeners.click();
+
+  assert.deepEqual(urls, ["http://127.0.0.1:8080/api/v1/health"]);
+  assert.match(resultEl.textContent, /"health"/);
+  assert.match(resultEl.textContent, /"status": "ok"/);
+});
+
+test("a 401 reads as the Station refusing this computer, not as a Station error", async () => {
+  const { checkBtn, resultEl } = mount();
+  globalThis.fetch = async () => ({ ok: false, status: 401, json: async () => ({}) });
+
+  await checkBtn.listeners.click();
+
+  assert.match(resultEl.textContent, /^Station refused this computer \(401\)\./);
+  assert.match(resultEl.textContent, /pair this computer above/);
+  assert.doesNotMatch(resultEl.textContent, /error|Failed|HTTP 401|not answering/i);
+});
+
+test("the development check states every other outcome in words", async () => {
+  const cases = [
+    [() => ({ ok: false, status: 403, json: async () => ({}) }), /^Station answered: this computer is missing a permission \(403\)\.$/],
+    [() => ({ ok: false, status: 404, json: async () => ({}) }), /^Station does not offer the health read \(404\)\./],
+    [() => ({ ok: false, status: 503, json: async () => ({}) }), /^Station answered with an error \(HTTP 503\)\.$/],
+    [() => ({ ok: true, status: 200, json: async () => { throw new SyntaxError("bad json"); } }), /^Station answered, but not with JSON/],
+    [() => { const e = new Error("t"); e.name = "TimeoutError"; throw e; }, /^Station not answering: no reply within 5 seconds\.$/],
+    [() => { throw new TypeError("fetch failed"); }, /^Station not answering at this address\./]
+  ];
+  for (const [respond, expected] of cases) {
+    const { checkBtn, resultEl } = mount();
+    globalThis.fetch = async () => respond();
+    await checkBtn.listeners.click();
+    assert.match(resultEl.textContent, expected);
+  }
 });
 
 function mountWith(statusClient) {

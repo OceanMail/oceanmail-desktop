@@ -69,53 +69,104 @@ function ordinaryFallbackBody(template) {
   );
 }
 
+// Builds one element. `children` may mix elements and plain strings; strings
+// become text nodes, so no markup is ever parsed from a string here.
+function el(tag, { id, className, text, type } = {}, children = []) {
+  const node = document.createElement(tag);
+  if (id) node.id = id;
+  if (className) node.className = className;
+  if (type) node.type = type;
+  if (text !== undefined) node.textContent = text;
+  if (children.length) node.append(...children);
+  return node;
+}
+
+// The static page markup, built with DOM APIs only (no innerHTML). The
+// wording is unchanged from the earlier markup string.
+function buildMarkup() {
+  const draftText = el("textarea", { id: "emergency-draft-text", className: "station-result" });
+  draftText.style.width = "100%";
+  draftText.style.minHeight = "10em";
+  draftText.readOnly = true;
+  draftText.hidden = true;
+
+  const selectBtn = el("button", {
+    id: "emergency-select-btn",
+    className: "btn btn-sm emergency-copy-btn",
+    type: "button",
+    text: "Select all text to copy"
+  });
+  selectBtn.hidden = true;
+
+  const ordinaryBtn = el("button", {
+    id: "emergency-ordinary-btn",
+    className: "btn",
+    type: "button",
+    text: "Open ordinary email (not Emergency OMail)"
+  });
+  ordinaryBtn.disabled = true;
+
+  const notice = el("div", { className: "notice notice-warning" }, [
+    el("span", { className: "badge badge-warning", text: "Does not transmit" }),
+    " ",
+    el("span", {}, [
+      "This is a ",
+      el("strong", { text: "non-transmitting" }),
+      " preview. The Station has no Emergency sending path yet, so nothing " +
+        "is sent from this screen. Choosing a situation only builds a draft " +
+        "you can read and copy. It never opens a send-ready Emergency " +
+        "message, because sending today would be ordinary email with no " +
+        "Emergency priority behind it."
+    ])
+  ]);
+  notice.setAttribute("role", "note");
+
+  const banner = el("div", { className: "emergency-banner" }, [
+    el("p", { id: "emergency-disclaimer", className: "emergency-disclaimer", text: EMERGENCY_DISCLAIMER }),
+    "OceanMail Emergency OMail does ",
+    el("strong", { text: "not" }),
+    " replace DSC, GMDSS, EPIRB, VHF/MF/HF distress procedures, satellite " +
+      "distress systems, or other regulated maritime safety services. If " +
+      "you are in immediate danger, use your vessel's official distress " +
+      "equipment now."
+  ]);
+  banner.setAttribute("role", "note");
+
+  return [
+    el("h1", { text: "Emergency" }),
+    banner,
+    notice,
+    el("h2", { text: "1. Choose a situation" }),
+    el("div", { id: "emergency-templates", className: "emergency-templates" }),
+    el("h2", { text: "2. Local draft preview" }),
+    el("p", {
+      id: "emergency-draft-hint",
+      className: "placeholder-copy",
+      text: "Choose a situation above to see a local draft preview."
+    }),
+    draftText,
+    selectBtn,
+    el("h2", { text: "3. Ordinary email fallback (not Emergency OMail)" }),
+    el("p", {
+      className: "placeholder-copy",
+      text:
+        "If you need to send something now and accept it will be handled as " +
+        "ordinary mail with no Emergency handling, you may open a normal " +
+        "native compose window pre-filled with a subject and body that say " +
+        "so explicitly. This is not styled or labeled as Emergency OMail."
+    }),
+    ordinaryBtn,
+    el("pre", { id: "emergency-ordinary-result", className: "station-result", text: "Not opened yet." })
+  ];
+}
+
 export function mountEmergencyView(container) {
   let selectedTemplate = null;
 
   render();
 
   function render() {
-    container.innerHTML = `
-      <h1>Emergency</h1>
-      <div class="emergency-banner" role="note">
-        <p class="emergency-disclaimer" id="emergency-disclaimer"></p>
-        OceanMail Emergency OMail does <strong>not</strong> replace DSC, GMDSS,
-        EPIRB, VHF/MF/HF distress procedures, satellite distress systems, or
-        other regulated maritime safety services. If you are in immediate
-        danger, use your vessel's official distress equipment now.
-      </div>
-
-      <div class="notice notice-warning" role="note">
-        <span class="badge badge-warning">Does not transmit</span>
-        <span>This is a <strong>non-transmitting</strong> preview. The Station
-        has no Emergency sending path yet, so nothing is sent from this
-        screen. Choosing a situation only builds a draft you can read and
-        copy. It never opens a send-ready Emergency message, because sending
-        today would be ordinary email with no Emergency priority behind it.</span>
-      </div>
-
-      <h2>1. Choose a situation</h2>
-      <div class="emergency-templates" id="emergency-templates"></div>
-
-      <h2>2. Local draft preview</h2>
-      <p class="placeholder-copy" id="emergency-draft-hint">Choose a situation above to see a local draft preview.</p>
-      <textarea id="emergency-draft-text" class="station-result" style="width:100%;min-height:10em;" readonly hidden></textarea>
-      <button id="emergency-select-btn" class="btn btn-sm emergency-copy-btn" type="button" hidden>Select all text to copy</button>
-
-      <h2>3. Ordinary email fallback (not Emergency OMail)</h2>
-      <p class="placeholder-copy">
-        If you need to send something now and accept it will be handled as
-        ordinary mail with no Emergency handling, you may open a normal
-        native compose window pre-filled with a subject and body that say so
-        explicitly. This is not styled or labeled as Emergency OMail.
-      </p>
-      <button id="emergency-ordinary-btn" class="btn" type="button" disabled>
-        Open ordinary email (not Emergency OMail)
-      </button>
-      <pre id="emergency-ordinary-result" class="station-result">Not opened yet.</pre>
-    `;
-
-    container.querySelector("#emergency-disclaimer").textContent = EMERGENCY_DISCLAIMER;
+    container.replaceChildren(...buildMarkup());
 
     const templatesEl = container.querySelector("#emergency-templates");
     for (const template of TEMPLATES) {

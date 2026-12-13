@@ -18,18 +18,36 @@ afterEach(() => {
   globalThis.browser = originalBrowser;
 });
 
+// The view builds its markup with DOM APIs (no innerHTML assignment), so this
+// double keeps a real child tree. `querySelector` finds a node by id and the
+// read-only `innerHTML` getter serializes the tree (tag, id, class, type,
+// attributes, the boolean disabled/hidden/readOnly properties, then text), so
+// the assertions below read the rendered output exactly as they did before.
 class Element {
   constructor(tag) {
     this.tag = tag;
     this.children = [];
+    this.childNodes = [];
     this.style = {};
     this.attributes = {};
     this.listeners = {};
     this.textContent = "";
-    this.nodes = new Map();
   }
   appendChild(child) {
-    this.children.push(child);
+    this.append(child);
+    return child;
+  }
+  append(...nodes) {
+    for (const node of nodes) {
+      this.childNodes.push(node);
+      if (node instanceof Element) this.children.push(node);
+    }
+  }
+  replaceChildren(...nodes) {
+    this.children = [];
+    this.childNodes = [];
+    this.textContent = "";
+    this.append(...nodes);
   }
   setAttribute(key, value) {
     this.attributes[key] = value;
@@ -38,17 +56,31 @@ class Element {
     this.listeners[name] = fn;
   }
   select() {}
-  set innerHTML(value) {
-    this.html = value;
-    this.nodes = new Map(
-      [...value.matchAll(/id="([^"]+)"/g)].map((match) => ["#" + match[1], new Element("div")])
-    );
+  get outerHTML() {
+    const attrs = [
+      this.id ? ` id="${this.id}"` : "",
+      this.className ? ` class="${this.className}"` : "",
+      this.type ? ` type="${this.type}"` : "",
+      ...Object.entries(this.attributes).map(([key, value]) => ` ${key}="${value}"`),
+      this.readOnly ? " readonly" : "",
+      this.disabled ? " disabled" : "",
+      this.hidden ? " hidden" : ""
+    ].join("");
+    return `<${this.tag}${attrs}>${this.innerHTML}</${this.tag}>`;
   }
   get innerHTML() {
-    return this.html ?? this.textContent;
+    return (
+      this.textContent +
+      this.childNodes.map((node) => (node instanceof Element ? node.outerHTML : node)).join("")
+    );
   }
   querySelector(selector) {
-    return this.nodes.get(selector);
+    for (const child of this.children) {
+      if ("#" + child.id === selector) return child;
+      const found = child.querySelector(selector);
+      if (found) return found;
+    }
+    return undefined;
   }
 }
 

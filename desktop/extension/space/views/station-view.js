@@ -107,7 +107,7 @@ function errorText(err) {
     case "not_found": return "Station has no record for that Message-ID.";
     case "invalid_argument": return "Enter a Message-ID.";
     case "invalid_response": return "Station response failed validation; nothing shown.";
-    case "connection_failed": return "Station not reachable.";
+    case "connection_failed": return "Station not answering.";
     default: return "Station unavailable.";
   }
 }

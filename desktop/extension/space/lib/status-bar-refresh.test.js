@@ -184,3 +184,59 @@ test("a refusal after a good read clears the radio reading to 'not reported'", a
   await refresh();
   assert.equal(doc.els.get("status-label-radio").textContent, "Radio: not reported");
 });
+
+// #69: the bar tells an unreachable Station from a Station error, a refusal
+// and no pairing. The read goes through the paired device client only.
+const failing = (code) => async () => ({
+  link: async () => { throw Object.assign(new Error("x"), code === undefined ? {} : { code }); }
+});
+const READ_CASES = [
+  ["answered", async () => ({ link: async () => healthyLinkFixture() }), "Station: answering"],
+  ["no pairing", async () => null, "Station: not paired"],
+  ["pairing restore failed", async () => { throw new Error("restore"); }, "Station: not paired"],
+  ["network failure or timeout", failing("connection_failed"), "Station: not answering"],
+  ["HTTP 5xx", failing("unavailable"), "Station: answered with an error"],
+  ["HTTP 429", failing("rate_limited"), "Station: answered with an error"],
+  ["response failed validation", failing("invalid_response"), "Station: answered with an error"],
+  ["HTTP 401", failing("unauthorized"), "Station: refused this computer (401)"],
+  ["HTTP 403", failing("forbidden"), "Station: missing a permission (403)"],
+  ["local error, no code", failing(undefined), "Station: not read (local error)"]
+];
+
+for (const [label, getClient, stationText] of READ_CASES) {
+  test(`#69 ${label}: "${stationText}"; Grid and Queued stay not reported; no loopback fetch`, async () => {
+    installBrowserSpy();
+    const fetches = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => { fetches.push(String(url)); throw new Error("no fetch"); };
+    try {
+      const doc = fakeDoc([]);
+      for (const online of [true, false]) {
+        const refresh = createStatusBarRefresher({ doc, getClient, online: () => online, now: () => NOW * 1000 });
+        await refresh();
+        assert.equal(doc.els.get("status-label-station").textContent, stationText);
+        assert.equal(doc.els.get("status-label-internet").textContent, online ? "Internet: unverified" : "Internet: offline");
+        assert.equal(doc.els.get("status-label-grid").textContent, "Grid: not reported");
+        assert.equal(doc.els.get("status-label-queue").textContent, "Queued: not reported");
+        assert.doesNotMatch(doc.els.get("status-pill").attrs["aria-label"], /online|connected|contact|reachable/i);
+      }
+      assert.deepEqual(fetches, [], "the bar never reads the Station except through the paired client");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+}
+
+test("#69 a refused read never shows a radio reading, even one read earlier", async () => {
+  installBrowserSpy();
+  const doc = fakeDoc([]);
+  let code = null;
+  const client = { link: async () => { if (code) throw Object.assign(new Error("x"), { code }); return healthyLinkFixture(); } };
+  const refresh = createStatusBarRefresher({ doc, getClient: async () => client, online: () => true, now: () => NOW * 1000 });
+  await refresh();
+  for (const next of ["unavailable", "unauthorized", "forbidden", "invalid_response"]) {
+    code = next;
+    await refresh();
+    assert.equal(doc.els.get("status-label-radio").textContent, "Radio: not reported", next);
+  }
+});

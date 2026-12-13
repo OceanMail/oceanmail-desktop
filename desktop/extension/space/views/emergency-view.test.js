@@ -359,3 +359,145 @@ test("#68: the source writes no markup", async () => {
   const src = await readFile(new URL("./emergency-view.js", import.meta.url), "utf8");
   assert.doesNotMatch(src, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
 });
+
+// #100 (covers #13 item 1): Station has no Emergency submission path, so no
+// Emergency situation may lead to a send-capable compose window. These tests
+// record every call the view makes on `browser`, at any depth, so a compose
+// opened by another API (compose.beginNew, compose.beginReply, windows.create,
+// tabs.create, ...) is caught as well as beginNew.
+function installBrowserRecorder() {
+  const calls = [];
+  globalThis.document = {
+    createElement: (tag) => new Element(tag),
+    createTextNode: (text) => ({ nodeType: 3, textContent: String(text) })
+  };
+  const node = (path) =>
+    new Proxy(function () {}, {
+      get: (_target, key) => (typeof key === "symbol" ? undefined : node([...path, key])),
+      apply: (_target, _this, args) => {
+        calls.push({ api: path.join("."), args });
+        return Promise.resolve({ id: 99, type: "messageCompose" });
+      }
+    });
+  globalThis.browser = node(["browser"]);
+  return calls;
+}
+
+function mountWithRecorder() {
+  const calls = installBrowserRecorder();
+  const container = new Element("main");
+  mountEmergencyView(container);
+  return { container, calls };
+}
+
+// Every control on the page except the ordinary-email fallback.
+function clickableNonFallback(container) {
+  return descendants(container).filter(
+    (node) => node.listeners?.click && node.id !== "emergency-ordinary-btn"
+  );
+}
+
+test("#100: every Emergency situation shows a NOT SENT local draft and makes no browser call", async () => {
+  const { container, calls } = mountWithRecorder();
+  assert.deepEqual(calls, [], "mounting must make no browser call");
+
+  const count = container.querySelector("#emergency-templates").children.length;
+  assert.equal(count, 11, "every situation is covered");
+  for (let index = 0; index < count; index += 1) {
+    const label = selectSituation(container, index);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    const draft = container.querySelector("#emergency-draft-text");
+    assert.equal(draft.hidden, false, `${label}: the draft is shown`);
+    assert.equal(draft.readOnly, true, `${label}: the draft cannot be edited into a message`);
+    assert.match(draft.value, /^EMERGENCY OMAIL \(LOCAL DRAFT — NOT SENT\) — /, `${label}: NOT SENT`);
+    assert.ok(draft.value.includes(label.toUpperCase()), `${label}: the draft names the situation`);
+    assert.match(
+      container.querySelector("#emergency-draft-hint").textContent,
+      /local only — nothing is sent/,
+      `${label}: the hint says nothing is sent`
+    );
+    assert.equal(
+      container.querySelector("#emergency-ordinary-result").textContent,
+      "Not opened yet.",
+      `${label}: nothing reports a compose window`
+    );
+    assert.deepEqual(calls, [], `${label}: choosing a situation makes no browser call`);
+  }
+});
+
+test("#100: no control but the ordinary fallback opens anything, for any situation", async () => {
+  const { container, calls } = mountWithRecorder();
+  const count = container.querySelector("#emergency-templates").children.length;
+
+  // Before a situation is chosen, then after each one.
+  for (let index = -1; index < count; index += 1) {
+    if (index >= 0) selectSituation(container, index);
+    // Click every control except the fallback once. A situation button
+    // re-renders the page, so the list is read again before each click.
+    const total = clickableNonFallback(container).length;
+    for (let n = 0; n < total; n += 1) {
+      await clickableNonFallback(container)[n].listeners.click();
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(
+      calls,
+      [],
+      `situation ${index}: only the ordinary fallback may call the browser`
+    );
+  }
+});
+
+test("#100: for every situation the fallback opens one compose, only as ordinary mail", async () => {
+  const count = mountWithRecorder().container.querySelector("#emergency-templates").children.length;
+  for (let index = 0; index < count; index += 1) {
+    const { container, calls } = mountWithRecorder();
+    const label = selectSituation(container, index);
+    await container.querySelector("#emergency-ordinary-btn").listeners.click();
+
+    assert.equal(calls.length, 1, `${label}: exactly one browser call`);
+    const [{ api, args }] = calls;
+    assert.equal(api, "browser.compose.beginNew", `${label}: a plain new compose`);
+    const [tabId, details] = args;
+    assert.equal(tabId, undefined, `${label}: no reply/forward source`);
+    // Only a subject and a plain-text body: no recipients, no identity, no
+    // priority and no custom headers that could carry Emergency handling.
+    assert.deepEqual(
+      Object.keys(details).sort(),
+      ["plainTextBody", "subject"],
+      `${label}: the fallback sets only subject and body`
+    );
+    assert.equal(
+      details.subject,
+      `(Ordinary mail — not Emergency OMail) ${label}`,
+      `${label}: subject says ordinary mail`
+    );
+    assert.match(
+      details.plainTextBody,
+      /^THIS IS ORDINARY EMAIL\. It is NOT OceanMail Emergency OMail/,
+      `${label}: body opens by saying ordinary mail`
+    );
+    assert.ok(
+      details.plainTextBody.includes(`Situation: ${label}\n`),
+      `${label}: body names the chosen situation`
+    );
+    assert.doesNotMatch(
+      details.plainTextBody,
+      /LOCAL DRAFT|NOT SENT/,
+      `${label}: the Emergency draft is not what is sent`
+    );
+    for (const text of [details.subject, details.plainTextBody]) {
+      const mentions = text.match(/Emergency OMail/gi) ?? [];
+      const denials = text.match(/not (OceanMail )?Emergency OMail/gi) ?? [];
+      assert.equal(mentions.length, denials.length, `${label}: Emergency OMail only negated`);
+    }
+  }
+});
+
+test("#100: the view's only compose call is the ordinary fallback's beginNew", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const src = await readFile(new URL("./emergency-view.js", import.meta.url), "utf8");
+  // One browser call in the whole view, and it is the fallback's beginNew.
+  assert.deepEqual(src.match(/\bbrowser\.[\w.]+/g), ["browser.compose.beginNew"]);
+  assert.doesNotMatch(src, /\b(messenger|chrome)\.|window\.open\(/);
+});

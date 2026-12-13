@@ -18,24 +18,33 @@ class Element {
     this.nodes = new Map();
     this.dataset = {};
   }
-  appendChild(child) { this.children.push(child); }
+  appendChild(child) { this.children.push(child); return child; }
   replaceChildren(...children) { this.children = children; }
   focus() { globalThis.document.activeElement = this; }
   setAttribute(key, value) { this.attributes[key] = value; }
   addEventListener(name, fn) { this.listeners[name] = fn; }
-  set innerHTML(value) {
-    this.html = value;
-    this.nodes = new Map([...value.matchAll(/id="([^"]+)"/g)].map((match) => ["#" + match[1], new Element("div")]));
+  // Only "#id" selectors, matched against ids set with setAttribute.
+  querySelector(selector) {
+    return descendants(this).find((node) => "#" + node.attributes?.id === selector);
   }
-  get innerHTML() { return this.html ?? this.textContent; }
-  querySelector(selector) { return this.nodes.get(selector); }
 }
 function descendants(element) {
-  return element.children.flatMap((child) => [child, ...descendants(child)]);
+  return (element.children ?? []).flatMap((child) => [child, ...descendants(child)]);
+}
+// Text a reader would get: every node's own text, in document order.
+function allText(element) {
+  return descendants(element).map((node) => node.textContent).join("\n");
+}
+function fakeDocument() {
+  return {
+    createElement: (tag) => new Element(tag),
+    createTextNode: (text) => ({ nodeType: 3, textContent: String(text) }),
+    activeElement: null
+  };
 }
 
 test("holding a message disables its attachment picker and resume reenables it without selection", () => {
-  globalThis.document = { createElement: (tag) => new Element(tag) };
+  globalThis.document = fakeDocument();
   const container = new Element("main");
   const { planner } = mountAvailableView(container, { email: "ship@station.test", name: "Ship" });
   const item = planner.getRows().find((row) => row.attachment && row.eligible);
@@ -57,12 +66,12 @@ test("holding a message disables its attachment picker and resume reenables it w
 });
 
 function mount(email = "ship@station.test", name = "Ship") {
-  globalThis.document = { createElement: (tag) => new Element(tag), activeElement: null };
+  globalThis.document = fakeDocument();
   const container = new Element("main");
   const view = mountAvailableView(container, { email, name });
   const tbody = () => container.querySelector("#available-tbody");
   const rowFor = (subject) => tbody().children.find((tr) =>
-    descendants(tr).some((node) => node.attributes["aria-label"] === `Select "${subject}" for retrieval`));
+    descendants(tr).some((node) => node.attributes?.["aria-label"] === `Select "${subject}" for retrieval`));
   const checkbox = (subject) => descendants(rowFor(subject)).find((node) => node.type === "checkbox");
   const text = (id) => container.querySelector(id).textContent;
   return { container, ...view, tbody, rowFor, checkbox, text };
@@ -70,9 +79,10 @@ function mount(email = "ship@station.test", name = "Ship") {
 
 test("DT-03: each row shows only sender, subject, bytes and ≈ time as message metadata", () => {
   const { container, planner, tbody } = mount();
-  const headers = [...container.html.matchAll(/<th>([^<]*)<\/th>/g)].map((match) => match[1]);
+  const headers = descendants(container).filter((node) => node.tag === "th").map((th) => th.textContent).filter(Boolean);
   assert.deepEqual(headers, ["Transfer order", "Sender", "Subject", "Bytes", "Time", "Attachment", "Status / action"]);
-  assert.doesNotMatch(container.html, /Important|Freshness|<th>Body<\/th>/);
+  assert.doesNotMatch(allText(container), /Important|Freshness/);
+  assert.ok(!headers.includes("Body"));
   const first = planner.getRows()[0];
   const cells = tbody().children[0].children;
   // select, order, sender, subject, bytes, time, attachment, status
@@ -99,7 +109,9 @@ test("DT-03: ticking and clearing rows recalculates selected count, bytes and �
   assert.equal(text("#agg-selected-bytes"), "2.2 KB");
   assert.equal(text("#agg-time"), "≈ 7 sec");
   assert.equal(text("#agg-announce"), '2 selected, 2.2 KB, ≈ 7 sec. "Arrival" is number 2 of 2 in the transfer order.');
-  assert.match(container.html, /role="status" aria-live="polite" id="agg-announce"/);
+  const announce = container.querySelector("#agg-announce");
+  assert.equal(announce.attributes.role, "status");
+  assert.equal(announce.attributes["aria-live"], "polite");
 
   checkbox("Clearance").listeners.change();
   assert.equal(text("#agg-count"), "1 of 4");
@@ -110,7 +122,9 @@ test("DT-03: ticking and clearing rows recalculates selected count, bytes and �
 
 test("DT-03: no budget or credit figures are shown or enforced while the Station reports none (Q7)", () => {
   const { container, planner, rowFor, text } = mount();
-  assert.doesNotMatch(container.html, /budget remaining|Credit needed|agg-remaining|agg-credit|agg-approv/i);
+  assert.doesNotMatch(allText(container), /budget remaining|Credit needed/i);
+  const ids = descendants(container).map((node) => node.attributes?.id).filter(Boolean);
+  assert.ok(!ids.some((id) => /agg-remaining|agg-credit|agg-approv/.test(id)));
   assert.equal(planner.aggregate().budgetKnown, false);
   // 96 KB is far past the Ship fixture's old 42 KB + 20 KB credit; with no
   // budget source it is a plan, not a refusal against an unseen figure.
@@ -183,11 +197,10 @@ test("DT-04: reordering with Move up announces the new place but not unchanged t
 
 test("DT-04: no drag-and-drop reordering is offered", () => {
   const { container, tbody } = mount();
-  assert.doesNotMatch(container.html, /draggable|dragstart|drop/i);
-  for (const node of descendants({ children: tbody().children })) {
-    assert.equal(node.attributes.draggable, undefined);
-    assert.equal(node.listeners.dragstart, undefined);
-    assert.equal(node.listeners.drop, undefined);
+  for (const node of descendants(container)) {
+    assert.equal(node.attributes?.draggable, undefined);
+    assert.equal(node.listeners?.dragstart, undefined);
+    assert.equal(node.listeners?.drop, undefined);
   }
 });
 
@@ -200,4 +213,31 @@ test("#147 N1: an empty plan shows no time estimate and says nothing is selected
   assert.equal(text("#agg-time"), "—");
   assert.equal(text("#agg-selected-bytes"), "0 B");
   assert.equal(text("#agg-announce"), 'Nothing selected. "Clearance" left the transfer order.');
+});
+
+test("#112: the view writes no markup, and account text stays text", () => {
+  const name = '<img src=x onerror="alert(1)">';
+  const email = "ship@station.test";
+  const { container, checkbox } = mount(email, name);
+  checkbox("Clearance").listeners.change();
+  for (const node of [container, ...descendants(container)]) {
+    assert.equal(Object.getOwnPropertyDescriptor(node, "innerHTML"), undefined);
+    assert.equal(node.html, undefined);
+    assert.notEqual(node.tag, "img");
+    assert.notEqual(node.tag, "script");
+  }
+  const heading = descendants(container).find((node) => node.tag === "h1");
+  assert.equal(heading.textContent, `Available — ${name}`);
+  const strong = descendants(container).find((node) => node.tag === "strong");
+  assert.equal(strong.textContent, email);
+});
+
+test("#112: the frame is in order and the source has no markup sinks", async () => {
+  const { container } = mount();
+  assert.deepEqual(container.children.map((node) => node.tag), ["h1", "p", "div", "div", "table"]);
+  assert.equal(container.querySelector("#available-tbody").tag, "tbody");
+  assert.equal(container.querySelector("#order-note").className, "gap-note");
+  const { readFile } = await import("node:fs/promises");
+  const src = await readFile(new URL("./available-view.js", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
 });

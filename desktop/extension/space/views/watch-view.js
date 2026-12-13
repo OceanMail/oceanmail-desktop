@@ -17,6 +17,9 @@
 //  - 401/403 is an authorization problem, shown distinctly from
 //    "unreachable".
 // OChat activity is deferred (Chat is not implemented) and labelled so.
+//
+// #105: the view builds every node with createElement and textContent; no
+// markup is written, so Station strings are never parsed as HTML.
 
 import { getAllFixtureAvailableRows } from "../fixtures/available-fixtures.js";
 import { readWithLastKnown, lastKnownNote } from "../lib/last-known.js";
@@ -46,17 +49,17 @@ export async function mountWatchView(container, isCurrent = () => true, { status
   if (!client) {
     station = { state: "not_paired" };
   } else {
-    container.innerHTML = `<p class="placeholder-copy">Loading Watch view…</p>`;
+    container.replaceChildren(el("p", "placeholder-copy", "Loading Watch view…"));
     station = await readStation(client);
     if (!isCurrent()) {
       return;
     }
   }
 
-  container.innerHTML = renderWatch(station, {
+  container.replaceChildren(renderWatch(station, {
     internetOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
     nowUnix: Math.floor(Date.now() / 1000)
-  });
+  }));
 }
 
 // Reads link and recent attempts in parallel. Each read fails on its own;
@@ -134,73 +137,64 @@ const STATION_TILE = Object.freeze({
   local: { value: "Not read", sub: "This computer could not make the request (a local error); the Station was not reached." }
 });
 
+/**
+ * The Watch page as one DOM node: a `.watch-view` column of tiles. Every
+ * node is made with createElement and every string is set with textContent
+ * (#105), so Station strings (remote system names, attempt states) are
+ * always shown as text and never parsed as HTML.
+ */
 export function renderWatch(station, { internetOnline, nowUnix }) {
   const stationTile = STATION_TILE[station.state] || STATION_TILE.error;
   const availableCount = getAllFixtureAvailableRows().filter((r) => r.eligible).length;
-  return `
-    <div class="watch-view" data-station-state="${station.state}">
-      <div class="watch-tile">
-        <div class="watch-tile-label">Station</div>
-        <div class="watch-tile-value">${stationTile.value}</div>
-        <div class="watch-tile-sub">${escapeHtml(stationTile.sub)}</div>
-      </div>
 
-      <div class="watch-tile">
-        <div class="watch-tile-label">Radio link</div>
-        ${linkTile(station, nowUnix)}
-      </div>
+  const view = el("div", "watch-view");
+  view.setAttribute("data-station-state", station.state);
 
-      <div class="watch-tile">
-        <div class="watch-tile-label">Recent link attempts</div>
-        ${attemptsTile(station, nowUnix)}
-      </div>
+  view.appendChild(tile("Station", [value(stationTile.value), sub(stationTile.sub)]));
+  view.appendChild(tile("Radio link", linkTile(station, nowUnix)));
+  view.appendChild(tile("Recent link attempts", attemptsTile(station, nowUnix)));
+  view.appendChild(tile("Outbound queue", [
+    value("Not reported"),
+    sub("The Station does not yet serve queue size or history to paired computers.")
+  ]));
+  view.appendChild(tile("Internet (this device, unverified)", [value(internetOnline ? "Unverified" : "Offline")]));
 
-      <div class="watch-tile">
-        <div class="watch-tile-label">Outbound queue</div>
-        <div class="watch-tile-value">Not reported</div>
-        <div class="watch-tile-sub">The Station does not yet serve queue size or history to paired computers.</div>
-      </div>
+  const available = tile("Available OMail (all accounts)", [
+    value(`${availableCount} waiting`),
+    sub("Per-account detail: open Available under each account's Mail folder")
+  ]);
+  const availableLabel = available.firstChild;
+  availableLabel.appendChild(document.createTextNode(" "));
+  availableLabel.appendChild(el("span", "badge badge-fixture", "Demo"));
+  view.appendChild(available);
 
-      <div class="watch-tile">
-        <div class="watch-tile-label">Internet (this device, unverified)</div>
-        <div class="watch-tile-value">${internetOnline ? "Unverified" : "Offline"}</div>
-      </div>
-
-      <div class="watch-tile">
-        <div class="watch-tile-label">Available OMail (all accounts) <span class="badge badge-fixture">Demo</span></div>
-        <div class="watch-tile-value">${availableCount} waiting</div>
-        <div class="watch-tile-sub">Per-account detail: open Available under each account's Mail folder</div>
-      </div>
-
-      <div class="watch-tile">
-        <div class="watch-tile-label">OChat</div>
-        <div class="watch-tile-value">Not implemented</div>
-        <div class="watch-tile-sub">Deferred to a later tranche</div>
-      </div>
-    </div>
-  `;
+  view.appendChild(tile("OChat", [value("Not implemented"), sub("Deferred to a later tranche")]));
+  return view;
 }
 
 function notShown(station) {
   return station.state === "not_paired" ? "Not available: not paired with a Station." : "Not available: see Station above.";
 }
 
+// Each tile body is a list of nodes placed under the tile's label.
 function linkTile(station, nowUnix) {
   const link = station.link;
   if (!link) {
-    return `<div class="watch-tile-value">—</div><div class="watch-tile-sub">${notShown(station)}</div>`;
+    return [value("—"), sub(notShown(station))];
   }
   const systems = link.remote_systems;
   const lastStarted = systems.reduce((max, s) => Math.max(max, s.last_started_at_unix), -1);
-  const value = !link.transport_recorder_present
+  const text = !link.transport_recorder_present
     ? "No recorder"
     : systems.length === 0
       ? "No attempts"
       : `${systems.length} remote system${systems.length === 1 ? "" : "s"}`;
-  const sub = lastStarted >= 0 ? `Last attempt started ${ago(lastStarted, nowUnix)}` : "No attempt recorded";
-  return `
-    <div class="watch-tile-value">${value}</div>
-    <div class="watch-tile-sub">${escapeHtml(sub)} · Radio: ${escapeHtml(radioText(link.radio))}</div>${lastKnownSub(station.linkReadAtUnix, nowUnix)}`;
+  const started = lastStarted >= 0 ? `Last attempt started ${ago(lastStarted, nowUnix)}` : "No attempt recorded";
+  return [
+    value(text),
+    sub(`${started} · Radio: ${radioText(link.radio)}`),
+    ...lastKnownSub(station.linkReadAtUnix, nowUnix)
+  ];
 }
 
 function radioText(radio) {
@@ -220,22 +214,25 @@ const ATTEMPT_LABELS = Object.freeze({
 function attemptsTile(station, nowUnix) {
   const attempts = station.attempts;
   if (!attempts) {
-    return `<div class="watch-tile-value">—</div><div class="watch-tile-sub">${notShown(station)}</div>`;
+    return [value("—"), sub(notShown(station))];
   }
   if (attempts.length === 0) {
-    return `<div class="watch-tile-value">None recorded</div>${lastKnownSub(station.attemptsReadAtUnix, nowUnix)}`;
+    return [value("None recorded"), ...lastKnownSub(station.attemptsReadAtUnix, nowUnix)];
   }
   const latest = attempts.reduce((a, b) => (b.started_at_unix > a.started_at_unix ? b : a));
   const failures = attempts.filter((a) => a.recorded_state === "process_exit_failure").length;
-  return `
-    <div class="watch-tile-value">${attempts.length} recent, ${failures} failed</div>
-    <div class="watch-tile-sub">Latest: ${escapeHtml(latest.remote_system)}, ${escapeHtml(ATTEMPT_LABELS[latest.recorded_state] || latest.recorded_state)}, ${escapeHtml(ago(latest.started_at_unix, nowUnix))}. Process success is not delivery.</div>${lastKnownSub(station.attemptsReadAtUnix, nowUnix)}`;
+  const state = ATTEMPT_LABELS[latest.recorded_state] || latest.recorded_state;
+  return [
+    value(`${attempts.length} recent, ${failures} failed`),
+    sub(`Latest: ${latest.remote_system}, ${state}, ${ago(latest.started_at_unix, nowUnix)}. Process success is not delivery.`),
+    ...lastKnownSub(station.attemptsReadAtUnix, nowUnix)
+  ];
 }
 
 // DT-17: recalled values say so, with their read time.
 function lastKnownSub(readAtUnix, nowUnix) {
-  if (readAtUnix == null) return "";
-  return `<div class="watch-tile-sub watch-last-known">${escapeHtml(lastKnownNote(readAtUnix, nowUnix))}</div>`;
+  if (readAtUnix == null) return [];
+  return [el("div", "watch-tile-sub watch-last-known", lastKnownNote(readAtUnix, nowUnix))];
 }
 
 function ago(unix, nowUnix) {
@@ -248,13 +245,26 @@ function ago(unix, nowUnix) {
   return `${Math.floor(s / 86400)} d ago`;
 }
 
-// String-only escaping (no DOM), so Station strings cannot inject markup and
-// the view stays testable under node.
-function escapeHtml(text) {
-  return String(text)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
+function tile(label, body) {
+  const node = el("div", "watch-tile");
+  node.appendChild(el("div", "watch-tile-label", label));
+  for (const child of body) {
+    node.appendChild(child);
+  }
+  return node;
+}
+
+function value(text) {
+  return el("div", "watch-tile-value", text);
+}
+
+function sub(text) {
+  return el("div", "watch-tile-sub", text);
+}
+
+function el(tag, className = "", text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = String(text);
+  return node;
 }

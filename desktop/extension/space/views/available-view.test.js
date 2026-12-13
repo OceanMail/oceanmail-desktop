@@ -71,7 +71,7 @@ function mount(email = "ship@station.test", name = "Ship") {
 test("DT-03: each row shows only sender, subject, bytes and ≈ time as message metadata", () => {
   const { container, planner, tbody } = mount();
   const headers = [...container.html.matchAll(/<th>([^<]*)<\/th>/g)].map((match) => match[1]);
-  assert.deepEqual(headers, ["Order", "Sender", "Subject", "Bytes", "Time", "Attachment", "Status / action"]);
+  assert.deepEqual(headers, ["Transfer order", "Sender", "Subject", "Bytes", "Time", "Attachment", "Status / action"]);
   assert.doesNotMatch(container.html, /Important|Freshness|<th>Body<\/th>/);
   const first = planner.getRows()[0];
   const cells = tbody().children[0].children;
@@ -98,14 +98,14 @@ test("DT-03: ticking and clearing rows recalculates selected count, bytes and �
   assert.equal(text("#agg-count"), "2 of 4");
   assert.equal(text("#agg-selected-bytes"), "2.2 KB");
   assert.equal(text("#agg-time"), "≈ 7 sec");
-  assert.equal(text("#agg-announce"), "2 selected, 2.2 KB, ≈ 7 sec");
+  assert.equal(text("#agg-announce"), '2 selected, 2.2 KB, ≈ 7 sec. "Arrival" is number 2 of 2 in the transfer order.');
   assert.match(container.html, /role="status" aria-live="polite" id="agg-announce"/);
 
   checkbox("Clearance").listeners.change();
   assert.equal(text("#agg-count"), "1 of 4");
   assert.equal(text("#agg-selected-bytes"), "1.8 KB");
   assert.equal(text("#agg-time"), "≈ 5 sec");
-  assert.equal(text("#agg-announce"), "1 selected, 1.8 KB, ≈ 5 sec");
+  assert.equal(text("#agg-announce"), '1 selected, 1.8 KB, ≈ 5 sec. "Clearance" left the transfer order; the rest are renumbered 1 to 1.');
 });
 
 test("DT-03: no budget or credit figures are shown or enforced while the Station reports none (Q7)", () => {
@@ -132,10 +132,72 @@ test("DT-03: rebuilding rows after a change keeps keyboard focus on the same con
 
   checkbox("Clearance").listeners.change(); // Arrival 1, Clearance 2
   const moveUp = () => descendants(rowFor("Clearance")).find((node) =>
-    node.attributes["aria-label"] === `Move "Clearance" earlier in retrieval order`);
+    node.attributes["aria-label"] === `Move "Clearance" earlier in transfer order`);
   moveUp().focus();
   moveUp().listeners.click();
   // Clearance is now first, so Move up is disabled: focus falls back to its checkbox.
   assert.equal(moveUp().disabled, true);
   assert.equal(globalThis.document.activeElement, checkbox("Clearance"));
+});
+
+function orderBadges(tbody) {
+  return tbody().children
+    .map((tr) => descendants(tr).find((node) => node.className === "row-order-num"))
+    .map((badge) => badge ? badge.textContent : null);
+}
+
+test("DT-04: each selected row shows its transfer-order number with a spoken label, in tick order", () => {
+  const { checkbox, tbody, rowFor } = mount();
+  assert.deepEqual(orderBadges(tbody), [null, null, null, null]);
+  checkbox("Engine information").listeners.change();
+  checkbox("Clearance").listeners.change();
+  checkbox("Arrival").listeners.change();
+  // Rows stay in list order; the numbers follow the order they were ticked.
+  assert.deepEqual(orderBadges(tbody), ["2", "3", null, "1"]);
+  const badge = descendants(rowFor("Arrival")).find((node) => node.className === "row-order-num");
+  assert.equal(badge.attributes["aria-label"], "Number 3 of 3 in transfer order");
+});
+
+test("DT-04: clearing a selected row renumbers the rest and is announced", () => {
+  const { checkbox, tbody, text } = mount();
+  checkbox("Clearance").listeners.change();
+  checkbox("Arrival").listeners.change();
+  checkbox("Engine information").listeners.change();
+  checkbox("Clearance").listeners.change(); // clear number 1
+  assert.deepEqual(orderBadges(tbody), [null, "1", null, "2"]);
+  assert.match(text("#agg-announce"), /"Clearance" left the transfer order; the rest are renumbered 1 to 2\./);
+  checkbox("Clearance").listeners.change(); // reselecting joins the end
+  assert.deepEqual(orderBadges(tbody), ["3", "1", null, "2"]);
+});
+
+test("DT-04: reordering with Move up announces the new place but not unchanged totals (#147 N2)", () => {
+  const { checkbox, rowFor, text, tbody } = mount();
+  checkbox("Clearance").listeners.change();
+  checkbox("Arrival").listeners.change();
+  const moveUp = descendants(rowFor("Arrival")).find((node) =>
+    node.attributes["aria-label"] === 'Move "Arrival" earlier in transfer order');
+  moveUp.listeners.click();
+  assert.deepEqual(orderBadges(tbody), ["2", "1", null, null]);
+  assert.equal(text("#agg-announce"), '"Arrival" is number 1 of 2 in the transfer order.');
+});
+
+test("DT-04: no drag-and-drop reordering is offered", () => {
+  const { container, tbody } = mount();
+  assert.doesNotMatch(container.html, /draggable|dragstart|drop/i);
+  for (const node of descendants({ children: tbody().children })) {
+    assert.equal(node.attributes.draggable, undefined);
+    assert.equal(node.listeners.dragstart, undefined);
+    assert.equal(node.listeners.drop, undefined);
+  }
+});
+
+test("#147 N1: an empty plan shows no time estimate and says nothing is selected", () => {
+  const { checkbox, text } = mount();
+  assert.equal(text("#agg-time"), "—");
+  checkbox("Clearance").listeners.change();
+  assert.equal(text("#agg-time"), "≈ 2 sec");
+  checkbox("Clearance").listeners.change();
+  assert.equal(text("#agg-time"), "—");
+  assert.equal(text("#agg-selected-bytes"), "0 B");
+  assert.equal(text("#agg-announce"), 'Nothing selected. "Clearance" left the transfer order.');
 });

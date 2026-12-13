@@ -10,6 +10,7 @@
 
 import { Implemented } from "../../station/station-client.js";
 import { formatEvidenceTrail, formatLinkStatus } from "./link-status-format.js";
+import { readWithLastKnown, lastKnownNote } from "../lib/last-known.js";
 
 // `statusClient` is an authenticated Station client exposing link() and
 // messageEvidenceByMessageId(), or a function returning the current one (or
@@ -127,11 +128,20 @@ function mountLinkPanels(container, statusClientOrGetter) {
     if (!statusClient) { linkEl.textContent = NO_AUTH_MESSAGE; return; }
     const generation = ++linkGeneration;
     linkEl.textContent = "Checking...";
+    // DT-17: an unreachable Station leaves the last link status read through
+    // this pairing on screen, with its read time (lib/last-known.js).
+    const result = await readWithLastKnown(statusClient, "link", () => statusClient.link());
+    if (generation !== linkGeneration) return;
     try {
-      const link = await statusClient.link();
-      if (generation === linkGeneration) linkEl.textContent = formatLinkStatus(link);
+      if (result.live) {
+        linkEl.textContent = formatLinkStatus(result.value);
+      } else if (result.value != null) {
+        linkEl.textContent = `${errorText(result.error)}\n${lastKnownNote(result.readAtUnix)}\n\n${formatLinkStatus(result.value)}`;
+      } else {
+        linkEl.textContent = errorText(result.error);
+      }
     } catch (err) {
-      if (generation === linkGeneration) linkEl.textContent = errorText(err);
+      linkEl.textContent = errorText(err);
     }
   });
 

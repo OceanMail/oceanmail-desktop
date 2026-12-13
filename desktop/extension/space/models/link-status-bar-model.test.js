@@ -73,3 +73,24 @@ test("formatMinutesAgo", () => {
   assert.equal(formatMinutesAgo(10_000, 10_000 - 3 * 3600), "3 h ago");
   assert.equal(formatMinutesAgo(1_000_000, 1_000_000 - 3 * 86400), "3 d ago");
 });
+
+// DT-17: a radio reading recalled because the Station did not answer keeps
+// its value, says so with the read time, and is never shown as current.
+test("last-known link: radio keeps its reading, marked 'Station not answering, as of HH:MM', warn tone", () => {
+  const readAt = NOW - 300;
+  const bar = buildLinkStatusBar({ nowUnix: NOW, online: true, link: healthyLinkFixture(), linkReadAtUnix: readAt });
+  const radio = bar.fields[1];
+  assert.match(radio.text, /^Radio: rig answering, read (just now|\d+ min ago); Station not answering, as of \d\d:\d\d$/);
+  assert.equal(radio.tone, "warn");
+  assert.doesNotMatch(bar.summary, /connected|online|contact/i);
+  // Grid and Queued are unchanged; a live read carries no note.
+  assert.equal(bar.fields[2].text, "Grid: not reported");
+  const live = buildLinkStatusBar({ nowUnix: NOW, online: true, link: healthyLinkFixture() });
+  assert.doesNotMatch(live.fields[1].text, /as of/);
+});
+
+test("last-known link: an unobserved radio stays neutral, still marked with the read time", () => {
+  const bar = buildLinkStatusBar({ nowUnix: NOW, online: true, link: unobservedLinkFixture(), linkReadAtUnix: NOW - 60 });
+  assert.match(bar.fields[1].text, /^Radio: not observed; Station not answering, as of \d\d:\d\d$/);
+  assert.equal(bar.fields[1].tone, "none");
+});

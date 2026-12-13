@@ -178,7 +178,9 @@ test("transferProgress shows the direction as arrow plus word, readable with col
     assert.ok(plain(head(html)).startsWith(shown), direction);
     assert.match(html, /<span class="transfer-arrow" aria-hidden="true">/);
   }
-  assert.ok(plain(head(transferProgress({ ...DASHBOARD_PREVIEW.transfer, direction: "<b>x" }))).startsWith("Direction not reported"));
+  const unknown = transferProgress({ ...DASHBOARD_PREVIEW.transfer, direction: "<b>x" });
+  assert.match(plain(head(unknown)), /^Charts update \(direction not reported\) Demo data/);
+  assert.doesNotMatch(unknown, /transfer-arrow|<b>/);
 });
 
 test("transferProgress escapes the item name", () => {

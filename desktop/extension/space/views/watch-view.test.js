@@ -6,11 +6,67 @@ import { mountWatchView, errorKind, WATCH_ATTEMPT_LIMIT } from "./watch-view.js"
 // #81). Any global fetch is a loopback read and fails the test.
 
 const originalFetch = globalThis.fetch;
-const LOADING_HTML = `<p class="placeholder-copy">Loading Watch view…</p>`;
+const originalDocument = globalThis.document;
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  globalThis.document = originalDocument;
 });
+
+// A minimal DOM: the view builds nodes with createElement, createTextNode,
+// textContent, setAttribute, appendChild and replaceChildren only (#105).
+// Nothing here parses markup, so a view that wrote innerHTML would show no
+// text and fail.
+class Element {
+  constructor(tag) {
+    this.tag = tag;
+    this.className = "";
+    this.textContent = "";
+    this.children = [];
+    this.attributes = {};
+  }
+  get firstChild() { return this.children[0] ?? null; }
+  appendChild(child) { this.children.push(child); return child; }
+  replaceChildren(...children) { this.children = children; }
+  setAttribute(key, value) { this.attributes[key] = String(value); }
+}
+
+function mountPoint() {
+  globalThis.document = {
+    createElement: (tag) => new Element(tag),
+    createTextNode: (text) => ({ nodeType: 3, textContent: String(text) })
+  };
+  return new Element("section");
+}
+
+function descendants(node) {
+  return (node.children ?? []).flatMap((child) => [child, ...descendants(child)]);
+}
+
+// Text a reader would get: every node's own text, in document order.
+function allText(node) {
+  return descendants(node).map((child) => child.textContent).join("\n");
+}
+
+function stateOf(container) {
+  return container.children[0]?.attributes["data-station-state"];
+}
+
+function hasClass(container, name) {
+  return descendants(container).some((node) => (node.className ?? "").split(" ").includes(name));
+}
+
+function tileText(container, label) {
+  const tile = descendants(container).find((node) => node.className === "watch-tile" && node.children[0].textContent === label);
+  return tile.children.slice(1).map((node) => node.textContent);
+}
+
+function isLoading(container) {
+  return container.children.length === 1 &&
+    container.children[0].tag === "p" &&
+    container.children[0].className === "placeholder-copy" &&
+    container.children[0].textContent === "Loading Watch view…";
+}
 
 function forbidFetch() {
   const calls = [];
@@ -71,41 +127,44 @@ function codeError(code) {
 
 test("a render already superseded before it starts writes nothing at all", async () => {
   forbidFetch();
-  const container = { innerHTML: "already showing a completed, current render" };
+  const container = mountPoint();
+  const current = { nodeType: 3, textContent: "already showing a completed, current render" };
+  container.replaceChildren(current);
 
   await mountWatchView(container, () => false, { statusClient: fakeClient() });
 
-  assert.equal(container.innerHTML, "already showing a completed, current render");
+  assert.deepEqual(container.children, [current]);
 });
 
 test("a render that becomes stale only after its Station reads resolve still shows its own loading state, never stale final content", async () => {
   forbidFetch();
-  const container = { innerHTML: "" };
+  const container = mountPoint();
   let checks = 0;
   const isCurrent = () => checks++ === 0;
 
   await mountWatchView(container, isCurrent, { statusClient: fakeClient() });
 
-  assert.equal(container.innerHTML, LOADING_HTML);
+  assert.ok(isLoading(container));
 });
 
 test("a still-current watch render replaces the loading placeholder", async () => {
   forbidFetch();
-  const container = { innerHTML: "" };
+  const container = mountPoint();
 
   await mountWatchView(container, () => true, { statusClient: fakeClient() });
 
-  assert.notEqual(container.innerHTML, LOADING_HTML);
-  assert.ok(container.innerHTML.includes("watch-view"));
+  assert.ok(!isLoading(container));
+  assert.equal(container.children.length, 1);
+  assert.equal(container.children[0].className, "watch-view");
 });
 
 test("mountWatchView defaults to current and not paired when given no arguments", async () => {
   const fetchCalls = forbidFetch();
-  const container = { innerHTML: "" };
+  const container = mountPoint();
 
   await mountWatchView(container);
 
-  assert.ok(container.innerHTML.includes('data-station-state="not_paired"'));
+  assert.ok(stateOf(container) === "not_paired");
   assert.deepEqual(fetchCalls, []);
 });
 
@@ -113,27 +172,27 @@ test("mountWatchView defaults to current and not paired when given no arguments"
 
 test("not paired: Watch says so and makes no Station reads", async () => {
   const fetchCalls = forbidFetch();
-  const container = { innerHTML: "" };
+  const container = mountPoint();
 
   await mountWatchView(container, () => true, { statusClient: () => null });
 
   assert.deepEqual(fetchCalls, [], "no loopback or other fetch when not paired");
-  assert.ok(container.innerHTML.includes('data-station-state="not_paired"'));
-  assert.ok(container.innerHTML.includes("Not paired"));
-  assert.ok(container.innerHTML.includes("not paired with a Station"));
+  assert.ok(stateOf(container) === "not_paired");
+  assert.ok(allText(container).includes("Not paired"));
+  assert.ok(allText(container).includes("not paired with a Station"));
 });
 
 test("paired: link and recent attempts come from the paired client; queue is not reported", async () => {
   const fetchCalls = forbidFetch();
   const client = fakeClient();
-  const container = { innerHTML: "" };
+  const container = mountPoint();
 
   await mountWatchView(container, () => true, { statusClient: () => client });
 
   assert.deepEqual(fetchCalls, []);
   assert.deepEqual(client.calls, ["link", ["linkAttempts", { limit: WATCH_ATTEMPT_LIMIT }]]);
-  const html = container.innerHTML;
-  assert.ok(html.includes('data-station-state="ok"'));
+  const html = allText(container);
+  assert.ok(stateOf(container) === "ok");
   assert.ok(html.includes("Reachable (paired)"));
   assert.ok(html.includes("1 remote system"));
   assert.ok(html.includes("Last attempt started 2 min ago"));
@@ -141,17 +200,20 @@ test("paired: link and recent attempts come from the paired client; queue is not
   assert.ok(html.includes("2 recent, 1 failed"));
   assert.ok(html.includes("process exited OK"), "latest attempt is the newest by start time");
   assert.ok(html.includes("Process success is not delivery"));
-  assert.match(html, /Outbound queue<\/div>\s*<div class="watch-tile-value">Not reported/);
+  assert.equal(tileText(container, "Outbound queue")[0], "Not reported");
 });
 
-test("paired: Station strings are escaped, never rendered as markup", async () => {
+test("paired: Station strings are shown as text, never rendered as markup (#105)", async () => {
   forbidFetch();
-  const container = { innerHTML: "" };
+  const container = mountPoint();
 
   await mountWatchView(container, () => true, { statusClient: fakeClient() });
 
-  assert.ok(!container.innerHTML.includes("shore<b>"));
-  assert.ok(container.innerHTML.includes("shore&lt;b&gt;"));
+  assert.ok(allText(container).includes("Latest: shore<b>, process exited OK"));
+  for (const node of [container, ...descendants(container)]) {
+    assert.equal(Object.getOwnPropertyDescriptor(node, "innerHTML"), undefined);
+    assert.notEqual(node.tag, "b");
+  }
 });
 
 test("paired: an empty Station reports no attempts rather than an error", async () => {
@@ -160,24 +222,24 @@ test("paired: an empty Station reports no attempts rather than an error", async 
     link: async () => ({ ...LINK, remote_systems: [] }),
     linkAttempts: async () => []
   });
-  const container = { innerHTML: "" };
+  const container = mountPoint();
 
   await mountWatchView(container, () => true, { statusClient: client });
 
-  assert.ok(container.innerHTML.includes('data-station-state="ok"'));
-  assert.ok(container.innerHTML.includes("No attempts"));
-  assert.ok(container.innerHTML.includes("None recorded"));
+  assert.ok(stateOf(container) === "ok");
+  assert.ok(allText(container).includes("No attempts"));
+  assert.ok(allText(container).includes("None recorded"));
 });
 
 test("HTTP error: 401 is an authorization problem that points at re-pairing", async () => {
   forbidFetch();
   const client = fakeClient({ link: async () => { throw codeError("unauthorized"); } });
-  const container = { innerHTML: "" };
+  const container = mountPoint();
 
   await mountWatchView(container, () => true, { statusClient: client });
 
-  const html = container.innerHTML;
-  assert.ok(html.includes('data-station-state="unauthorized"'));
+  const html = allText(container);
+  assert.ok(stateOf(container) === "unauthorized");
   assert.ok(html.includes("Not authorized"));
   assert.ok(html.includes("(401)"));
   assert.ok(html.includes("pair this computer again"));
@@ -187,12 +249,12 @@ test("HTTP error: 401 is an authorization problem that points at re-pairing", as
 test("HTTP error: 403 is an authorization problem that points at the missing permission", async () => {
   forbidFetch();
   const client = fakeClient({ link: async () => { throw codeError("forbidden"); } });
-  const container = { innerHTML: "" };
+  const container = mountPoint();
 
   await mountWatchView(container, () => true, { statusClient: client });
 
-  const html = container.innerHTML;
-  assert.ok(html.includes('data-station-state="forbidden"'));
+  const html = allText(container);
+  assert.ok(stateOf(container) === "forbidden");
   assert.ok(html.includes("Not authorized"));
   assert.ok(html.includes("station_status_read"));
   assert.ok(!html.includes("Unreachable"));
@@ -201,12 +263,12 @@ test("HTTP error: 403 is an authorization problem that points at the missing per
 test("HTTP error: a Station 5xx is a Station error, distinct from auth and unreachable", async () => {
   forbidFetch();
   const client = fakeClient({ linkAttempts: async () => { throw codeError("unavailable"); } });
-  const container = { innerHTML: "" };
+  const container = mountPoint();
 
   await mountWatchView(container, () => true, { statusClient: client });
 
-  const html = container.innerHTML;
-  assert.ok(html.includes('data-station-state="error"'));
+  const html = allText(container);
+  assert.ok(stateOf(container) === "error");
   assert.ok(html.includes("Station error"));
   // The read that did succeed is still shown.
   assert.ok(html.includes("1 remote system"));
@@ -218,12 +280,12 @@ test("network failure: shown as unreachable, distinct from authorization", async
     link: async () => { throw codeError("connection_failed"); },
     linkAttempts: async () => { throw codeError("connection_failed"); }
   });
-  const container = { innerHTML: "" };
+  const container = mountPoint();
 
   await mountWatchView(container, () => true, { statusClient: client });
 
-  const html = container.innerHTML;
-  assert.ok(html.includes('data-station-state="unreachable"'));
+  const html = allText(container);
+  assert.ok(stateOf(container) === "unreachable");
   assert.ok(html.includes("Unreachable"));
   assert.ok(!html.includes("Not authorized"));
   assert.ok(html.includes("Not available: see Station above."));
@@ -249,9 +311,9 @@ test("mixed failures: an authorization problem outranks a network failure on the
       link: async () => { throw codeError(linkCode); },
       linkAttempts: async () => { throw codeError(attemptsCode); }
     });
-    const container = { innerHTML: "" };
+    const container = mountPoint();
     await mountWatchView(container, () => true, { statusClient: client });
-    assert.ok(container.innerHTML.includes('data-station-state="forbidden"'), `${linkCode} + ${attemptsCode}`);
+    assert.ok(stateOf(container) === "forbidden", `${linkCode} + ${attemptsCode}`);
   }
 });
 
@@ -267,9 +329,9 @@ test("mixed failures: unreachable outranks a Station error, and 401 outranks 403
       link: async () => { throw codeError(linkCode); },
       linkAttempts: async () => { throw codeError(attemptsCode); }
     });
-    const container = { innerHTML: "" };
+    const container = mountPoint();
     await mountWatchView(container, () => true, { statusClient: client });
-    assert.ok(container.innerHTML.includes(`data-station-state="${expected}"`), `${linkCode} + ${attemptsCode}`);
+    assert.ok(stateOf(container) === expected, `${linkCode} + ${attemptsCode}`);
   }
 });
 
@@ -279,12 +341,12 @@ test("local error: an uncoded failure says the Station was not reached, not a St
     link: async () => { throw new TypeError("subtle.sign failed"); },
     linkAttempts: async () => { throw new TypeError("subtle.sign failed"); }
   });
-  const container = { innerHTML: "" };
+  const container = mountPoint();
 
   await mountWatchView(container, () => true, { statusClient: client });
 
-  const html = container.innerHTML;
-  assert.ok(html.includes('data-station-state="local"'));
+  const html = allText(container);
+  assert.ok(stateOf(container) === "local");
   assert.ok(html.includes("the Station was not reached"));
   assert.ok(!html.includes("Station error"));
 });
@@ -302,32 +364,32 @@ test("radio states are labelled honestly", async () => {
   ];
   for (const [radio, expected] of cases) {
     const client = fakeClient({ link: async () => ({ ...LINK, radio }) });
-    const container = { innerHTML: "" };
+    const container = mountPoint();
     await mountWatchView(container, () => true, { statusClient: client });
-    assert.ok(container.innerHTML.includes(expected), expected);
+    assert.ok(allText(container).includes(expected), expected);
   }
 });
 
 test("no transport recorder is reported as such, not as zero attempts", async () => {
   forbidFetch();
   const client = fakeClient({ link: async () => ({ ...LINK, transport_recorder_present: false, remote_systems: [] }) });
-  const container = { innerHTML: "" };
+  const container = mountPoint();
 
   await mountWatchView(container, () => true, { statusClient: client });
 
-  assert.ok(container.innerHTML.includes("No recorder"));
-  assert.ok(container.innerHTML.includes("No attempt recorded"));
+  assert.ok(allText(container).includes("No recorder"));
+  assert.ok(allText(container).includes("No attempt recorded"));
 });
 
 test("a Station timestamp ahead of this computer's clock is not shown as recent", async () => {
   forbidFetch();
   const future = { ...LINK.remote_systems[0], last_started_at_unix: NOW + 3600 };
   const client = fakeClient({ link: async () => ({ ...LINK, remote_systems: [future] }) });
-  const container = { innerHTML: "" };
+  const container = mountPoint();
 
   await mountWatchView(container, () => true, { statusClient: client });
 
-  assert.ok(container.innerHTML.includes("in the future (clocks disagree)"));
+  assert.ok(allText(container).includes("in the future (clocks disagree)"));
 });
 
 // --- DT-17: offline, last-known data with its read time ----------------------
@@ -340,14 +402,14 @@ test("Station stops answering: Watch keeps the last link and attempts, marked as
     link: async () => (down ? fail() : LINK),
     linkAttempts: async () => (down ? fail() : ATTEMPTS)
   });
-  const container = { innerHTML: "" };
+  const container = mountPoint();
   await mountWatchView(container, () => true, { statusClient: client });
-  assert.ok(!container.innerHTML.includes("watch-last-known"), "a live read carries no last-known note");
+  assert.ok(!hasClass(container, "watch-last-known"), "a live read carries no last-known note");
 
   down = true;
   await mountWatchView(container, () => true, { statusClient: client });
-  const html = container.innerHTML;
-  assert.ok(html.includes('data-station-state="unreachable"'));
+  const html = allText(container);
+  assert.ok(stateOf(container) === "unreachable");
   assert.ok(html.includes("Unreachable"));
   // Last values stay on screen, not "Not available".
   assert.ok(html.includes("1 remote system"));
@@ -365,21 +427,58 @@ test("a refusal after a good read shows the refusal, not the older values", asyn
     link: async () => { if (refused) throw codeError("forbidden"); return LINK; },
     linkAttempts: async () => { if (refused) throw codeError("forbidden"); return ATTEMPTS; }
   });
-  const container = { innerHTML: "" };
+  const container = mountPoint();
   await mountWatchView(container, () => true, { statusClient: client });
   refused = true;
   await mountWatchView(container, () => true, { statusClient: client });
-  assert.ok(container.innerHTML.includes("Not authorized"));
-  assert.ok(!container.innerHTML.includes("1 remote system"));
-  assert.ok(!container.innerHTML.includes("watch-last-known"));
+  assert.ok(allText(container).includes("Not authorized"));
+  assert.ok(!allText(container).includes("1 remote system"));
+  assert.ok(!hasClass(container, "watch-last-known"));
 });
 
 test("a new pairing never shows the previous pairing's values", async () => {
   forbidFetch();
-  const container = { innerHTML: "" };
+  const container = mountPoint();
   await mountWatchView(container, () => true, { statusClient: fakeClient() });
   const fail = async () => { throw codeError("connection_failed"); };
   await mountWatchView(container, () => true, { statusClient: fakeClient({ link: fail, linkAttempts: fail }) });
-  assert.ok(container.innerHTML.includes("Not available: see Station above."));
-  assert.ok(!container.innerHTML.includes("watch-last-known"));
+  assert.ok(allText(container).includes("Not available: see Station above."));
+  assert.ok(!hasClass(container, "watch-last-known"));
+});
+
+// --- #105: built from DOM nodes, never markup --------------------------------
+
+test("#105: the tiles are in order, each a label then its values", async () => {
+  forbidFetch();
+  const container = mountPoint();
+
+  await mountWatchView(container, () => true, { statusClient: fakeClient() });
+
+  const view = container.children[0];
+  assert.equal(view.tag, "div");
+  const labels = view.children.map((tile) => {
+    assert.equal(tile.className, "watch-tile");
+    assert.equal(tile.children[0].className, "watch-tile-label");
+    return tile.children[0].textContent;
+  });
+  assert.deepEqual(labels, [
+    "Station",
+    "Radio link",
+    "Recent link attempts",
+    "Outbound queue",
+    "Internet (this device, unverified)",
+    "Available OMail (all accounts)",
+    "OChat"
+  ]);
+  assert.deepEqual(tileText(container, "Station"), ["Reachable (paired)", "Link status read through this computer's pairing."]);
+  const availableLabel = view.children[5].children[0];
+  const badge = availableLabel.children.find((node) => node.tag === "span");
+  assert.equal(badge.className, "badge badge-fixture");
+  assert.equal(badge.textContent, "Demo");
+});
+
+test("#105: the source writes no markup", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const src = await readFile(new URL("./watch-view.js", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
 });

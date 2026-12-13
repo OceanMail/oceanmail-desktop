@@ -20,6 +20,9 @@
 // anything about the Station's actual sources ("no Station position source
 // connected" was rejected in review as an unsupported claim) — it says only
 // that Desktop itself has no such data available.
+//
+// #68: the view builds every node with createElement, createTextNode and
+// textContent; no markup is written, so nothing it shows is parsed as HTML.
 
 // DT-21 (AUD-02, QS-06): every Emergency surface states, in these words, that
 // OceanMail is not a replacement for official distress systems: the Emergency
@@ -75,83 +78,85 @@ export function mountEmergencyView(container) {
   render();
 
   function render() {
-    container.innerHTML = `
-      <h1>Emergency</h1>
-      <div class="emergency-banner" role="note">
-        <p class="emergency-disclaimer" id="emergency-disclaimer"></p>
-        OceanMail Emergency OMail does <strong>not</strong> replace DSC, GMDSS,
-        EPIRB, VHF/MF/HF distress procedures, satellite distress systems, or
-        other regulated maritime safety services. If you are in immediate
-        danger, use your vessel's official distress equipment now.
-      </div>
+    const template = TEMPLATES.find((t) => t.id === selectedTemplate) ?? null;
 
-      <div class="notice notice-warning" role="note">
-        <span class="badge badge-warning">Does not transmit</span>
-        <span>This is a <strong>non-transmitting</strong> preview. The Station
-        has no Emergency sending path yet, so nothing is sent from this
-        screen. Choosing a situation only builds a draft you can read and
-        copy. It never opens a send-ready Emergency message, because sending
-        today would be ordinary email with no Emergency priority behind it.</span>
-      </div>
+    const disclaimer = el("p", "emergency-disclaimer", EMERGENCY_DISCLAIMER);
+    disclaimer.id = "emergency-disclaimer";
+    const banner = el("div", "emergency-banner");
+    banner.setAttribute("role", "note");
+    banner.append(
+      disclaimer,
+      text("OceanMail Emergency OMail does "),
+      el("strong", "", "not"),
+      text(
+        " replace DSC, GMDSS, EPIRB, VHF/MF/HF distress procedures, satellite " +
+        "distress systems, or other regulated maritime safety services. If you " +
+        "are in immediate danger, use your vessel's official distress equipment now."
+      )
+    );
 
-      <h2>1. Choose a situation</h2>
-      <div class="emergency-templates" id="emergency-templates"></div>
+    const preview = el("div", "notice notice-warning");
+    preview.setAttribute("role", "note");
+    const previewCopy = el("span");
+    previewCopy.append(
+      text("This is a "),
+      el("strong", "", "non-transmitting"),
+      text(
+        " preview. The Station has no Emergency sending path yet, so nothing is " +
+        "sent from this screen. Choosing a situation only builds a draft you can " +
+        "read and copy. It never opens a send-ready Emergency message, because " +
+        "sending today would be ordinary email with no Emergency priority behind it."
+      )
+    );
+    preview.append(el("span", "badge badge-warning", "Does not transmit"), previewCopy);
 
-      <h2>2. Local draft preview</h2>
-      <p class="placeholder-copy" id="emergency-draft-hint">Choose a situation above to see a local draft preview.</p>
-      <textarea id="emergency-draft-text" class="station-result" style="width:100%;min-height:10em;" readonly hidden></textarea>
-      <button id="emergency-select-btn" class="btn btn-sm emergency-copy-btn" type="button" hidden>Select all text to copy</button>
-
-      <h2>3. Ordinary email fallback (not Emergency OMail)</h2>
-      <p class="placeholder-copy">
-        If you need to send something now and accept it will be handled as
-        ordinary mail with no Emergency handling, you may open a normal
-        native compose window pre-filled with a subject and body that say so
-        explicitly. This is not styled or labeled as Emergency OMail.
-      </p>
-      <button id="emergency-ordinary-btn" class="btn" type="button" disabled>
-        Open ordinary email (not Emergency OMail)
-      </button>
-      <pre id="emergency-ordinary-result" class="station-result">Not opened yet.</pre>
-    `;
-
-    container.querySelector("#emergency-disclaimer").textContent = EMERGENCY_DISCLAIMER;
-
-    const templatesEl = container.querySelector("#emergency-templates");
-    for (const template of TEMPLATES) {
-      const btn = document.createElement("button");
-      btn.className = "emergency-template-btn";
+    const templatesEl = el("div", "emergency-templates");
+    templatesEl.id = "emergency-templates";
+    for (const option of TEMPLATES) {
+      const btn = el("button", "emergency-template-btn", option.label);
       btn.type = "button";
-      btn.textContent = template.label;
-      btn.setAttribute("aria-pressed", String(selectedTemplate === template.id));
+      btn.setAttribute("aria-pressed", String(selectedTemplate === option.id));
       btn.addEventListener("click", () => {
-        selectedTemplate = template.id;
+        selectedTemplate = option.id;
         render();
       });
       templatesEl.appendChild(btn);
     }
 
-    const hint = container.querySelector("#emergency-draft-hint");
-    const draftText = container.querySelector("#emergency-draft-text");
-    const selectBtn = container.querySelector("#emergency-select-btn");
-    const ordinaryBtn = container.querySelector("#emergency-ordinary-btn");
+    const hint = el(
+      "p",
+      "placeholder-copy",
+      template
+        ? `Selected: ${template.label}. This draft is local only — nothing is sent until you choose the ordinary-email fallback below.`
+        : "Choose a situation above to see a local draft preview."
+    );
+    hint.id = "emergency-draft-hint";
 
-    if (selectedTemplate) {
-      const template = TEMPLATES.find((t) => t.id === selectedTemplate);
-      hint.textContent = `Selected: ${template.label}. This draft is local only — nothing is sent until you choose the ordinary-email fallback below.`;
-      draftText.value = draftBody(template);
-      draftText.hidden = false;
-      selectBtn.hidden = false;
-      ordinaryBtn.disabled = false;
-    }
+    const draftText = el("textarea", "station-result");
+    draftText.id = "emergency-draft-text";
+    draftText.style.width = "100%";
+    draftText.style.minHeight = "10em";
+    draftText.readOnly = true;
+    draftText.hidden = !template;
+    if (template) draftText.value = draftBody(template);
 
+    const selectBtn = el("button", "btn btn-sm emergency-copy-btn", "Select all text to copy");
+    selectBtn.id = "emergency-select-btn";
+    selectBtn.type = "button";
+    selectBtn.hidden = !template;
     selectBtn.addEventListener("click", () => {
       draftText.select();
     });
 
+    const ordinaryBtn = el("button", "btn", "Open ordinary email (not Emergency OMail)");
+    ordinaryBtn.id = "emergency-ordinary-btn";
+    ordinaryBtn.type = "button";
+    ordinaryBtn.disabled = !template;
+
+    const resultEl = el("pre", "station-result", "Not opened yet.");
+    resultEl.id = "emergency-ordinary-result";
+
     ordinaryBtn.addEventListener("click", async () => {
-      const template = TEMPLATES.find((t) => t.id === selectedTemplate);
-      const resultEl = container.querySelector("#emergency-ordinary-result");
       resultEl.textContent = "Opening native compose (ordinary mail)…";
       try {
         const tab = await browser.compose.beginNew(undefined, {
@@ -163,5 +168,39 @@ export function mountEmergencyView(container) {
         resultEl.textContent = `Failed: ${err.message}`;
       }
     });
+
+    container.replaceChildren(
+      el("h1", "", "Emergency"),
+      banner,
+      preview,
+      el("h2", "", "1. Choose a situation"),
+      templatesEl,
+      el("h2", "", "2. Local draft preview"),
+      hint,
+      draftText,
+      selectBtn,
+      el("h2", "", "3. Ordinary email fallback (not Emergency OMail)"),
+      el(
+        "p",
+        "placeholder-copy",
+        "If you need to send something now and accept it will be handled as " +
+        "ordinary mail with no Emergency handling, you may open a normal native " +
+        "compose window pre-filled with a subject and body that say so " +
+        "explicitly. This is not styled or labeled as Emergency OMail."
+      ),
+      ordinaryBtn,
+      resultEl
+    );
   }
+}
+
+function el(tag, className = "", content) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (content !== undefined) node.textContent = String(content);
+  return node;
+}
+
+function text(content) {
+  return document.createTextNode(content);
 }

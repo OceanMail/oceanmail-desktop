@@ -1,5 +1,8 @@
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import { readdir, readFile } from "node:fs/promises";
+import { join, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Implemented, NotYetAvailable } from "./station-client.js";
 
 const originalFetch = globalThis.fetch;
@@ -56,24 +59,33 @@ test("Implemented.station calls GET /api/v1/station", async () => {
   assert.deepEqual(result, { name: "station" });
 });
 
-for (const [fn, path] of [
-  [Implemented.outboundQueue, "/api/v1/queues/outbound"],
-  [Implemented.outboundQueueHistory, "/api/v1/queues/outbound/history"],
-  [Implemented.outboundQueueObserver, "/api/v1/queues/outbound/observer"],
-  [Implemented.storageSecurity, "/api/v1/security/storage"]
-]) {
-  test(`Implemented call hits ${path}`, async () => {
-    let requestedUrl;
-    globalThis.fetch = async (url) => {
-      requestedUrl = url;
-      return { ok: true, status: 200, json: async () => ({}) };
-    };
+// #110: the queue, queue history, queue observer and storage security
+// loopback reads had no caller and are gone. Only the two development reads
+// used by the Station page's opt-in development panel remain.
+test("Implemented keeps only the development health and identity reads", () => {
+  assert.deepEqual(Object.keys(Implemented).sort(), ["health", "station"]);
+});
 
-    await fn("http://127.0.0.1:8080");
-
-    assert.equal(requestedUrl, `http://127.0.0.1:8080${path}`);
-  });
-}
+// #110: the paired device client is the normal path. The only non-test
+// module allowed to use the unauthenticated loopback reads is the Station
+// page, for its opt-in development panel.
+test("no extension module outside the Station page's development panel uses Implemented", async () => {
+  const extensionRoot = fileURLToPath(new URL("..", import.meta.url));
+  const allowed = new Set([
+    "space/views/station-view.js", // "Development: check a Station on this computer"
+    "station/station-client.js"
+  ]);
+  const files = await readdir(extensionRoot, { recursive: true });
+  const callers = [];
+  for (const rel of files) {
+    const posix = rel.split(sep).join("/");
+    if (!posix.endsWith(".js") || posix.endsWith(".test.js")) continue;
+    if (posix.split("/").includes("node_modules")) continue;
+    const source = await readFile(join(extensionRoot, rel), "utf8");
+    if (/\bImplemented\s*[.[]|\{[^}]*\bImplemented\b[^}]*\}\s*from/.test(source)) callers.push(posix);
+  }
+  assert.deepEqual(callers.filter((f) => !allowed.has(f)), []);
+});
 
 test("Implemented.health throws with the HTTP status on a non-ok response", async () => {
   mockFetch(503, {});

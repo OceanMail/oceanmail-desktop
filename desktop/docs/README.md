@@ -4,23 +4,34 @@ This directory contains **Desktop/Thunderbird implementation evidence**, active 
 
 It is not a second product-design authority tree. Accepted Desktop product semantics and architecture remain under `../../docs/`, subject to organization-level authority in `OceanMail/oceanmail-project`.
 
-## Current implementation references
+## Index
+
+Every note in this directory, with its status as the note itself states it. Status: **current** (describes today's implementation), **historical** (kept for provenance; reconcile against current notes before relying on it) or **reference** (not a spec).
+
+### Current implementation references
 
 Use these when a task depends on implementation-specific state or evidence:
 
-- `MAIL_MODEL_CORRECTION.md` — current implementation-level description of the account-scoped Mail model and the corrections that established it. Accepted decisions and current `../../docs/` design remain higher authority.
-- `STATION_API_CONTRACT_GAPS.md` — active implementation tracker for Station API capabilities/gaps encountered by Desktop.
-- `THUNDERBIRD_BASELINE.md` — pinned Thunderbird baseline and integration evidence.
-- `STATION_COMPATIBILITY_PROOF.md` — compatibility/proof evidence for Desktop↔Station behavior.
-- `ui-review/` — UI review evidence and captures; evidence, not product authority by itself.
+- [`MAIL_MODEL_CORRECTION.md`](MAIL_MODEL_CORRECTION.md) (current): the account-scoped Mail model and the corrections that established it. Accepted decisions and current `../../docs/` design remain higher authority.
+- [`STATION_API_CONTRACT_GAPS.md`](STATION_API_CONTRACT_GAPS.md) (current): active tracker for Station API capabilities and gaps Desktop runs into.
+- [`THUNDERBIRD_BASELINE.md`](THUNDERBIRD_BASELINE.md) (current): the pinned Thunderbird baseline and integration evidence.
+- [`STATION_COMPATIBILITY_PROOF.md`](STATION_COMPATIBILITY_PROOF.md) (current, with historical findings marked inline): compatibility evidence for Desktop and Station behaviour.
+- [`EXPERIMENT_API_INVENTORY.md`](EXPERIMENT_API_INVENTORY.md) (current, status 2026-12-07): the Experiment APIs the extension declares, and the checklist for each ESR move.
+- [`PHASE4J_AUTH_INTEGRATION.md`](PHASE4J_AUTH_INTEGRATION.md) (current): the opt-in laboratory Station client adapter (`createLabAuthClient`). It is not a production login mechanism.
+- [`AVAILABLE_PLANNER_HARDENING.md`](AVAILABLE_PLANNER_HARDENING.md) (current): the client-side Available fixture planner's rules against the accepted Available logical contract. It covers client planning only, with no Station Available API.
 
-## Historical work records
+### Historical work records
 
 These files are retained for provenance and implementation history. They should not be read as current product state without reconciling them against later decisions/designs and the current implementation references above:
 
-- `TRANCHE2_PROGRESS.md` — historical Tranche 2 progress/save-state.
-- `TRANCHE3_PROGRESS.md` — historical Tranche 3 save-state; partially superseded by the native-Thunderbird-shell correction and later mail-model work.
-- `TRANCHE3_CORRECTION_NOTES.md` — historical running log for the native-Thunderbird-shell correction; superseded for current Mail-model state by `MAIL_MODEL_CORRECTION.md`.
+- [`TRANCHE2_PROGRESS.md`](TRANCHE2_PROGRESS.md) (historical): Tranche 2 save-state.
+- [`TRANCHE3_PROGRESS.md`](TRANCHE3_PROGRESS.md) (historical, partially superseded): Tranche 3 save-state, partly replaced by the native-Thunderbird-shell correction and later Mail-model work.
+- [`TRANCHE3_CORRECTION_NOTES.md`](TRANCHE3_CORRECTION_NOTES.md) (historical): running log of the native-Thunderbird-shell correction, superseded for current Mail-model state by `MAIL_MODEL_CORRECTION.md`.
+- [`ui-review/README.md`](ui-review/README.md) (historical): live verification on 2026-09-10 against Thunderbird 140.14.0esr. It's evidence, not product authority.
+
+### Design references
+
+- [`design/README.md`](design/README.md) (reference, not a spec): the early dashboard mockup (`old-dashboard-mockup.png`) and the ideas worth borrowing from it. It predates current decisions.
 
 ## Maintenance rule
 

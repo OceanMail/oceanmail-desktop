@@ -15,7 +15,6 @@ import { mountDashboardView, readDashboardStation, setDashboardPreview } from ".
 const originalFetch = globalThis.fetch;
 const originalDocument = globalThis.document;
 const originalWarn = console.warn;
-const LOADING_HTML = `<h1>Dashboard</h1><p class="placeholder-copy">Loading Station state…</p>`;
 const LINK = Object.freeze({ observed_at_unix: 1_000 });
 
 afterEach(() => {
@@ -25,23 +24,52 @@ afterEach(() => {
   setDashboardPreview(false);
 });
 
+// A minimal DOM (#114): the view builds nodes with createElement,
+// createElementNS, createTextNode, textContent, setAttribute, appendChild
+// and replaceChildren only. Nothing here parses markup, so a view that wrote
+// innerHTML would show no text and fail.
+class Element {
+  constructor(tag) {
+    this.tag = tag;
+    this.className = "";
+    this.textContent = "";
+    this.children = [];
+    this.attributes = {};
+    this.style = {};
+    this.listeners = {};
+    this.writes = 0;
+  }
+  get firstChild() { return this.children[0] ?? null; }
+  appendChild(child) { this.children.push(child); return child; }
+  replaceChildren(...children) { this.children = children; this.writes++; }
+  setAttribute(key, value) { this.attributes[key] = String(value); }
+  addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); }
+}
+
 function stubDom() {
-  // `escapeHtml` in dashboard-view.js needs a `document.createElement` that
-  // round-trips `textContent` through `innerHTML` well enough for a plain
-  // string; this minimal stub does not escape, which is fine — these tests
-  // only inspect which branch rendered, not exact HTML-escaping output.
   globalThis.document = {
-    createElement: () => {
-      const el = { _text: "" };
-      Object.defineProperty(el, "textContent", {
-        set(value) {
-          this._text = value;
-        }
-      });
-      Object.defineProperty(el, "innerHTML", { get() { return this._text; } });
-      return el;
-    }
+    createElement: (tag) => new Element(tag),
+    createElementNS: (ns, tag) => new Element(tag),
+    createTextNode: (text) => ({ nodeType: 3, textContent: String(text), children: [] })
   };
+  return new Element("section");
+}
+
+function descendants(node) {
+  return (node.children ?? []).flatMap((child) => [child, ...descendants(child)]);
+}
+
+// Text a reader would get, in document order, with whitespace collapsed.
+function text(container) {
+  return descendants(container).map((node) => node.textContent).filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+}
+
+function isLoading(container) {
+  return container.children.length === 2 &&
+    container.children[0].tag === "h1" &&
+    container.children[0].textContent === "Dashboard" &&
+    container.children[1].className === "placeholder-copy" &&
+    container.children[1].textContent === "Loading Station state…";
 }
 
 // Any direct network read from the Dashboard is a DT-25 regression.
@@ -74,25 +102,23 @@ test("a render already superseded before it starts writes nothing and reads noth
   // first) stomp a correct, already-rendered view with its own "Loading…"
   // placeholder — which then never gets replaced, since that stale call's
   // own post-read check correctly stops it from writing again.
-  stubDom();
+  const container = stubDom();
   forbidFetch();
   const client = fakeClient();
-  const container = { innerHTML: "already showing a completed, current render" };
+  const current = { tag: "p", textContent: "already showing a completed, current render" };
+  container.replaceChildren(current);
+  container.writes = 0;
 
   await mountDashboardView(container, () => false, { statusClient: client });
 
-  assert.equal(
-    container.innerHTML,
-    "already showing a completed, current render",
-    "a call that is stale before it even starts must not touch the DOM at all"
-  );
+  assert.deepEqual(container.children, [current], "a call that is stale before it even starts must not touch the DOM at all");
+  assert.equal(container.writes, 0);
   assert.equal(client.calls, 0);
 });
 
 test("a render that becomes stale only after its Station read resolves still shows its own loading state, never stale final content", async () => {
-  stubDom();
+  const container = stubDom();
   forbidFetch();
-  const container = { innerHTML: "" };
   let checks = 0;
   // True on the entry check (so this call proceeds and writes its own
   // loading placeholder), false on every check after — i.e. it is
@@ -101,9 +127,8 @@ test("a render that becomes stale only after its Station read resolves still sho
 
   await mountDashboardView(container, isCurrent, { statusClient: fakeClient() });
 
-  assert.equal(
-    container.innerHTML,
-    LOADING_HTML,
+  assert.ok(
+    isLoading(container),
     "this call legitimately owned the container when it wrote the placeholder; " +
       "it must not then overwrite a newer call's real content, but its own " +
       "placeholder write was not stale at the time it happened"
@@ -111,54 +136,42 @@ test("a render that becomes stale only after its Station read resolves still sho
 });
 
 test("a still-current paired render replaces the loading placeholder with what the Station answered", async () => {
-  stubDom();
+  const container = stubDom();
   const fetches = forbidFetch();
   const client = fakeClient();
-  const container = { innerHTML: "" };
 
   await mountDashboardView(container, () => true, { statusClient: () => client });
 
-  assert.notEqual(container.innerHTML, LOADING_HTML);
-  assert.match(container.innerHTML, /Answering \(paired\)/);
+  assert.ok(!isLoading(container));
+  assert.match(text(container), /Answering \(paired\)/);
   assert.equal(client.calls, 1, "one link read through the paired client");
   assert.equal(fetches.length, 0, "no direct fetch");
 });
 
 test("mountDashboardView defaults to current and not paired when given nothing", async () => {
-  stubDom();
+  const container = stubDom();
   const fetches = forbidFetch();
-  const container = { innerHTML: "" };
 
   await mountDashboardView(container);
 
-  assert.notEqual(container.innerHTML, LOADING_HTML);
-  assert.match(container.innerHTML, /Not paired/);
+  assert.ok(!isLoading(container));
+  assert.match(text(container), /Not paired/);
   assert.equal(fetches.length, 0);
 });
 
 test("not paired: no Station read at all, and no loading placeholder", async () => {
-  stubDom();
+  const container = stubDom();
   const fetches = forbidFetch();
-  const writes = [];
-  const container = {
-    set innerHTML(v) {
-      writes.push(v);
-    },
-    get innerHTML() {
-      return writes.at(-1) ?? "";
-    }
-  };
 
   await mountDashboardView(container, () => true, { statusClient: () => null });
 
   assert.equal(fetches.length, 0);
-  assert.equal(writes.length, 1, "rendered once, with no loading state");
-  assert.match(writes[0], /Not paired/);
-  assert.match(writes[0], /reads nothing from the Station/);
+  assert.equal(container.writes, 1, "rendered once, with no loading state");
+  assert.match(text(container), /Not paired/);
+  assert.match(text(container), /reads nothing from the Station/);
 });
 
 test("paired, the Station does not answer: Not answering, then last read time once a read has succeeded", async () => {
-  stubDom();
   forbidFetch();
   console.warn = () => {};
   let fail = true;
@@ -167,29 +180,28 @@ test("paired, the Station does not answer: Not answering, then last read time on
     return LINK;
   });
 
-  const first = { innerHTML: "" };
+  const first = stubDom();
   await mountDashboardView(first, () => true, { statusClient: client });
-  assert.match(first.innerHTML, /Not answering/);
-  assert.doesNotMatch(first.innerHTML, /last values read/);
+  assert.match(text(first), /Not answering/);
+  assert.doesNotMatch(text(first), /last values read/);
 
   fail = false;
-  await mountDashboardView({ innerHTML: "" }, () => true, { statusClient: client });
+  await mountDashboardView(stubDom(), () => true, { statusClient: client });
   fail = true;
-  const third = { innerHTML: "" };
+  const third = stubDom();
   await mountDashboardView(third, () => true, { statusClient: client });
-  assert.match(third.innerHTML, /Not answering/);
-  assert.match(third.innerHTML, /The Station did not answer\. Showing the last values read, as of/);
+  assert.match(text(third), /Not answering/);
+  assert.match(text(third), /The Station did not answer\. Showing the last values read, as of/);
 });
 
 test("paired, the Station refuses: Not authorized, and no older values", async () => {
-  stubDom();
   forbidFetch();
   console.warn = () => {};
   for (const [code, shown] of [["unauthorized", /\(401\)/], ["forbidden", /station_status_read/]]) {
-    const html = { innerHTML: "" };
-    await mountDashboardView(html, () => true, { statusClient: fakeClient(async () => { throw coded(code); }) });
-    assert.match(html.innerHTML, /Not authorized/, code);
-    assert.match(html.innerHTML, shown, code);
+    const container = stubDom();
+    await mountDashboardView(container, () => true, { statusClient: fakeClient(async () => { throw coded(code); }) });
+    assert.match(text(container), /Not authorized/, code);
+    assert.match(text(container), shown, code);
   }
 });
 
@@ -211,4 +223,23 @@ test("the Dashboard view imports no loopback Station client", async () => {
   const source = await readFile(new URL("./dashboard-view.js", import.meta.url), "utf8");
   assert.doesNotMatch(source, /station-client\.js|Implemented\./);
   assert.doesNotMatch(source, /\bfetch\(/);
+});
+
+test("the sample preview button re-renders the Dashboard with demo data, and back", async () => {
+  const container = stubDom();
+  forbidFetch();
+  const client = fakeClient();
+  await mountDashboardView(container, () => true, { statusClient: client });
+  assert.doesNotMatch(text(container), /Demo data/);
+
+  const toggle = () => descendants(container).find((node) => node.attributes?.["data-action"] === "toggle-preview");
+  toggle().listeners.click[0]();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.match(text(container), /Sample preview\./);
+  assert.equal(toggle().attributes["aria-pressed"], "true");
+  assert.equal(client.calls, 2, "the re-render reads through the pairing again");
+
+  toggle().listeners.click[0]();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.doesNotMatch(text(container), /Demo data/);
 });

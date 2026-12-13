@@ -96,18 +96,25 @@ async function settle(client, name, read) {
 
 // Most actionable first: an authorization problem needs an admin, an
 // unreachable Station needs the network, a Station error needs the Station,
-// and a local error never reached the Station at all.
-const ERROR_RANK = Object.freeze(["unauthorized", "forbidden", "unreachable", "error", "local"]);
+// a read the Station does not offer needs a Station update, a rate limit
+// clears on its own, and a local error never reached the Station at all.
+const ERROR_RANK = Object.freeze(["unauthorized", "forbidden", "unreachable", "error", "not_found", "rate_limited", "local"]);
 
 // Device-client failure codes (station/device-pairing.js) to Watch states.
 // An error without a code (e.g. signing with a bad local key, or a bug)
 // never reached the Station, so it is "local", not a Station error.
+// A 404 ("not_found") and a 429 ("rate_limited") are answers the Station
+// meant, so each has its own plain state instead of "error" (#90).
 export function errorKind(err) {
   switch (err && err.code) {
     case "unauthorized":
       return "unauthorized";
     case "forbidden":
       return "forbidden";
+    case "not_found":
+      return "not_found";
+    case "rate_limited":
+      return "rate_limited";
     case "connection_failed":
       return "unreachable";
     case undefined:
@@ -134,6 +141,8 @@ const STATION_TILE = Object.freeze({
   },
   unreachable: { value: "Unreachable", sub: "Paired, but the Station did not answer." },
   error: { value: "Station error", sub: "The Station answered with an error or a response that failed validation." },
+  not_found: { value: "Read not offered", sub: "The Station answered that it does not offer this read (404). It may need an update." },
+  rate_limited: { value: "Busy, try again shortly", sub: "The Station asked this computer to wait before reading again (429)." },
   local: { value: "Not read", sub: "This computer could not make the request (a local error); the Station was not reached." }
 });
 

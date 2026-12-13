@@ -274,6 +274,40 @@ test("HTTP error: a Station 5xx is a Station error, distinct from auth and unrea
   assert.ok(html.includes("1 remote system"));
 });
 
+// #90: a 404 and a 429 are said plainly, not "Station error".
+for (const [code, value, note] of [
+  ["not_found", "Read not offered", "does not offer this read (404)"],
+  ["rate_limited", "Busy, try again shortly", "(429)"]
+]) {
+  test(`HTTP ${code}: the Station tile says it plainly, not "Station error"`, async () => {
+    forbidFetch();
+    const client = fakeClient({ linkAttempts: async () => { throw codeError(code); } });
+    const container = mountPoint();
+
+    await mountWatchView(container, () => true, { statusClient: client });
+
+    const html = allText(container);
+    assert.equal(stateOf(container), code);
+    assert.ok(html.includes(value));
+    assert.ok(html.includes(note));
+    assert.ok(!html.includes("Station error"));
+    assert.ok(html.includes("1 remote system"));
+  });
+}
+
+test("a Station error on one read outranks a 404 or 429 on the other", async () => {
+  for (const code of ["not_found", "rate_limited"]) {
+    forbidFetch();
+    const client = fakeClient({
+      link: async () => { throw codeError(code); },
+      linkAttempts: async () => { throw codeError("unavailable"); }
+    });
+    const container = mountPoint();
+    await mountWatchView(container, () => true, { statusClient: client });
+    assert.equal(stateOf(container), "error", code);
+  }
+});
+
 test("network failure: shown as unreachable, distinct from authorization", async () => {
   forbidFetch();
   const client = fakeClient({
@@ -296,7 +330,9 @@ test("errorKind maps device-client failure codes", () => {
   assert.equal(errorKind(codeError("forbidden")), "forbidden");
   assert.equal(errorKind(codeError("connection_failed")), "unreachable");
   assert.equal(errorKind(codeError("invalid_response")), "error");
-  assert.equal(errorKind(codeError("rate_limited")), "error");
+  assert.equal(errorKind(codeError("unavailable")), "error");
+  assert.equal(errorKind(codeError("not_found")), "not_found");
+  assert.equal(errorKind(codeError("rate_limited")), "rate_limited");
   assert.equal(errorKind(new Error("boom")), "local");
   assert.equal(errorKind(new TypeError("x")), "local");
   assert.equal(errorKind(null), "local");

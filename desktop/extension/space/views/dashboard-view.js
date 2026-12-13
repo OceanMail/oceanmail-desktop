@@ -353,6 +353,16 @@ const STATION_TILE = Object.freeze({
     label: "Station error",
     detail: "The Station answered with an error or a response that failed validation."
   },
+  not_found: {
+    state: "down",
+    label: "Read not offered",
+    detail: "The Station answered that it does not offer this read (404). It may need an update."
+  },
+  rate_limited: {
+    state: "none",
+    label: "Busy, try again shortly",
+    detail: "The Station asked this computer to wait before reading again (429)."
+  },
   local: {
     state: "none",
     label: "Not read",

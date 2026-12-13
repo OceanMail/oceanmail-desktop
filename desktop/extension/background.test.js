@@ -948,7 +948,9 @@ async function syncModuleWithResults(results) {
   globalThis.browser.oceanmailMailFolders.syncFolders = async () => {
     const next = results[Math.min(index++, results.length - 1)];
     if (next instanceof Error) throw next;
-    return next;
+    // A fresh copy each call, as the real experiment returns a new object
+    // every run: an identity comparison must not pass these tests.
+    return structuredClone(next);
   };
   const mod = await freshImport();
   // Let the import-time initializeOceanMail() finish its own first sync.

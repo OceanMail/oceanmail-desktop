@@ -23,6 +23,10 @@
 // number in the transfer order, clearing one renumbers the rest, and Move
 // up / Move down are the only reorder controls (no drag-and-drop yet). The
 // number has a spoken label, and every order change is announced.
+//
+// #112: the view builds every node with createElement and textContent; no
+// markup is written, so account and row text is never parsed
+// as HTML.
 
 import { createAvailablePlanner } from "../models/available-planner.js";
 import { getAvailableFixturesForAccount } from "../fixtures/available-fixtures.js";
@@ -42,71 +46,14 @@ export function mountAvailableView(container, account) {
   /** @type {Map<string, {focus?: Function, disabled?: boolean}>} control per focus key, rebuilt each render */
   let focusable = new Map();
 
-  // The page frame (heading, totals, live region, table head) is written
+  // The page frame (heading, totals, live region, table head) is built
   // once; each change rebuilds only the rows and totals, so the live region
-  // stays in the document and its updates are announced.
-  container.innerHTML = `
-    <h1>Available — ${escapeHtml(account.name)}</h1>
-    <p class="page-lead">
-      Mail waiting for <strong>${escapeHtml(account.email)}</strong> that
-      has not been downloaded over the radio link. Nothing comes down until
-      you choose it: tick a message to add its text to this account's
-      retrieval plan, and pick attachments separately. Message bodies are
-      never shown here, and this list is for this account only.
-    </p>
-    <div class="notice notice-fixture" role="note">
-      <span class="badge badge-fixture">Demo data</span>
-      <span>The Station cannot list waiting mail yet, so every row below is
-      sample data for this account, not a real message. Choices are kept
-      on this computer only; nothing is sent to the Station.</span>
-    </div>
-
-    <div class="card">
-      <div class="card-title-row"><h2>Retrieval plan</h2></div>
-      <div class="field-grid">
-        <div class="field">
-          <span class="field-label">Selected</span>
-          <span class="field-value is-mono" id="agg-count"></span>
-        </div>
-        <div class="field">
-          <span class="field-label">Selected bytes</span>
-          <span class="field-value is-mono" id="agg-selected-bytes"></span>
-        </div>
-        <div class="field">
-          <span class="field-label">Estimated time</span>
-          <span class="field-value is-mono" id="agg-time"></span>
-        </div>
-      </div>
-      <p class="visually-hidden" role="status" aria-live="polite" id="agg-announce"></p>
-      <p class="gap-note" style="margin-top:8px;">
-        All values here are estimates for planning only, not proof of
-        download, billing, or delivery. Budget and credit are not shown:
-        the Station does not report them yet.
-      </p>
-      <p class="gap-note" id="order-note">
-        Selected mail comes down in the order shown: the first message you
-        tick is number 1, and each new one joins the end. Use Move up and
-        Move down to change the order. Clearing a message renumbers the rest.
-      </p>
-    </div>
-
-    <table class="data-table">
-      <thead>
-        <tr>
-          <th><span class="visually-hidden">Select</span></th>
-          <th>Transfer order</th>
-          <th>Sender</th>
-          <th>Subject</th>
-          <th>Bytes</th>
-          <th>Time</th>
-          <th>Attachment</th>
-          <th>Status / action</th>
-        </tr>
-      </thead>
-      <tbody id="available-tbody"></tbody>
-    </table>
-  `;
-  const tbody = container.querySelector("#available-tbody");
+  // stays in the document and its updates are announced. The frame is built
+  // from DOM nodes and textContent, never markup (#112): the account name
+  // and address are set as text, so nothing in them can become HTML.
+  const frame = buildFrame(account);
+  container.replaceChildren(...frame.nodes);
+  const { tbody, aggCount, aggBytes, aggTime, aggAnnounce } = frame;
 
   // The last totals spoken, so a change that leaves them as they were (a
   // reorder) does not repeat them (#147 N2).
@@ -131,9 +78,9 @@ export function mountAvailableView(container, account) {
     const bytes = formatBytes(agg.selectedBytes);
     // An empty plan has no time to estimate (#147 N1: was "≈ <1 sec").
     const time = agg.selectedCount === 0 ? "—" : formatApproxDuration(agg.estimatedSeconds);
-    container.querySelector("#agg-count").textContent = count;
-    container.querySelector("#agg-selected-bytes").textContent = bytes;
-    container.querySelector("#agg-time").textContent = time;
+    aggCount.textContent = count;
+    aggBytes.textContent = bytes;
+    aggTime.textContent = time;
     const totals = agg.selectedCount === 0
       ? "Nothing selected"
       : `${agg.selectedCount} selected, ${bytes}, ${time}`;
@@ -147,7 +94,7 @@ export function mountAvailableView(container, account) {
         parts.push(note);
       }
       if (parts.length > 0) {
-        container.querySelector("#agg-announce").textContent = parts.join(" ");
+        aggAnnounce.textContent = parts.join(" ");
       }
     }
     lastTotals = totals;
@@ -384,8 +331,89 @@ function countSelectable(rows) {
   return rows.filter((row) => row.eligible && !row.held).length;
 }
 
-function escapeHtml(text) {
-  const div = document.createElement("div");
-  div.textContent = String(text);
-  return div.innerHTML;
+const TABLE_HEADINGS = ["Transfer order", "Sender", "Subject", "Bytes", "Time", "Attachment", "Status / action"];
+
+/**
+ * The page frame: heading, lead, demo-data notice, retrieval plan card and
+ * the table with an empty body. Returns the top-level nodes in order and the
+ * elements each render writes to.
+ */
+function buildFrame(account) {
+  const heading = el("h1", "", `Available — ${account.name}`);
+
+  const lead = el("p", "page-lead");
+  lead.appendChild(document.createTextNode("Mail waiting for "));
+  lead.appendChild(el("strong", "", account.email));
+  lead.appendChild(document.createTextNode(
+    " that has not been downloaded over the radio link. Nothing comes down until you choose it: tick a message to add its text to this account's retrieval plan, and pick attachments separately. Message bodies are never shown here, and this list is for this account only."));
+
+  const notice = el("div", "notice notice-fixture");
+  notice.setAttribute("role", "note");
+  notice.appendChild(el("span", "badge badge-fixture", "Demo data"));
+  notice.appendChild(el("span", "",
+    "The Station cannot list waiting mail yet, so every row below is sample data for this account, not a real message. Choices are kept on this computer only; nothing is sent to the Station."));
+
+  const card = el("div", "card");
+  const titleRow = el("div", "card-title-row");
+  titleRow.appendChild(el("h2", "", "Retrieval plan"));
+  card.appendChild(titleRow);
+  const grid = el("div", "field-grid");
+  const aggCount = field(grid, "Selected", "agg-count");
+  const aggBytes = field(grid, "Selected bytes", "agg-selected-bytes");
+  const aggTime = field(grid, "Estimated time", "agg-time");
+  card.appendChild(grid);
+  const aggAnnounce = el("p", "visually-hidden");
+  aggAnnounce.setAttribute("role", "status");
+  aggAnnounce.setAttribute("aria-live", "polite");
+  aggAnnounce.setAttribute("id", "agg-announce");
+  card.appendChild(aggAnnounce);
+  const estimates = el("p", "gap-note",
+    "All values here are estimates for planning only, not proof of download, billing, or delivery. Budget and credit are not shown: the Station does not report them yet.");
+  estimates.style.marginTop = "8px";
+  card.appendChild(estimates);
+  const orderNote = el("p", "gap-note",
+    "Selected mail comes down in the order shown: the first message you tick is number 1, and each new one joins the end. Use Move up and Move down to change the order. Clearing a message renumbers the rest.");
+  orderNote.setAttribute("id", "order-note");
+  card.appendChild(orderNote);
+
+  const table = el("table", "data-table");
+  const thead = el("thead");
+  const headRow = el("tr");
+  const selectHead = el("th");
+  selectHead.appendChild(el("span", "visually-hidden", "Select"));
+  headRow.appendChild(selectHead);
+  for (const label of TABLE_HEADINGS) {
+    headRow.appendChild(el("th", "", label));
+  }
+  thead.appendChild(headRow);
+  table.appendChild(thead);
+  const tbody = el("tbody");
+  tbody.setAttribute("id", "available-tbody");
+  table.appendChild(tbody);
+
+  return {
+    nodes: [heading, lead, notice, card, table],
+    tbody,
+    aggCount,
+    aggBytes,
+    aggTime,
+    aggAnnounce
+  };
+}
+
+function field(grid, label, id) {
+  const wrap = el("div", "field");
+  wrap.appendChild(el("span", "field-label", label));
+  const value = el("span", "field-value is-mono");
+  value.setAttribute("id", id);
+  wrap.appendChild(value);
+  grid.appendChild(wrap);
+  return value;
+}
+
+function el(tag, className = "", text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
 }

@@ -1,5 +1,5 @@
-// Pure model for the persistent link status bar: Internet, Radio, Grid and
-// queued count. No DOM/browser dependency so it is directly
+// Pure model for the persistent link status bar: Station, Internet, Radio,
+// Grid and queued count. No DOM/browser dependency so it is directly
 // unit testable.
 //
 // Design source: the persistent network/status bar in the 0.1 prototype UI
@@ -31,7 +31,31 @@
 
 import { formatAsOf } from "../lib/last-known.js";
 
-export const STATUS_FIELD_IDS = Object.freeze(["internet", "radio", "grid", "queue"]);
+// #69: the Station field says how this computer's read of the Station went,
+// in the same words as the Dashboard and Watch Station tiles (DT-25): it
+// answered, it did not answer, it answered with an error, it refused this
+// computer, or there is no pairing to read through. A Station that answered
+// with an error is never called "not answering", and an authorization
+// refusal is neither. Never "online", "connected", "contact" or
+// "reachable": the field is about one read, not a live link.
+// States are views/watch-view.js errorKind's, plus "ok" and "not_paired".
+const STATION_FIELD = Object.freeze({
+  ok: ["answering", "ok"],
+  not_paired: ["not paired", "none"],
+  unreachable: ["not answering", "down"],
+  error: ["answered with an error", "down"],
+  unauthorized: ["refused this computer (401)", "down"],
+  forbidden: ["missing a permission (403)", "down"],
+  local: ["not read (local error)", "none"],
+  not_read: ["not read yet", "none"]
+});
+
+export const STATUS_FIELD_IDS = Object.freeze(["station", "internet", "radio", "grid", "queue"]);
+
+function stationField(state) {
+  const [value, tone] = STATION_FIELD[state] ?? STATION_FIELD.not_read;
+  return field("station", "Station", value, tone);
+}
 
 /**
  * "just now", "1 min ago", "7 min ago", "3 h ago", "2 d ago".
@@ -96,13 +120,17 @@ function queueField() {
  * @param {boolean|undefined} input.online - navigator.onLine, if known
  * @param {object|null} input.link - parsed /api/v1/link summary
  *   (station/status-parse.js parseLinkSummary), or null if not read
+ * @param {string} [input.stationState] - how the link read went: "ok",
+ *   "not_paired", or an errorKind ("unreachable", "error", "unauthorized",
+ *   "forbidden", "local"). Anything else reads "not read yet".
  * @param {number|null} [input.linkReadAtUnix] - set only when `link` is a
  *   last-known value recalled because the Station did not answer: when this
  *   computer read it (lib/last-known.js). Null for a value read just now.
  * @returns {{ fields: object[], summary: string }}
  */
-export function buildLinkStatusBar({ nowUnix, online, link = null, linkReadAtUnix = null }) {
+export function buildLinkStatusBar({ nowUnix, online, link = null, linkReadAtUnix = null, stationState = "not_read" }) {
   const fields = [
+    stationField(stationState),
     internetField(online),
     radioField(link, nowUnix, linkReadAtUnix),
     gridField(),

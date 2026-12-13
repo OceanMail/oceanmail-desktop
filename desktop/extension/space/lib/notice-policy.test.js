@@ -146,3 +146,74 @@ test("quiet notices are capped, dropping the oldest", async () => {
   assert.equal(kept[0].n, 5);
   assert.equal(kept.at(-1).n, QUIET_NOTICE_LIMIT + 4);
 });
+
+// DT-15: notification categories. A notice whose category the user turned
+// off is dropped; Emergency never reads the settings.
+test("a notice whose category is off is dropped, others are kept", async () => {
+  const quietSeen = [];
+  const notifier = createNotifier({
+    notifications: fakeNotifications(),
+    onQuiet: (n) => quietSeen.push(n),
+    loadPreferences: async () => ({ notifyArrival: false })
+  });
+  const arrival = { kind: NOTICE_KINDS.ARRIVAL, title: "New mail" };
+  const grid = { kind: NOTICE_KINDS.GRID_STATUS, title: "Grid contact" };
+  assert.deepEqual(await notifier.notify(arrival), {
+    delivery: DELIVERY.QUIET,
+    interrupted: false,
+    kept: false,
+    reason: "category_off"
+  });
+  assert.deepEqual(await notifier.notify(grid), { delivery: DELIVERY.QUIET, interrupted: false });
+  assert.deepEqual(notifier.quietNotices(), [grid]);
+  assert.deepEqual(quietSeen, [grid]);
+});
+
+test("an Emergency never waits on or obeys the category settings", async () => {
+  const notifications = fakeNotifications();
+  let loads = 0;
+  const notifier = createNotifier({
+    notifications,
+    loadPreferences: async () => {
+      loads += 1;
+      return { notifyArrival: false, notifyGridStatus: false, notifyWeather: false };
+    }
+  });
+  const result = await notifier.notify({ kind: NOTICE_KINDS.EMERGENCY, title: "Emergency" });
+  assert.equal(result.interrupted, true);
+  assert.equal(notifications.created.length, 1);
+  assert.equal(loads, 0);
+});
+
+test("settings are read for each notice, so a change applies to the next one", async () => {
+  let prefs = { notifyWeather: true };
+  const notifier = createNotifier({ loadPreferences: async () => prefs });
+  const weather = { kind: NOTICE_KINDS.WEATHER };
+  assert.equal((await notifier.notify(weather)).reason, undefined);
+  prefs = { notifyWeather: false };
+  assert.equal((await notifier.notify(weather)).reason, "category_off");
+  prefs = { notifyWeather: true };
+  assert.equal((await notifier.notify(weather)).reason, undefined);
+  assert.equal(notifier.quietNotices().length, 2);
+});
+
+test("settings that cannot be read keep the notice", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const notifier = createNotifier({
+    loadPreferences: async () => {
+      throw new Error("storage unavailable");
+    }
+  });
+  const notice = { kind: NOTICE_KINDS.ARRIVAL };
+  assert.deepEqual(await notifier.notify(notice), { delivery: DELIVERY.QUIET, interrupted: false });
+  assert.deepEqual(notifier.quietNotices(), [notice]);
+});
+
+test("unknown kinds are kept whatever the settings say", async () => {
+  const notifier = createNotifier({
+    loadPreferences: async () => ({ notifyArrival: false, notifyGridStatus: false, notifyWeather: false })
+  });
+  const notice = { kind: "priority" };
+  await notifier.notify(notice);
+  assert.deepEqual(notifier.quietNotices(), [notice]);
+});

@@ -490,6 +490,23 @@ test("notifyNotice: an Emergency notice raises one system notification", async (
   assert.equal(created[0].options.iconUrl, "moz-extension://test/icons/oceanmail-32.svg");
 });
 
+test("notifyNotice: an arrival is dropped when New mail notifications are off (DT-15)", async () => {
+  installBrowserMock({ existingAccounts: [] });
+  const stored = { notifyArrival: false };
+  globalThis.browser.storage = { local: {
+    async get(keys) { return Object.fromEntries(keys.filter((k) => k in stored).map((k) => [k, stored[k]])); },
+    async set(values) { Object.assign(stored, values); }
+  } };
+  globalThis.browser.notifications = { async create() { throw new Error("must not be called"); } };
+  const { notifyNotice } = await freshImport();
+  const off = await notifyNotice({ kind: "arrival", title: "New mail" });
+  assert.equal(off.reason, "category_off");
+  stored.notifyArrival = true;
+  const on = await notifyNotice({ kind: "arrival", title: "New mail" });
+  assert.equal(on.reason, undefined);
+  assert.equal(on.delivery, "quiet");
+});
+
 test("manifest asks for the notifications permission Emergency needs", async () => {
   const { readFile } = await import("node:fs/promises");
   const manifest = JSON.parse(await readFile(new URL("./manifest.json", import.meta.url), "utf8"));

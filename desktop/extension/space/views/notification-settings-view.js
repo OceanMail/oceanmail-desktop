@@ -58,9 +58,11 @@ export async function mountNotificationSettingsView(container, preferences) {
           await preferences.set({ [category.prefKey]: wanted });
           status.textContent = `${category.label} notifications ${wanted ? "on" : "off"}. Saved.`;
         } catch (err) {
-          input.checked = !wanted;
-          status.textContent = `Could not save ${category.label}. The setting is unchanged.`;
           console.error("[OceanMail] failed to save notification setting:", err);
+          // Show what is stored, not the opposite of this click: with two
+          // quick clicks whose saves both fail, `!wanted` would be wrong.
+          input.checked = await storedValue(preferences, category, !wanted);
+          status.textContent = `Could not save ${category.label}. The setting is unchanged.`;
         }
       });
     }
@@ -75,6 +77,16 @@ export async function mountNotificationSettingsView(container, preferences) {
   container.appendChild(status);
   container.appendChild(el("p", "gap-note",
     "Saved on this computer only. How emergency weather notices reach you is still being decided."));
+}
+
+// The stored value of one category, or `fallback` if it cannot be read.
+async function storedValue(preferences, category, fallback) {
+  try {
+    const prefs = await preferences.load();
+    return Boolean(prefs[category.prefKey]);
+  } catch {
+    return fallback;
+  }
 }
 
 function el(tag, className = "", text) {

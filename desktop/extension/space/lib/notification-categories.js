@@ -8,10 +8,11 @@
 // at the same time never undo each other: browser.storage.local.set()
 // merges by top-level key (see createPreferencesStore).
 //
-// Category ids match the notice kinds of DT-14's notice policy
-// (lib/notice-policy.js on that branch: "emergency", "arrival",
-// "grid-status", "weather"), so the notifier can ask
-// `categoryAllows(prefs, notice.kind)` before it shows a notice.
+// Category ids are the notice kinds of DT-14's notice policy
+// (NOTICE_KINDS in lib/notice-policy.js: "emergency", "arrival",
+// "grid-status", "weather"; a test keeps the two lists equal). The
+// notifier asks `categoryAllows(prefs, notice.kind)` before it keeps a
+// non-Emergency notice, and drops the notice when its category is off.
 //
 // Emergency cannot be turned off. It is listed so the settings page says
 // so, but it has no preference key, and `categoryAllows` always lets an

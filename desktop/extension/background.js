@@ -39,6 +39,7 @@ import {
   formatEstimateBadge
 } from "./space/lib/compose-size.js";
 import { createNotifier } from "./space/lib/notice-policy.js";
+import { createPreferencesStore } from "./space/lib/preferences.js";
 
 const OCEANMAIL_SPACES = [
   {
@@ -270,8 +271,13 @@ let oceanMailNotifier = null;
 
 export function notifyNotice(notice) {
   if (!oceanMailNotifier) {
+    const storageArea = browser.storage && browser.storage.local;
+    const preferences = storageArea ? createPreferencesStore(storageArea) : null;
     oceanMailNotifier = createNotifier({
       notifications: browser.notifications,
+      // DT-15: notification categories, read for each ordinary notice.
+      // Without storage every category counts as on.
+      loadPreferences: preferences ? () => preferences.load() : undefined,
       iconUrl: browser.runtime.getURL ? browser.runtime.getURL("icons/oceanmail-32.svg") : undefined
     });
   }

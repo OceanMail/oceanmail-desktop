@@ -99,6 +99,45 @@ test("a failed save puts the checkbox back and says the setting is unchanged", a
   }
 });
 
+test("two quick changes whose saves both fail leave the checkbox on the stored value", async (t) => {
+  // Codex review of #146: rolling back to the opposite of each click left
+  // the box unticked while "on" was still stored.
+  t.mock.method(console, "error", () => {});
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const store = {
+    load: async () => ({ notifyGridStatus: true, notifyArrival: true, notifyWeather: true }),
+    set: async () => { await gate; throw new Error("disk full"); }
+  };
+  const { root } = await mount(store);
+  const arrival = box(root, "arrival");
+  arrival.checked = false;
+  const first = arrival.listeners.change();
+  arrival.checked = true;
+  const second = arrival.listeners.change();
+  release();
+  await Promise.all([first, second]);
+  assert.equal(arrival.checked, true);
+});
+
+test("if the stored value cannot be read either, the checkbox goes back to before the click", async (t) => {
+  t.mock.method(console, "error", () => {});
+  let loads = 0;
+  const store = {
+    load: async () => {
+      loads += 1;
+      if (loads > 1) throw new Error("storage gone");
+      return { notifyGridStatus: true, notifyArrival: true, notifyWeather: true };
+    },
+    set: async () => { throw new Error("disk full"); }
+  };
+  const { root } = await mount(store);
+  const weather = box(root, "weather");
+  weather.checked = false;
+  await weather.listeners.change();
+  assert.equal(weather.checked, true);
+});
+
 test("nothing is rendered as markup", async () => {
   const { root } = await mount();
   assert.equal(all(root).some((n) => "innerHTML" in n), false);

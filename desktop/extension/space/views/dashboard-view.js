@@ -6,6 +6,7 @@
 import { Implemented } from "../../station/station-client.js";
 import { buildDashboardModel } from "../models/dashboard-model.js";
 import { formatBytes, formatDuration } from "../lib/freshness.js";
+import { directionHtml, transferDirection } from "../lib/transfer-direction.js";
 import { DASHBOARD_PREVIEW } from "../fixtures/dashboard-preview-fixtures.js";
 
 /**
@@ -350,11 +351,19 @@ export function freshnessBucket(kind, label, hint, count = null) {
     </div>`;
 }
 
+// DT-10: "↑ OUTGOING Charts update"; with no known direction the item comes
+// first and the gap is said after it, so the two never run together.
+function transferHead(t) {
+  return transferDirection(t.direction).arrow
+    ? `${directionHtml(t.direction)} ${escapeHtml(t.item)}`
+    : `${escapeHtml(t.item)} (direction not reported)`;
+}
+
 export function transferProgress(t) {
   const pct = t.totalBytes > 0 ? Math.min(100, Math.round((t.doneBytes / t.totalBytes) * 100)) : 0;
   return `<div class="transfer-progress">
       <div class="transfer-progress-head">
-        <span>${escapeHtml(`${t.direction}: ${t.item}`)} ${DEMO_BADGE}</span>
+        <span>${transferHead(t)} ${DEMO_BADGE}</span>
         <span class="meter-value has-value">${pct}%</span>
       </div>
       <span class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span class="progress-fill" style="width:${pct}%"></span></span>

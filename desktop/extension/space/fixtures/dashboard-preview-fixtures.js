@@ -14,7 +14,7 @@ export const DASHBOARD_PREVIEW = Object.freeze({
   radio: Object.freeze({ state: "ok", label: "Listening", detail: "PACTOR (HF)" }),
   grid: Object.freeze({ state: "ok", label: "Healthy", detail: "Last contact 2 min ago" }),
   transfer: Object.freeze({
-    direction: "Receiving",
+    direction: "receiving",
     item: "Charts update",
     doneBytes: 1_500,
     totalBytes: 3_200,

@@ -36,6 +36,7 @@ import {
 import { parseEvidenceTrail } from "../../station/status-parse.js";
 import { trailStepLabel } from "./link-status-format.js";
 import { buildStationOverview } from "../models/station-overview-model.js";
+import { directionNode } from "../lib/transfer-direction.js";
 
 export const STATION_PREVIEW_SCREENS = Object.freeze([
   Object.freeze({ id: "link", title: "Link and radio", mount: (c, o) => mountLinkScreen(c, o) }),
@@ -390,6 +391,11 @@ function itemTable(items, nowUnix, approvalEvidence, withActions) {
         b.setAttribute("aria-label", `${label} mail from ${item.notice.sender} (preview, not available)`);
         third.appendChild(b);
       }
+    } else if (item.state === "download_in_progress") {
+      // DT-10: an active transfer names its direction in words beside an
+      // arrow. An approved message downloading is mail for someone aboard.
+      third.appendChild(directionNode("incoming"));
+      third.appendChild(el("span", "", ` ${itemStateText(item)}`));
     } else {
       third.textContent = itemStateText(item);
     }

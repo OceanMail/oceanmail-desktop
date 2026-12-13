@@ -357,14 +357,22 @@ initializeOceanMail();
 //
 // Runs every 10 seconds, so a result is logged only when it differs from the
 // last one logged (Desktop #71); a failure is always logged, and resets the
-// comparison so the next success is logged as a recovery. Exported (and
-// returns its promise) for background.test.js only.
+// comparison so the next success is logged as a recovery. syncFolders()
+// reports a per-window failure in result.docErrors instead of rejecting, so
+// a result with any docErrors counts as a failure here: always logged (with
+// console.error), never deduplicated. Exported (and returns its promise) for
+// background.test.js only.
 let lastLoggedSyncResult = null;
 
 export function syncMailFolders() {
   return browser.oceanmailMailFolders
     .syncFolders(currentOceanMailAccountIds)
     .then((result) => {
+      if (Array.isArray(result?.docErrors) && result.docErrors.length > 0) {
+        lastLoggedSyncResult = null;
+        console.error("[OceanMail] mail folders synced with document errors:", result);
+        return;
+      }
       const key = JSON.stringify(result) ?? String(result);
       if (key !== lastLoggedSyncResult) {
         lastLoggedSyncResult = key;

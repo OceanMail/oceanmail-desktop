@@ -1000,3 +1000,20 @@ test("mail-folder sync: every failure is logged with console.error, and the next
     assert.equal(syncLogs(logs).length, 2, "first success and the recovery");
   });
 });
+
+test("mail-folder sync: every result with document errors is logged with console.error, and the next clean result is logged", async () => {
+  await withConsoleSpy(async ({ logs, errors }) => {
+    const ok = { rowsInserted: 0, docErrors: [] };
+    const docFail = { rowsInserted: 0, docErrors: ["TypeError: row is null"] };
+    // syncFolders() reports a broken window in docErrors instead of rejecting.
+    const { syncMailFolders } = await syncModuleWithResults([ok, docFail, docFail, ok, ok]);
+    await syncMailFolders(); // docFail
+    await syncMailFolders(); // docFail again: still logged, not deduplicated
+    await syncMailFolders(); // ok: recovery is logged even though it equals the last clean result
+    await syncMailFolders(); // ok: unchanged
+    const docErrorLogs = errors.filter((args) => args[0] === "[OceanMail] mail folders synced with document errors:");
+    assert.equal(docErrorLogs.length, 2, "no document error is swallowed");
+    assert.deepEqual(docErrorLogs[0][1], docFail);
+    assert.deepEqual(syncLogs(logs).map((args) => args[1]), [ok, ok], "first clean result and the recovery");
+  });
+});

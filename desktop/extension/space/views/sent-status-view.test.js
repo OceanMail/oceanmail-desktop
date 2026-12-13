@@ -265,3 +265,81 @@ test("#113: the frame is in order, progress and evidence are nodes, and the sour
   const src = await readFile(new URL("./sent-status-view.js", import.meta.url), "utf8");
   assert.doesNotMatch(src, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
 });
+
+// --- #99: Sent status follows an account switch -----------------------------
+// The same container is reused when the user moves from one account's Sent
+// status to another's. Only the newest account's rows may remain. Today the
+// view has no Station source (see its header), so its only data is this
+// account's fixture rows and it writes the page before its first await: there
+// is no window in which an older account's mount can resolve late. The tests
+// below pin that, so a future Station-backed source cannot add such a window
+// without a stale-response check and a test of its own.
+const SHIP = { email: "ship@station.test", name: "Ship One" };
+const BOB = { email: "bob@station.test", name: "Bob" };
+const EMPTY = { email: "nobody@station.test", name: "Empty" };
+
+function subjects(container) {
+  const subjectColumn = columnIndex(container, "Subject");
+  return container
+    .querySelector("#sent-status-tbody")
+    .children.map((row) => row.children[subjectColumn]?.textContent);
+}
+
+test("#99: switching account A to B renders only B's rows", async () => {
+  installFetchTripwire();
+  const container = new Element("main");
+
+  await mountSentStatusView(container, SHIP);
+  assert.deepEqual(subjects(container).sort(), ["Arrival notice", "Weather report"]);
+
+  await mountSentStatusView(container, BOB);
+  assert.deepEqual(subjects(container).sort(), ["Engine photo", "Parts request"]);
+  const text = allText(container);
+  assert.doesNotMatch(text, /Weather report|Arrival notice|harbor\.office|dispatch@/);
+  assert.doesNotMatch(text, /ship@station\.test|Ship One/);
+  assert.match(text, /bob@station\.test/);
+  assert.equal(descendants(container).filter((node) => node.tag === "h1").length, 1);
+  assert.equal(descendants(container).filter((node) => node.tag === "table").length, 1);
+});
+
+test("#99: switching to an account with no rows clears the previous account's rows", async () => {
+  installFetchTripwire();
+  const container = new Element("main");
+
+  await mountSentStatusView(container, BOB);
+  await mountSentStatusView(container, EMPTY);
+
+  const text = allText(container);
+  assert.match(text, /No sent messages tracked yet/i);
+  assert.doesNotMatch(text, /Parts request|Engine photo|supply@|family@|bob@station\.test/);
+});
+
+test("#99: the page is written before the mount yields, so A's mount cannot land after B's", async () => {
+  installFetchTripwire();
+  const container = new Element("main");
+
+  // Not awaited: the account's page must already be in the container when the
+  // call returns. An await before the write (for example a Station read with
+  // no stale-response check) fails here.
+  const first = mountSentStatusView(container, SHIP);
+  assert.deepEqual(subjects(container).sort(), ["Arrival notice", "Weather report"]);
+  const second = mountSentStatusView(container, BOB);
+  assert.deepEqual(subjects(container).sort(), ["Engine photo", "Parts request"]);
+
+  // A's promise settling after the switch changes nothing.
+  await first;
+  await second;
+  assert.deepEqual(subjects(container).sort(), ["Engine photo", "Parts request"]);
+  assert.doesNotMatch(allText(container), /Weather report|Arrival notice|ship@station\.test/);
+});
+
+test("#99: switching back and forth never mixes the two accounts' rows", async () => {
+  installFetchTripwire();
+  const container = new Element("main");
+
+  for (const account of [SHIP, BOB, SHIP, EMPTY, BOB]) {
+    await mountSentStatusView(container, account);
+  }
+  assert.deepEqual(subjects(container).sort(), ["Engine photo", "Parts request"]);
+  assert.doesNotMatch(allText(container), /Weather report|Arrival notice|No sent messages tracked yet/);
+});

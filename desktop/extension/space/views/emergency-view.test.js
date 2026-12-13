@@ -18,45 +18,68 @@ afterEach(() => {
   globalThis.browser = originalBrowser;
 });
 
+// #68: the view builds nodes with createElement, createTextNode, textContent,
+// properties, setAttribute, append and replaceChildren only. Nothing here
+// parses markup, and writing innerHTML throws, so a view that went back to
+// markup would fail every test.
 class Element {
   constructor(tag) {
     this.tag = tag;
+    this.id = "";
+    this.className = "";
     this.children = [];
     this.style = {};
     this.attributes = {};
     this.listeners = {};
     this.textContent = "";
-    this.nodes = new Map();
   }
   appendChild(child) {
     this.children.push(child);
+    return child;
+  }
+  append(...children) {
+    this.children.push(...children);
+  }
+  replaceChildren(...children) {
+    this.children = children;
   }
   setAttribute(key, value) {
-    this.attributes[key] = value;
+    this.attributes[key] = String(value);
   }
   addEventListener(name, fn) {
     this.listeners[name] = fn;
   }
   select() {}
-  set innerHTML(value) {
-    this.html = value;
-    this.nodes = new Map(
-      [...value.matchAll(/id="([^"]+)"/g)].map((match) => ["#" + match[1], new Element("div")])
-    );
+  set innerHTML(_value) {
+    throw new Error("the Emergency view must not write innerHTML (#68)");
   }
-  get innerHTML() {
-    return this.html ?? this.textContent;
-  }
+  // Only "#id" lookups, which is all these tests use.
   querySelector(selector) {
-    return this.nodes.get(selector);
+    return descendants(this).find((node) => "#" + node.id === selector);
   }
+}
+
+function descendants(node) {
+  return (node.children ?? []).flatMap((child) => [child, ...descendants(child)]);
+}
+
+// The page text a reader would get, in document order: an element with
+// children reads as its children, a leaf reads as its own text.
+function pageText(node) {
+  if (node.children && node.children.length > 0) {
+    return node.children.map(pageText).join("");
+  }
+  return node.textContent ?? "";
 }
 
 // Spy on browser.compose.beginNew so a test can prove whether — and with what
 // subject/body — the view ever asks Thunderbird to open a compose window.
 function installComposeSpy() {
   const calls = [];
-  globalThis.document = { createElement: (tag) => new Element(tag) };
+  globalThis.document = {
+    createElement: (tag) => new Element(tag),
+    createTextNode: (text) => ({ nodeType: 3, textContent: String(text) })
+  };
   globalThis.browser = {
     compose: {
       beginNew: async (_tabId, details) => {
@@ -83,10 +106,10 @@ test("mounting the Emergency view never opens a compose window on its own", () =
     "rendering the Emergency screen must not transmit or open compose by itself"
   );
   // The disclaimer that this surface does not transmit must be present...
-  assert.match(container.innerHTML, /non-transmitting/i);
+  assert.match(pageText(container), /non-transmitting/i);
   // ...as must the safety banner that it does not replace regulated distress
   // equipment (truthful about what Emergency OMail is NOT).
-  assert.match(container.innerHTML, /DSC, GMDSS,\s*\n?\s*EPIRB|DSC, GMDSS/i);
+  assert.match(pageText(container), /does not replace DSC, GMDSS, EPIRB/i);
 });
 
 test("selecting a situation builds a local draft that is labelled NOT SENT and does not open compose", () => {
@@ -113,12 +136,10 @@ test("the ordinary fallback opens compose but labels itself ordinary mail, never
   const { container, calls } = mount();
 
   // The fallback is disabled until a situation is chosen, so a user cannot
-  // fire off an unlabelled message with no context. The initial disabled state
-  // is authored into the markup (the stub does not reflect HTML attributes
-  // onto element properties, so assert it on the rendered markup).
-  assert.match(
-    container.innerHTML,
-    /id="emergency-ordinary-btn"[^>]*\bdisabled\b/,
+  // fire off an unlabelled message with no context.
+  assert.equal(
+    container.querySelector("#emergency-ordinary-btn").disabled,
+    true,
     "fallback must be disabled before a situation is chosen"
   );
 
@@ -265,13 +286,14 @@ test("the Emergency view shows the disclaimer in its safety banner before anythi
   assert.ok(disclaimer, "the banner must hold the disclaimer element");
   assert.match(disclaimer.textContent, DISCLAIMER_WORDS);
   // It sits inside the banner, which comes before the situation buttons.
-  const html = container.innerHTML;
-  const banner = html.indexOf('class="emergency-banner"');
-  assert.ok(banner >= 0, "the safety banner must render");
+  const banner = container.children.find((node) => node.className === "emergency-banner");
+  assert.ok(banner, "the safety banner must render");
+  assert.equal(banner.attributes.role, "note");
+  assert.ok(banner.children.includes(disclaimer), "the disclaimer must be in the banner");
+  const order = descendants(container);
   assert.ok(
-    banner < html.indexOf('id="emergency-disclaimer"') &&
-      html.indexOf('id="emergency-disclaimer"') < html.indexOf('id="emergency-templates"'),
-    "the disclaimer must be in the banner, above the situation buttons"
+    order.indexOf(disclaimer) < order.indexOf(container.querySelector("#emergency-templates")),
+    "the disclaimer must be above the situation buttons"
   );
   assert.equal(calls.length, 0);
 });
@@ -300,4 +322,34 @@ test("the ordinary-email fallback compose body carries the disclaimer", async ()
   assert.match(calls[0].plainTextBody, DISCLAIMER_WORDS);
   // The fallback still opens as ordinary mail first.
   assert.match(calls[0].plainTextBody, /^THIS IS ORDINARY EMAIL\. It is NOT OceanMail Emergency OMail/);
+});
+
+// #68: the page reads the same as the markup it replaced.
+test("the Emergency view renders its page from nodes, with the same headings and states", () => {
+  const { container } = mount();
+  assert.deepEqual(
+    container.children.filter((node) => /^h[12]$/.test(node.tag)).map((node) => node.textContent),
+    [
+      "Emergency",
+      "1. Choose a situation",
+      "2. Local draft preview",
+      "3. Ordinary email fallback (not Emergency OMail)"
+    ]
+  );
+  const text = pageText(container);
+  assert.match(text, /Emergency OMail does not replace DSC, GMDSS, EPIRB, VHF\/MF\/HF distress procedures/);
+  assert.match(text, /Does not transmitThis is a non-transmitting preview\./);
+  assert.equal(container.querySelector("#emergency-templates").children.length, 11);
+  assert.equal(container.querySelector("#emergency-draft-text").hidden, true);
+  assert.equal(container.querySelector("#emergency-draft-text").readOnly, true);
+  assert.equal(container.querySelector("#emergency-select-btn").hidden, true);
+  assert.equal(container.querySelector("#emergency-ordinary-result").textContent, "Not opened yet.");
+  assert.equal(
+    container.querySelector("#emergency-draft-hint").textContent,
+    "Choose a situation above to see a local draft preview."
+  );
+
+  selectSituation(container, 0);
+  assert.equal(container.querySelector("#emergency-draft-text").hidden, false);
+  assert.equal(container.querySelector("#emergency-select-btn").hidden, false);
 });

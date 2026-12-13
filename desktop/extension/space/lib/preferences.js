@@ -1,4 +1,5 @@
-// Persisted OceanMail page preferences: theme and Watch/Compact mode.
+// Persisted OceanMail page preferences: theme, Watch/Compact mode and the
+// notification categories (DT-15, lib/notification-categories.js).
 // Backed by browser.storage.local so choices survive restarts, but the
 // storage area is injected so this module has no hard dependency on the
 // `browser` global and is directly unit testable.
@@ -8,9 +9,16 @@
 // in-page primary navigation rail to collapse — navigation is exclusively
 // Thunderbird's native Spaces toolbar.
 
+import {
+  DEFAULT_NOTIFICATION_PREFERENCES,
+  normalizeNotificationPreferences
+} from "./notification-categories.js";
+
 export const DEFAULT_PREFERENCES = Object.freeze({
   theme: "system", // "system" | "light" | "dark"
-  watchMode: false
+  watchMode: false,
+  // One boolean per notification category, e.g. notifyGridStatus: true.
+  ...DEFAULT_NOTIFICATION_PREFERENCES
 });
 
 const VALID_THEMES = new Set(["system", "light", "dark"]);
@@ -34,6 +42,7 @@ export function mergeWithDefaults(stored) {
   if (typeof merged.watchMode !== "boolean") {
     merged.watchMode = DEFAULT_PREFERENCES.watchMode;
   }
+  normalizeNotificationPreferences(merged);
   return merged;
 }
 

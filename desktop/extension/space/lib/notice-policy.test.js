@@ -100,6 +100,42 @@ test("an Emergency with no notifications API is kept, and says it did not interr
   assert.deepEqual(notifier.quietNotices(), [notice]);
 });
 
+test("an Emergency whose notification fails is kept, and says it did not interrupt", async () => {
+  const quietSeen = [];
+  const notifier = createNotifier({
+    notifications: {
+      async create() {
+        throw new Error("notifications disabled");
+      }
+    },
+    onQuiet: (n) => quietSeen.push(n)
+  });
+  const notice = { kind: NOTICE_KINDS.EMERGENCY, title: "Emergency" };
+  const result = await notifier.notify(notice);
+  assert.deepEqual(result, {
+    delivery: DELIVERY.QUIET,
+    interrupted: false,
+    reason: "notifications_failed"
+  });
+  assert.deepEqual(notifier.quietNotices(), [notice]);
+  assert.deepEqual(quietSeen, [notice]);
+});
+
+test("an Emergency whose notification throws synchronously is kept", async () => {
+  const notifier = createNotifier({
+    notifications: {
+      create() {
+        throw new Error("icon failed to load");
+      }
+    }
+  });
+  const notice = { kind: NOTICE_KINDS.EMERGENCY };
+  const result = await notifier.notify(notice);
+  assert.equal(result.interrupted, false);
+  assert.equal(result.reason, "notifications_failed");
+  assert.deepEqual(notifier.quietNotices(), [notice]);
+});
+
 test("quiet notices are capped, dropping the oldest", async () => {
   const notifier = createNotifier({ notifications: fakeNotifications() });
   for (let i = 0; i < QUIET_NOTICE_LIMIT + 5; i += 1) {

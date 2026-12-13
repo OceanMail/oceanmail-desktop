@@ -63,6 +63,7 @@ export function createNotifier({ notifications, onQuiet, iconUrl } = {}) {
       if (!notifications || typeof notifications.create !== "function") {
         // An Emergency that cannot raise a system alert must not vanish:
         // keep it with the quiet notices and say it did not interrupt.
+        // The same holds when create() fails, below.
         keepQuiet(notice);
         return { delivery: DELIVERY.QUIET, interrupted: false, reason: "notifications_unavailable" };
       }
@@ -76,7 +77,15 @@ export function createNotifier({ notifications, onQuiet, iconUrl } = {}) {
       if (iconUrl) {
         options.iconUrl = iconUrl;
       }
-      await notifications.create(id, options);
+      try {
+        await notifications.create(id, options);
+      } catch {
+        // create() can reject (system notifications turned off for
+        // Thunderbird, the OS refuses, the icon fails to load) or throw.
+        // The Emergency must still not vanish: keep it as above.
+        keepQuiet(notice);
+        return { delivery: DELIVERY.QUIET, interrupted: false, reason: "notifications_failed" };
+      }
       return { delivery, interrupted: true, id };
     }
     keepQuiet(notice);

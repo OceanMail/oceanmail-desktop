@@ -113,7 +113,7 @@ navigation (Decision 0007), and the real destinations still open from it.
 | Screen | Status | Where the data comes from |
 | --- | --- | --- |
 | Welcome | Real | Static first-run text; no data. |
-| Dashboard | Real, with gaps | Reads a Station on this computer (`/api/v1/health`, `/station`, outbound queue and observer, storage security) when one answers; anything the Station does not report says so. Its "Show sample preview" switch fills the rest with marked demo values. |
+| Dashboard | Real, with gaps | Reads the Station only through this computer's pairing (`/api/v1/link`, for the Station tile); not paired, it reads nothing. No unauthenticated loopback reads (DT-25). Anything the Station does not report says so. Its "Show sample preview" switch fills the rest with marked demo values. |
 | Station: link and radio | Placeholder (sample data) | Invented values shaped like the Station link status API. Shown only when the build includes `views/station-preview-view.js`. |
 | Station: evidence trail | Placeholder (sample data) | Invented nine-step trails. Same condition. |
 | Station: waiting for approval | Placeholder (sample data) | Invented approval items and rules; every control is disabled. Same condition. |
@@ -122,7 +122,7 @@ navigation (Decision 0007), and the real destinations still open from it.
 | Emergency draft | Real, local only | Builds a read-only draft on this computer. It does not send Emergency OMail; the separate ordinary-mail fallback opens native compose in Thunderbird only. |
 
 Every screen shows its data source above the view (Sample data, Reads the
-local Station, Local only, Static text). When the Station preview screens
+paired Station, Local only, Static text). When the Station preview screens
 are not in the build, the list shows one "Link, evidence and approvals"
 entry marked **Not in this build** and every other screen still works.
 
@@ -157,8 +157,8 @@ npm run preview   # prints http://127.0.0.1:8765/space/index.html?page=preview
 
 Outside Thunderbird there is no `browser` API: the night-mode choice is
 not kept, the ordinary-mail fallback in Emergency does nothing, and the
-status pill and Dashboard show the Station as unreachable unless one runs
-on this computer. Add `#<screen>` to open one screen directly, for example
+status pill reads "not reported" and the Dashboard shows "Not paired".
+Add `#<screen>` to open one screen directly, for example
 `#available` or `#station-evidence`.
 
 ### Keyboard and screen readers

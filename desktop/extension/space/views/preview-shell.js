@@ -21,7 +21,7 @@
 //     fails to load, the shell shows one "not in this build" entry instead
 //     and every other screen still works.
 //
-// Every screen states its data source ("Sample data", "Reads the local
+// Every screen states its data source ("Sample data", "Reads the paired
 // Station", ...) in the shell, before the view's own notices. All DOM built
 // here uses createElement/textContent; nothing from a URL is rendered as
 // markup.
@@ -43,7 +43,7 @@ export const SAMPLE_ACCOUNT = Object.freeze({ email: "preview@example.test", nam
  */
 export const SOURCES = Object.freeze({
   sample: { kind: "fixture", label: "Sample data", text: "Every value on this screen is invented. Nothing is read from or sent to a Station." },
-  station: { kind: "info", label: "Reads the local Station", text: "Reads a Station on this computer if one answers. With no Station, the screen shows what is not reported." },
+  station: { kind: "info", label: "Reads the paired Station", text: "Reads the Station only through this computer's pairing. Not paired, the screen reads nothing and shows what is not reported." },
   local: { kind: "neutral", label: "Local only", text: "Works on this computer only. Nothing is sent over the radio link." },
   static: { kind: "neutral", label: "Static text", text: "Fixed text; no data." },
   preview: { kind: "fixture", label: "Not saved", text: "Settings on this screen start from the defaults and are forgotten when you leave it. Nothing is read from or sent to a Station." },

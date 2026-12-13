@@ -282,7 +282,7 @@ async function renderStationDashboardSection() {
   if (prefs.watchMode) {
     await mountWatchView(container, isCurrent, { statusClient: () => deviceClient });
   } else {
-    await mountDashboardView(container, isCurrent);
+    await mountDashboardView(container, isCurrent, { statusClient: () => deviceClient });
   }
 }
 

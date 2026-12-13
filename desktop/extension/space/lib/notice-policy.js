@@ -61,10 +61,18 @@ export const QUIET_NOTICE_LIMIT = 50;
  *   category is off is dropped: not kept, not shown. Never read for an
  *   Emergency, which cannot be turned off and must not wait on storage.
  *   If loading fails the notice is kept, as with every category on.
+ *
+ * Non-Emergency notices reach the quiet list (and onQuiet) in the order they
+ * arrived, even when their settings reads finish out of order: each read
+ * starts at once, and each notice is placed only after the one before it.
+ * An Emergency kept here because it could not interrupt is placed at once,
+ * ahead of any ordinary notice still waiting on its read.
  */
 export function createNotifier({ notifications, onQuiet, iconUrl, loadPreferences } = {}) {
   const quiet = [];
   let sequence = 0;
+  // Settles when the last non-Emergency notice has been placed or dropped.
+  let quietTail = Promise.resolve();
 
   async function notify(notice) {
     const delivery = deliveryFor(notice);
@@ -97,11 +105,18 @@ export function createNotifier({ notifications, onQuiet, iconUrl, loadPreference
       }
       return { delivery, interrupted: true, id };
     }
-    if (!(await allowed(notice))) {
-      return { delivery, interrupted: false, kept: false, reason: "category_off" };
-    }
-    keepQuiet(notice);
-    return { delivery, interrupted: false };
+    const allowedNow = allowed(notice);
+    const placed = quietTail.then(async () => {
+      if (!(await allowedNow)) {
+        return { delivery, interrupted: false, kept: false, reason: "category_off" };
+      }
+      keepQuiet(notice);
+      return { delivery, interrupted: false };
+    });
+    // A notice whose onQuiet throws still rejects for its caller, but does
+    // not hold up the notices after it.
+    quietTail = placed.then(() => undefined, () => undefined);
+    return placed;
   }
 
   // DT-15: whether the user's notification categories let this notice

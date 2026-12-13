@@ -40,18 +40,8 @@ export function directionText(direction) {
 }
 
 /**
- * Markup for string-rendered views. Every part is a fixed string from this
- * module, so nothing needs escaping.
- */
-export function directionHtml(direction) {
-  const d = transferDirection(direction);
-  const arrow = d.arrow ? `<span class="transfer-arrow" aria-hidden="true">${d.arrow}</span> ` : "";
-  return `<span class="transfer-direction is-${d.id}" data-direction="${d.id}">${arrow}<span class="transfer-direction-text">${d.text}</span></span>`;
-}
-
-/**
- * The same as a DOM node, for views built with createElement. The arrow and
- * the word are separate spans; the arrow's margin spaces them.
+ * The direction as a DOM node, for views built with createElement. The
+ * arrow and the word are separate spans; the arrow's margin spaces them.
  * @param {string} direction
  * @param {Document} [doc]
  */

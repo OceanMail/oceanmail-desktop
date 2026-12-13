@@ -159,6 +159,38 @@ export function parseLinkSummary(value) {
   });
 }
 
+// GET /api/v1/link/outbound-queue/summary (Station #133 AC 6, served since
+// Station #412): the whole OCP outbound queue in one line, no peer names.
+// Evidence level "queued": an item counted here has not crossed the link, and
+// a count that goes down is not proof of delivery. State "unknown" means the
+// Station could not read its queue: counts are null there, never zero, and a
+// response that mixes the two is rejected.
+export function parseOutboundQueueSummary(value) {
+  if (!isObj(value) || value.source !== "ocp-spool:out" || value.evidence_level !== "queued") fail();
+  const observedAt = int(value.observed_at_unix);
+  const note = str(value.note);
+  const counts = [value.item_count, value.total_bytes, value.oldest_item_queued_at_unix,
+    value.oldest_item_age_seconds];
+  if (value.state === "unknown") {
+    if (counts.some((c) => c !== null)) fail();
+    return Object.freeze({
+      state: "unknown", reason: str(value.reason, 512), item_count: null, total_bytes: null,
+      oldest_item_queued_at_unix: null, oldest_item_age_seconds: null, observed_at_unix: observedAt, note
+    });
+  }
+  if (value.state !== "known") fail();
+  const items = count(value.item_count);
+  const oldest = optInt(value.oldest_item_queued_at_unix);
+  const age = value.oldest_item_age_seconds === null ? null : count(value.oldest_item_age_seconds);
+  // No oldest item in an empty queue. A queued item whose time the Station
+  // could not read leaves it null, so a count does not need one.
+  if ((oldest !== null && items === 0) || (age !== null) !== (oldest !== null)) fail();
+  return Object.freeze({
+    state: "known", reason: null, item_count: items, total_bytes: count(value.total_bytes),
+    oldest_item_queued_at_unix: oldest, oldest_item_age_seconds: age, observed_at_unix: observedAt, note
+  });
+}
+
 export function parseAttempts(value) {
   if (!isObj(value) || value.source !== "station-sqlite-transport-evidence") fail();
   return Object.freeze(arr(value.attempts, 500).map((a) => {

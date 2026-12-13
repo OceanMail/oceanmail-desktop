@@ -18,6 +18,11 @@
 // #69: the Station field tells the outcomes of the read apart: answering,
 // not answering (no answer or a timeout), answered with an error, refused
 // this computer (401/403), not paired (no read at all), or a local error.
+//
+// Queued: a second read through the same client, of the outbound queue
+// summary. It runs alongside the link read. Only a read that succeeded in this
+// refresh gives a count; any failure or refusal shows "not reported", and no
+// count is kept from an earlier read (#69 AC 3).
 
 import { buildLinkStatusBar } from "../models/link-status-bar-model.js";
 import { applyLinkStatusBar } from "../views/link-status-bar-view.js";
@@ -35,7 +40,7 @@ async function readOrNull(read) {
 /**
  * @param {object} opts
  * @param {Document|{getElementById: Function}} opts.doc
- * @param {() => Promise<{ link: Function } | null>} opts.getClient - the paired device client, or null
+ * @param {() => Promise<{ link: Function, outboundQueueSummary?: Function } | null>} opts.getClient - the paired device client, or null
  * @param {() => boolean | undefined} [opts.online] - navigator.onLine, when there is one
  * @param {() => number} [opts.now] - milliseconds since the epoch
  * @returns {() => Promise<void>} refresh; a call overtaken by a newer one renders nothing
@@ -46,7 +51,11 @@ export function createStatusBarRefresher({ doc, getClient, online = () => undefi
     const mine = ++generation;
     const client = await readOrNull(getClient);
     const nowUnix = () => Math.floor(now() / 1000);
+    const queueRead = client && typeof client.outboundQueueSummary === "function"
+      ? readOrNull(() => client.outboundQueueSummary())
+      : null;
     const read = client ? await readWithLastKnown(client, "link", () => client.link(), { nowUnix }) : null;
+    const queue = queueRead ? await queueRead : null;
     if (mine !== generation) return;
     const stationState = !read ? "not_paired" : read.error ? errorKind(read.error) : "ok";
     const bar = buildLinkStatusBar({
@@ -54,7 +63,8 @@ export function createStatusBarRefresher({ doc, getClient, online = () => undefi
       online: online(),
       stationState,
       link: read ? read.value : null,
-      linkReadAtUnix: read && read.value != null && !read.live ? read.readAtUnix : null
+      linkReadAtUnix: read && read.value != null && !read.live ? read.readAtUnix : null,
+      queue
     });
     applyLinkStatusBar(doc, bar);
   };

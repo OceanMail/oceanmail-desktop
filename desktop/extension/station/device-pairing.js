@@ -18,7 +18,7 @@
 // Station enforces that. Nothing here is authorization: client-side checks
 // only validate what the Station returns.
 
-import { parseAttempts, parseEvidenceTrail, parseLinkSummary } from "./status-parse.js";
+import { parseAttempts, parseEvidenceTrail, parseLinkSummary, parseOutboundQueueSummary } from "./status-parse.js";
 
 const CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const CODE_LENGTH = 10;
@@ -204,7 +204,8 @@ function parseDeviceContext(value, expected) {
 
 // Authenticated Station client for a paired device. Exposes the same
 // read-only methods as the laboratory adapter (link, linkAttempts,
-// messageEvidenceByMessageId), so the Station view can use either.
+// messageEvidenceByMessageId), so the Station view can use either, plus
+// outboundQueueSummary for the status bar's Queued count.
 export function createDeviceClient({ origin, stationId, deviceId, privateKey,
   fetchImpl = globalThis.fetch, subtle = globalThis.crypto.subtle,
   nowUnix = () => Math.floor(Date.now() / 1000) } = {}) {
@@ -270,6 +271,8 @@ export function createDeviceClient({ origin, stationId, deviceId, privateKey,
     context: async () => parseDeviceContext(await authedGet("/api/v1/auth/context"), expected),
     // Needs station_status_read.
     link: () => readStatus("/api/v1/link", parseLinkSummary),
+    // Needs station_status_read. Queued, not sent: no delivery claim.
+    outboundQueueSummary: () => readStatus("/api/v1/link/outbound-queue/summary", parseOutboundQueueSummary),
     linkAttempts: ({ remoteSystem, limit } = {}) => {
       const query = new URLSearchParams();
       if (remoteSystem !== undefined) {

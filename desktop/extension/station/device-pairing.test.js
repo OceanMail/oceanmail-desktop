@@ -4,6 +4,7 @@ import {
   createDeviceClient, generateDeviceKeyPair, normalizeCaFingerprint, normalizePairingCode,
   pairDevice, parseStationAddress, parseStoredPairing, publicKeyHex, tokenMessage
 } from "./device-pairing.js";
+import { rawQueueSummary } from "../space/fixtures/link-status-bar-fixtures.js";
 
 // STATIC / UNIT only. A fake Station speaks the documented routes
 // (oceanmail-station docs/DEVICE_PAIRING.md) and verifies real Ed25519
@@ -58,6 +59,9 @@ function fakeStation({ stationId = "station-1", tokenSeconds = 3600, now = () =>
         permissions: ["station_status_read", "future_permission"], account_grants: [],
         expires_at_unix: now() + tokenSeconds
       });
+    }
+    if (pathname === "/api/v1/link/outbound-queue/summary") {
+      return state.queueReply ? reply(...state.queueReply) : reply(200, rawQueueSummary(3));
     }
     if (pathname === "/api/v1/messages/evidence") {
       return reply(404, { error: "not_found", id: searchParams.get("message_id") });
@@ -223,4 +227,19 @@ test("stored pairing records are validated before use", () => {
   assert.equal(parseStoredPairing({ ...good, caSha256: FP.toUpperCase() }), null);
   assert.equal(parseStoredPairing({ ...good, deviceId: "" }), null);
   assert.equal(parseStoredPairing(null), null);
+});
+
+test("outbound queue summary: read with the device token, validated, failures map to codes", async () => {
+  const { client, station } = await pairedClient();
+  const summary = await client.outboundQueueSummary();
+  assert.deepEqual([summary.state, summary.item_count], ["known", 3]);
+  const call = station.state.calls.at(-1);
+  assert.equal(call.pathname, "/api/v1/link/outbound-queue/summary");
+  assert.match(call.auth, /^Bearer [0-9a-f]{64}$/);
+  for (const [status, code] of [[403, "forbidden"], [404, "not_found"], [503, "unavailable"]]) {
+    station.state.queueReply = [status, { error: code }];
+    await assert.rejects(client.outboundQueueSummary(), { code });
+  }
+  station.state.queueReply = [200, { ...rawQueueSummary(null), item_count: 0 }];
+  await assert.rejects(client.outboundQueueSummary(), { code: "invalid_response" });
 });

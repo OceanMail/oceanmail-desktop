@@ -364,9 +364,10 @@ function wireTopbar() {
 //  - navigator.onLine is device/OS network-availability, not verified
 //    Internet reachability: "unverified", never a confident "Online".
 //  - Grid reads "not reported": Station serves no Grid freshness field.
-//  - Queued reads "not reported": the outbound queue route needs a
-//    StationStatusRead credential, and there are no unauthenticated
-//    loopback reads (#81).
+//  - Queued: the count from the paired client's outbound queue summary read
+//    (/api/v1/link/outbound-queue/summary), "not reported" when that read
+//    fails or is refused, never a count from an earlier read. There are no
+//    unauthenticated loopback reads (#81).
 // ---------------------------------------------------------------------------
 
 // DT-02: the bar is one button (Tab reaches it; Enter or Space activates

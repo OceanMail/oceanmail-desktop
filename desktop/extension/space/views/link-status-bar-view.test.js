@@ -20,14 +20,16 @@ function fakeDoc() {
 
 test("writes each field's text and tone, and an accessible summary", () => {
   const doc = fakeDoc();
-  const bar = buildLinkStatusBar({ nowUnix: NOW, online: true, link: healthyLinkFixture() });
+  const bar = buildLinkStatusBar({ nowUnix: NOW, online: true, link: healthyLinkFixture(), stationState: "ok" });
   applyLinkStatusBar(doc, bar);
+  assert.equal(doc.els.get("status-label-station").textContent, "Station: answering");
+  assert.equal(doc.els.get("status-dot-station").className, "status-dot is-ok");
   assert.equal(doc.els.get("status-label-internet").textContent, "Internet: unverified");
   assert.equal(doc.els.get("status-label-radio").textContent, "Radio: rig answering, read just now");
   assert.equal(doc.els.get("status-label-grid").textContent, "Grid: not reported");
   assert.equal(doc.els.get("status-label-queue").textContent, "Queued: not reported");
   assert.equal(doc.els.get("status-dot-radio").className, "status-dot is-ok");
-  assert.match(doc.els.get("status-pill").attrs["aria-label"], /^Link status: Internet: unverified, Radio: .*, Grid: not reported, Queued: not reported\. Open Dashboard\.$/);
+  assert.match(doc.els.get("status-pill").attrs["aria-label"], /^Link status: Station: answering, Internet: unverified, Radio: .*, Grid: not reported, Queued: not reported\. Open Dashboard\.$/);
 });
 
 test("Station text cannot become markup", () => {

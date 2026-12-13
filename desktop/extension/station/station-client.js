@@ -1,16 +1,26 @@
 // Station API client boundary for OceanMail Desktop.
 //
-// This module is the single place the extension talks to the OceanMail
-// Station (OceanMail/oceanmail-station). Functions in `Implemented` below
-// call a real, currently-shipping Station endpoint (loopback-only, no
-// authentication yet — see oceanmail-station docs/PHASE4_STORAGE_SECURITY.md
-// and docs/CURRENT_HANDOFF). Functions in `NotYetAvailable` correspond to
-// OceanMail-specific concepts this program's docs require (see
-// docs/design/mail-transfer-and-retrieval.md, scheduling-budgets-and-priority.md,
-// emergency-behavior.md) that the Station does not expose yet. They fail loudly
-// instead of returning invented data, so the OceanMail Space can show
-// "not available from Station yet" rather than fabricate state. See
-// ../../docs/STATION_API_CONTRACT_GAPS.md for the tracked list.
+// The normal path to the Station is the paired device client: ADR-013 device
+// pairing (pairing-service.js, device-pairing.js createDeviceClient) gives an
+// authenticated client, and the Space views read the Station only through it
+// (link status, link attempts, message evidence). Loopback is not
+// authorization: no view reads an unauthenticated Station route as its data
+// source (#110; Dashboard DT-25, Watch #81, status bar DT-01).
+//
+// What remains here:
+// - `Implemented`: two unauthenticated loopback reads (health and identity),
+//   kept only for the Station page's opt-in "Development: check a Station on
+//   this computer" panel (space/views/station-view.js). They are for
+//   development and lab use, alongside the opt-in Phase 4J laboratory adapter
+//   re-exported below; nothing else may call them. The queue, queue history,
+//   queue observer and storage security reads had no caller and are removed.
+// - `NotYetAvailable`: OceanMail concepts the docs require (see
+//   docs/design/mail-transfer-and-retrieval.md,
+//   scheduling-budgets-and-priority.md, emergency-behavior.md) that the
+//   Station does not expose yet. They fail loudly instead of returning
+//   invented data, so the OceanMail Space can show "not available from
+//   Station yet" rather than fabricate state. See
+//   ../../docs/STATION_API_CONTRACT_GAPS.md for the tracked list.
 
 const DEFAULT_BASE_URL = "http://127.0.0.1:8080";
 
@@ -19,8 +29,8 @@ const DEFAULT_BASE_URL = "http://127.0.0.1:8080";
 export { createLabAuthClient } from "./lab-auth-client.js";
 
 // Bounded like lab-auth-client.js's read(): a Station that accepts the TCP
-// connection but never responds must not hang Dashboard/Watch/Station-page
-// callers indefinitely with no way to distinguish "stuck" from "slow".
+// connection but never responds must not hang the Station page's development
+// check indefinitely with no way to distinguish "stuck" from "slow".
 const STATION_REQUEST_TIMEOUT_MS = 5000;
 
 async function getJson(baseUrl, path) {
@@ -42,16 +52,12 @@ async function getJson(baseUrl, path) {
   return response.json();
 }
 
-// Calls a Station endpoint that exists today, against a real running Station.
+// Development and lab only: unauthenticated loopback reads for the Station
+// page's opt-in development panel. Not a data source for any view; use the
+// paired device client instead.
 export const Implemented = {
   health: (baseUrl = DEFAULT_BASE_URL) => getJson(baseUrl, "/api/v1/health"),
-  station: (baseUrl = DEFAULT_BASE_URL) => getJson(baseUrl, "/api/v1/station"),
-  outboundQueue: (baseUrl = DEFAULT_BASE_URL) => getJson(baseUrl, "/api/v1/queues/outbound"),
-  outboundQueueHistory: (baseUrl = DEFAULT_BASE_URL) =>
-    getJson(baseUrl, "/api/v1/queues/outbound/history"),
-  outboundQueueObserver: (baseUrl = DEFAULT_BASE_URL) =>
-    getJson(baseUrl, "/api/v1/queues/outbound/observer"),
-  storageSecurity: (baseUrl = DEFAULT_BASE_URL) => getJson(baseUrl, "/api/v1/security/storage")
+  station: (baseUrl = DEFAULT_BASE_URL) => getJson(baseUrl, "/api/v1/station")
 };
 
 // OceanMail product concepts with no Station endpoint yet. Calling these is a

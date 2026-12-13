@@ -395,3 +395,34 @@ test("aggregate counts selected work items, including attachment-only work", () 
   p.toggleBodySelect("m1");
   assert.equal(p.aggregate().selectedCount, 1);
 });
+
+test("DT-04: selection order is transfer order, and clearing one renumbers the rest", () => {
+  const p = createAvailablePlanner({
+    rows: ["a", "b", "c", "d"].map((id, index) => ({
+      id, sender: "s", subject: id, bodyBytes: 10, bodySeconds: 1, freshnessUnix: index,
+      eligible: true, blockedReason: null, attachment: null
+    })),
+    budget: null
+  });
+  const orders = () => p.getRows().map((row) => row.order);
+  // Ticked c, a, d: numbers follow tick order, not list order.
+  p.toggleBodySelect("c");
+  p.toggleBodySelect("a");
+  p.toggleBodySelect("d");
+  assert.deepEqual(p.getOrderedSelection(), ["c", "a", "d"]);
+  assert.deepEqual(orders(), [2, null, 1, 3]);
+  // Clearing number 1 moves everyone after it up one, with no gap.
+  p.toggleBodySelect("c");
+  assert.deepEqual(orders(), [1, null, null, 2]);
+  // A new or re-ticked selection joins the end.
+  p.toggleBodySelect("b");
+  p.toggleBodySelect("c");
+  assert.deepEqual(p.getOrderedSelection(), ["a", "d", "b", "c"]);
+  assert.deepEqual(orders(), [1, 3, 4, 2]);
+  // Hold also leaves the order and renumbers the rest.
+  p.toggleHold("d");
+  assert.deepEqual(orders(), [1, 2, 3, null]);
+  // Numbers are always 1..n with no gaps or repeats.
+  const numbers = orders().filter((order) => order !== null).sort((x, y) => x - y);
+  assert.deepEqual(numbers, [1, 2, 3]);
+});

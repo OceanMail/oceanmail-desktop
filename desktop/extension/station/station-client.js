@@ -30,7 +30,9 @@ const DEFAULT_BASE_URL = "http://127.0.0.1:8080";
 
 // Opt-in development integration with Station Phase 4J. Never wire this lab
 // credential mechanism into normal account provisioning or Available fixtures.
-export { createLabAuthClient } from "./lab-auth-client.js";
+// Loopback is an optional host permission (#111): the adapter and the
+// development check below ask for it only when a developer opts in.
+export { createLabAuthClient, requestLoopbackPermission, LOOPBACK_PERMISSION } from "./lab-auth-client.js";
 
 // Bounded like lab-auth-client.js's read(): a Station that accepts the TCP
 // connection but never responds must not hang the Station page's development

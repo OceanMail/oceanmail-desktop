@@ -14,6 +14,19 @@ const ACCOUNT_PERMISSIONS = new Set([
   "context_read", "available_read", "retrieval_plan_read", "retrieval_plan_write", "accounting_read"
 ]);
 
+// The packaged extension does not hold loopback access (#111): it is an
+// optional host permission, granted only when a developer opts in to this
+// laboratory adapter. Match patterns carry no port, so this covers every
+// loopback port; that is why it is optional rather than always granted (#20).
+export const LOOPBACK_PERMISSION = Object.freeze({ origins: Object.freeze(["http://127.0.0.1/*"]) });
+
+// The WebExtension permissions API in an extension page, or null outside one
+// (Node lab scripts and tests), where no host permission applies.
+function defaultPermissions() {
+  const api = globalThis.messenger ?? globalThis.browser;
+  return api && api.permissions ? api.permissions : null;
+}
+
 function failure(code) {
   const error = new Error(`Laboratory Station authentication: ${code}`);
   error.code = code;
@@ -61,7 +74,35 @@ function parseContext(value, expected, accountId) {
   });
 }
 
-export function createLabAuthClient({ laboratoryOnly, baseUrl, token, stationId, userId, deviceId } = {}) {
+// Asks for the loopback permission. Call it directly from the developer's
+// click: a permission prompt needs the user's gesture, so request() is started
+// before anything asynchronous happens. Resolves when granted; rejects with
+// `loopback_permission_refused` when the developer declines, and with
+// `loopback_permission_unavailable` when there is no permissions API or the
+// request itself fails (for example, outside a user gesture).
+export function requestLoopbackPermission(permissionsApi = defaultPermissions()) {
+  if (!permissionsApi || typeof permissionsApi.request !== "function") {
+    return Promise.reject(failure("loopback_permission_unavailable"));
+  }
+  let pending;
+  try {
+    pending = Promise.resolve(permissionsApi.request({ origins: [...LOOPBACK_PERMISSION.origins] }));
+  } catch {
+    return Promise.reject(failure("loopback_permission_unavailable"));
+  }
+  return pending.then(
+    (granted) => { if (granted !== true) throw failure("loopback_permission_refused"); },
+    () => { throw failure("loopback_permission_unavailable"); }
+  );
+}
+
+// `permissions` defaults to the extension's permissions API. When there is
+// one, every read first checks that the loopback permission is granted and
+// fails with `loopback_permission_required` instead of calling fetch, so a
+// missing or revoked grant reads as that, not as a Station that is down.
+export function createLabAuthClient({
+  laboratoryOnly, baseUrl, token, stationId, userId, deviceId, permissions = defaultPermissions()
+} = {}) {
   let url;
   try { url = new URL(baseUrl); } catch { throw failure("invalid_configuration"); }
   if (laboratoryOnly !== true || url.protocol !== "http:" ||
@@ -91,7 +132,19 @@ export function createLabAuthClient({ laboratoryOnly, baseUrl, token, stationId,
     try { return parse(value); } catch { throw failure("invalid_response"); }
   }
 
+  async function ensureLoopbackPermission() {
+    if (!permissions) return;
+    let granted = false;
+    try {
+      granted = await permissions.contains({ origins: [...LOOPBACK_PERMISSION.origins] });
+    } catch {
+      granted = false;
+    }
+    if (granted !== true) throw failure("loopback_permission_required");
+  }
+
   async function fetchJson(path) {
+    await ensureLoopbackPermission();
     let response;
     try {
       response = await fetch(`${origin}${path}`, {
@@ -111,6 +164,8 @@ export function createLabAuthClient({ laboratoryOnly, baseUrl, token, stationId,
   }
 
   return Object.freeze({
+    // For the developer's opt-in click; see requestLoopbackPermission().
+    requestLoopbackPermission: () => requestLoopbackPermission(permissions),
     context: () => read("/api/v1/auth/context"),
     accountContext: (accountId) => {
       if (!validAccountId(accountId)) {

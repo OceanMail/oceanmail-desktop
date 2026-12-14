@@ -23,6 +23,7 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 
 ### Changed
 
+- Loopback access is an optional permission (#111, part 1 of #20). `http://127.0.0.1/*` moved from `host_permissions` to `optional_host_permissions`, so the installed extension cannot reach services on this computer's loopback address until a developer opts in. The Phase 4J lab adapter asks for it with `requestLoopbackPermission()` in the developer's click and fails clearly: `loopback_permission_refused` when declined, and `loopback_permission_required` (no fetch made) when a read runs without the grant. The Station page's development health check asks for it when its address is 127.0.0.1 and says so if refused. Pairing and paired reads are unchanged.
 - Pinned Thunderbird base moved from 153.8.0esr to 153.9.0esr (#94), the newest 153 ESR point release (security and bug fixes). Linux tarball and Windows installer checksums updated from Mozilla's SHA256SUMS; no Mozilla file edits.
 - The 10-second mail-folder sync logs its result only when it changes; every failure, including a result that reports document errors, is still logged (#71).
 - Station wording matches the Dashboard and the status bar: the Watch view's Station tile reads "Answering (paired)" and "Not answering" (was "Reachable (paired)" and "Unreachable"), the Station page's link panel reads "Station not answering." (was "Station not reachable."), and the welcome page says the Station button shows whether the Station "is answering". The tile describes one read, not a live link.

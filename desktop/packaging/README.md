@@ -126,10 +126,12 @@ Tests: `packaging/make-update-xml.test.js`, against
   `HKCU\Software\Mozilla\Thunderbird\TaskBarIDs`, value
   `<install dir>\thunderbird` = `OceanMail.Desktop`, which Gecko reads as
   the window's AppUserModelID, and sets the same ID on the Start-menu and
-  desktop shortcuts, so the running window groups with them (#126). The
-  value is keyed by OceanMail's install path, so a stock Thunderbird keeps
-  its own ID; uninstall removes only that value. Not yet checked by eye on
-  Windows: which icon the grouped taskbar button shows.
+  desktop shortcuts, so the running window should group with them (#126).
+  The value is keyed by OceanMail's install path, so a stock Thunderbird
+  keeps its own ID; uninstall removes only that value. CI checks the
+  registry value and the shortcut property only. Not yet checked by eye on
+  Windows: that the window groups with the shortcuts, and which icon the
+  grouped taskbar button shows.
 - New profiles start with the OceanMail theme: the extension enables it
   once through `management.setEnabled` (Thunderbird installs a sideloaded
   theme disabled, and `extensions.activeThemeID` did not change that in

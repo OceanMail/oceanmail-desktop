@@ -25,7 +25,8 @@ RequestExecutionLevel user
 ; takes its AppUserModelID from HKCU\Software\Mozilla\Thunderbird\TaskBarIDs,
 ; value name = the folder holding thunderbird.exe. The value is keyed by our
 ; install path only, so a stock Thunderbird elsewhere keeps its own ID. The
-; shortcuts carry the same ID, so the running window groups with them.
+; shortcuts carry the same ID, so the running window should group with them
+; (CI checks the value and shortcut property; grouping is not yet seen by eye).
 !define AUMID "OceanMail.Desktop"
 !define TASKBAR_KEY "Software\Mozilla\Thunderbird\TaskBarIDs"
 ; The value name must equal the folder GetModuleFileNameW reports for

@@ -97,7 +97,8 @@ in the format Mozilla's update server sends: `type`, `displayVersion`,
 It refuses:
 - a `--to` other than the ESR pinned in `scripts/fetch-thunderbird.sh`
 - a `--from` that is not older
-- a size of 0, a hash that is not SHA-512, and a non-HTTPS URL
+- a size that is 0 or not plain decimal digits (so no `0x10` or `1e3`), a hash that is not SHA-512, and a non-HTTPS URL
+- a flag given more than once
 
 A partial MAR applies only to the build it was made from, so write one file per
 source version. The updater checks Mozilla's signature on every MAR, so this

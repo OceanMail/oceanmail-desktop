@@ -75,8 +75,12 @@ function httpsUrl(name, value) {
 
 function patch(type, p) {
   if (!p) return null;
-  const size = Number(p.size);
-  if (!Number.isSafeInteger(size) || size <= 0) throw new Error(`${type} size must be a positive whole number of bytes`);
+  // Decimal digits only: Number() would also take "0x10", "1e3" or " 16 ".
+  const sizeText = String(p.size);
+  const size = Number(sizeText);
+  if (!/^[1-9]\d*$/.test(sizeText) || !Number.isSafeInteger(size)) {
+    throw new Error(`${type} size must be a positive whole number of bytes in decimal digits`);
+  }
   const hash = String(p.sha512 ?? "").toLowerCase();
   if (!SHA512.test(hash)) throw new Error(`${type} sha512 must be 128 hex characters`);
   return { type, URL: httpsUrl(`${type} URL`, p.url), hashFunction: "sha512", hashValue: hash, size: String(size) };
@@ -130,9 +134,12 @@ const FLAGS = {
 
 export function parseArgs(argv) {
   const args = {};
+  const seen = new Set();
   for (let i = 0; i < argv.length; i += 2) {
     const key = FLAGS[argv[i]];
     if (!key || argv[i + 1] === undefined) throw new Error(`unknown or incomplete argument: ${argv[i]}`);
+    if (seen.has(argv[i])) throw new Error(`${argv[i]} is given more than once`);
+    seen.add(argv[i]);
     const [head, tail] = key.split(".");
     if (tail) (args[head] ??= {})[tail] = argv[i + 1];
     else args[head] = argv[i + 1];

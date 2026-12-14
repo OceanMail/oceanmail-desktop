@@ -1,6 +1,6 @@
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { mountStationView, LOOPBACK_REFUSED_MESSAGE } from "./station-view.js";
+import { mountStationView, LOOPBACK_REFUSED_MESSAGE, LOOPBACK_ALIAS_MESSAGE } from "./station-view.js";
 
 // Same stale-render race class PR #1 fixed in dashboard-view.js/watch-view.js,
 // but here it is entirely internal to the check-connection click handler
@@ -331,4 +331,39 @@ test("development check does not ask for loopback access for another address", a
     await container.querySelector("#station-check-btn").listeners.click();
     assert.match(container.querySelector("#station-result").textContent, /"status": "ok"/);
   });
+});
+
+// Gaeta's #191 N3: localhost and [::1] would look like a Station that is down.
+test("development check says to use 127.0.0.1 for localhost and [::1], without asking or fetching", async () => {
+  await withPermissions({ request: () => assert.fail("must not ask") }, async () => {
+    globalThis.fetch = () => { assert.fail("must not fetch"); };
+    for (const address of [
+      "http://localhost:8080", "http://LOCALHOST:8080/", "http://localhost.:8080",
+      "http://station.localhost:8080", "http://[::1]:8080", "http://[0:0:0:0:0:0:0:1]:8080"
+    ]) {
+      globalThis.document = { createElement: (tag) => new Element(tag) };
+      const container = new Element("main");
+      mountStationView(container);
+      container.querySelector("#station-base-url").value = address;
+      await container.querySelector("#station-check-btn").listeners.click();
+      assert.equal(container.querySelector("#station-result").textContent, LOOPBACK_ALIAS_MESSAGE, address);
+    }
+  });
+  assert.match(LOOPBACK_ALIAS_MESSAGE, /use 127\.0\.0\.1/);
+});
+
+test("development check still checks 127.0.0.1 and names that merely contain localhost", async () => {
+  const asked = [];
+  await withPermissions({ request: (query) => { asked.push(query); return Promise.resolve(true); } }, async () => {
+    for (const address of ["http://127.0.0.1:8080", "http://notlocalhost:8080"]) {
+      globalThis.document = { createElement: (tag) => new Element(tag) };
+      const container = new Element("main");
+      mountStationView(container);
+      container.querySelector("#station-base-url").value = address;
+      globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ status: "ok" }) });
+      await container.querySelector("#station-check-btn").listeners.click();
+      assert.match(container.querySelector("#station-result").textContent, /"status": "ok"/, address);
+    }
+  });
+  assert.equal(asked.length, 1, "only 127.0.0.1 asks for loopback access");
 });

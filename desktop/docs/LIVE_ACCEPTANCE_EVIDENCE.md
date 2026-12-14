@@ -150,6 +150,9 @@ On the pinned 153 build:
    Watch/Dashboard toggle, the Available row and page (select, order, Hold,
    Resume), the overlay Close button, the Sent-details path and the compose
    Important toggle.
+   The overlay's Escape key with focus inside the loaded Available or Sent
+   page: that page is a remote content browser, so this is a remote key
+   event, which the unit tests only model (#16).
 2. With Orca (Linux) or NVDA (Windows): each of those controls has a name and
    state; the Available row is read as a folder; the Watch and Dashboard
    loading, answer and refusal states are announced.

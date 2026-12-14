@@ -190,8 +190,10 @@ function showOverlay(doc, url, MailE10SUtils, { focus = false } = {}) {
     MailE10SUtils.loadURI(browserEl, url);
     browserEl.setAttribute("data-oceanmail-loaded", url);
   }
+  // An open from the tree drops any earlier opener, so Close then falls
+  // back to the folder tree instead of a control that may now be hidden.
+  overlay._oceanmailReturnFocus = focus ? doc.activeElement || null : null;
   if (focus) {
-    overlay._oceanmailReturnFocus = doc.activeElement || null;
     closeButton.focus();
   }
 }

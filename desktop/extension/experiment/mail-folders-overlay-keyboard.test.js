@@ -142,6 +142,24 @@ test("Escape outside the overlay, other keys, and a hidden overlay do nothing", 
   assert.equal(again.defaultPrevented, false, "a hidden overlay does not swallow Escape");
 });
 
+test("an open from the tree after Sent details returns focus to the tree, not the hidden banner button", () => {
+  const { doc, sentButton, folderTree } = makeDoc();
+  sentButton.focus();
+  showOverlay(doc, URL_SENT, MailE10SUtils, { focus: true });
+  // The user selects the Available row: onSelect hides the Sent banner and
+  // opens the overlay without focus, never calling hideOverlay.
+  folderTree.focus();
+  sentButton.hidden = true;
+  showOverlay(doc, "moz-extension://x/space/index.html?page=available", MailE10SUtils);
+  doc.getElementById(ids.close).dispatch("keydown", { key: "Escape" });
+  assert.equal(doc.activeElement, folderTree);
+
+  showOverlay(doc, URL_SENT, MailE10SUtils, { focus: true });
+  showOverlay(doc, "moz-extension://x/space/index.html?page=available", MailE10SUtils);
+  doc.getElementById(ids.close).click();
+  assert.equal(doc.activeElement, folderTree);
+});
+
 test("a plain hide (another folder selected) does not move focus", () => {
   const { doc, sentButton, folderTree } = makeDoc();
   sentButton.focus();

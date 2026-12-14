@@ -35,5 +35,38 @@ and per-instance isolation. A minimal-DOM view test executes the real Hold/Resum
 handlers and checks picker disabled/deferred state. Full Node suite and existing
 lint apply; the test double is not a live Thunderbird UI check.
 
-LIVE / PRODUCT: no new native chrome/DOM structure; actual Thunderbird interaction
-has not been verified for these model changes. Existing fixture labels remain.
+STATIC / UNIT, two accounts and remount (#9): `available-view.test.js` mounts
+the real view in the DOM double and checks the following:
+- switching one container from one account to another shows only the second
+  account's rows and an empty plan
+- two accounts mounted side by side never share a selection
+- a handler left on a replaced view changes nothing on the new view
+- remounting an account starts a fresh in-memory plan
+- an account with no fixture set of its own gets no other account's rows
+- the view adds listeners only to controls it creates and renders through its
+  own frame
+
+These are not live Thunderbird checks.
+
+LIVE / PRODUCT, recorded pass: a live planner pass is recorded for 2026-09-21
+in the then-pinned Thunderbird 140.14.0esr at Desktop commit `486f06a`. It
+covered Hold/Resume, attachment-only ordering, partial component removal and
+the disabled attachment picker while held. Per #9, the Available view blob
+from that pass is byte-identical to the one at public `main` `c56ea5e`; that
+shows the code matches, not an independent look at the pass's screenshots. The pass is
+fixture-planner evidence only. It is not backend retrieval, persistence,
+authorization or accounting acceptance, and it says nothing about physical
+radio or production use.
+
+LIVE / PRODUCT, still open (lab items, #9):
+- Two-account isolation in Thunderbird, including switching between the two
+  accounts' Available pages and an unrelated account in the same profile.
+- Remount and navigation (leaving and reopening Available, a second window)
+  with no stale handlers or leaked state.
+- A rerun of the recorded cases and the two items above on the current pinned
+  Thunderbird (153 ESR) and a current commit, with a sanitized, durable
+  summary of source, build and results. No workstation details or paths.
+
+Real backend integration remains Desktop #8. The Project implementation-gates
+document should record the same scope; that change belongs to the Project
+repository.

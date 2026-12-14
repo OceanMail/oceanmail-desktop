@@ -12,7 +12,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL(".", import.meta.url));
@@ -52,7 +52,7 @@ test("the only compose entry point in the extension is the Emergency view's ordi
   const entries = [];
   for (const file of await productFiles(ROOT)) {
     for (const call of composeEntries(await readFile(file, "utf8"))) {
-      entries.push(`${relative(ROOT, file)}: ${call}`);
+      entries.push(`${relative(ROOT, file).split(sep).join("/")}: ${call}`);
     }
   }
   assert.deepEqual(entries, ["space/views/emergency-view.js: compose.beginNew"]);

@@ -2,6 +2,9 @@
 # Removes a per-user OceanMail Desktop install made by install.sh.
 #   ./uninstall.sh                remove the application, keep mail data
 #   ./uninstall.sh --purge        also delete the OceanMail profile (mail!)
+#                                 and Gecko's OceanMail app-data and cache
+#                                 folders (~/.oceanmail-desktop,
+#                                 ~/.cache/oceanmail-desktop; no mail)
 #   --prefix P                    match the prefix used for install
 # Only OceanMail-owned paths are removed; Thunderbird installs and
 # ~/.thunderbird are never touched.
@@ -28,7 +31,11 @@ echo "Removed OceanMail Desktop application files."
 if [ "$PURGE" = 1 ]; then
     DATA_HOME=${XDG_DATA_HOME:-"$HOME/.local/share"}
     rm -rf "$DATA_HOME/oceanmail-desktop"
-    echo "Removed OceanMail profile and local mail data."
+    # Gecko's app-data folder for OceanMail (crash-report and ping markers,
+    # profile bookkeeping; no mail) and its local cache folder, set by
+    # oceanmail-app.ini plus MOZ_LEGACY_HOME=1 in the launcher.
+    rm -rf "$HOME/.oceanmail-desktop" "${XDG_CACHE_HOME:-"$HOME/.cache"}/oceanmail-desktop"
+    echo "Removed OceanMail profile, local mail data and app data."
 else
     echo "Kept your OceanMail profile and mail (use --purge to delete it)."
 fi

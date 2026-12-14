@@ -71,6 +71,41 @@ It does not build the `.xpi`, upload anything or touch the update server.
 Tests: `packaging/make-extension-updates.test.js`, with the hash checked
 against `packaging/fixtures/fixture.xpi`.
 
+## Thunderbird update description (update.xml)
+
+Thunderbird itself updates through Mozilla's updater, unchanged (ADR-018
+§1-2). `AppUpdateURL` points it at the OceanMail update server, which
+answers with Mozilla's own update description naming Mozilla's signed MARs.
+For each ESR step, write that description:
+
+```sh
+node packaging/make-update-xml.js --from 153.8.0esr --to 153.9.0esr \
+  --build-id <14-digit build ID> \
+  --complete-url <https://...complete.mar> --complete-size <bytes> --complete-sha512 <hex> \
+  [--partial-url <https://...partial.mar> --partial-size <bytes> --partial-sha512 <hex>] \
+  [--details-url <https://...>] [--out update.xml]
+```
+
+Copy the URLs, sizes and SHA-512 hashes from Mozilla's release files (the
+release's `SHA512SUMS` and the MARs' sizes). The script does not download or
+upload anything. It writes `<updates><update ...><patch .../></update></updates>`
+in the format Mozilla's update server sends: `type`, `displayVersion`,
+`appVersion`, `platformVersion`, `buildID` and an optional `detailsURL`, then one
+`<patch>` each for the complete MAR and, if given, the partial MAR, with `URL`,
+`hashFunction="sha512"`, `hashValue` and `size`.
+
+It refuses:
+- a `--to` other than the ESR pinned in `scripts/fetch-thunderbird.sh`
+- a `--from` that is not older
+- a size of 0, a hash that is not SHA-512, and a non-HTTPS URL
+
+A partial MAR applies only to the build it was made from, so write one file per
+source version. The updater checks Mozilla's signature on every MAR, so this
+file cannot make it install anything else. Where the server keeps these files,
+and how it picks one per request, belongs to Desktop #45 and is still open.
+Tests: `packaging/make-update-xml.test.js`, against
+`packaging/fixtures/update-153.8.0esr-to-153.9.0esr.xml`.
+
 ## Choices made here (minor, reversible)
 
 - Profile-scoped `user.js` + proxy files, the mechanism already proven by

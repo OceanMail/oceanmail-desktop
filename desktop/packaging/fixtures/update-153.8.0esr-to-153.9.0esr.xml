@@ -1,0 +1,7 @@
+<?xml version="1.0"?>
+<updates>
+  <update type="minor" displayVersion="153.9.0esr" appVersion="153.9.0" platformVersion="153.9.0" buildID="20261201000000" detailsURL="https://www.thunderbird.net/en-US/thunderbird/153.9.0esr/releasenotes/">
+    <patch type="complete" URL="https://archive.mozilla.org/pub/thunderbird/releases/153.9.0esr/update/linux-x86_64/en-US/thunderbird-153.9.0esr.complete.mar" hashFunction="sha512" hashValue="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" size="83886080"/>
+    <patch type="partial" URL="https://archive.mozilla.org/pub/thunderbird/releases/153.9.0esr/update/linux-x86_64/en-US/thunderbird-153.8.0esr-153.9.0esr.partial.mar" hashFunction="sha512" hashValue="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" size="9437184"/>
+  </update>
+</updates>

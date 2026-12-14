@@ -9,6 +9,7 @@
 // delivery status instead): Available and Sent-status are not Spaces at
 // all — they are opened by experiment/mail-folders.js loading this same
 // index.html with `?page=available|sent&account=<email>&accountName=<name>`
+// (Sent also carries `&accountLogin=<login>`, #82)
 // into a content region it manages inside Thunderbird's native Mail
 // 3-pane, once per OceanMail account (Available from its own pseudo-folder
 // row; Sent-status from a banner shown on the account's real, native Sent
@@ -70,7 +71,12 @@ const page = queryParams.get("page") || "station";
 // never invented/defaulted here, so a missing value is a visible bug rather
 // than silently falling back to some other account's data.
 const account = queryParams.has("account")
-  ? { email: queryParams.get("account"), name: queryParams.get("accountName") || queryParams.get("account") }
+  ? {
+      email: queryParams.get("account"),
+      name: queryParams.get("accountName") || queryParams.get("account"),
+      // #82: the account's login, which the Station keys Sent status by.
+      login: queryParams.get("accountLogin") || null
+    }
   : null;
 
 // Bumped by renderStationDashboardSection; declared before init() runs.

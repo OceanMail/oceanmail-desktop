@@ -53,8 +53,12 @@
 // account's own Sent rows from the Station: GET
 // /api/v1/accounts/{account_id}/sent, which lists only messages Postfix
 // reported as submitted by this account (SMTP AUTH), and needs this device's
-// sent_evidence_read grant for that account. The account ID is the account's
-// address, the SMTP login OceanMail accounts use. On success only the
+// sent_evidence_read grant for that account. The Station keys account_id by
+// the account's login, not its address: Sent rows come from Postfix's
+// sasl_username and grants are checked by IMAP LOGIN (Station main 69c500a).
+// The view reads with `account.login` (the incoming server username, passed
+// by experiment/mail-folders.js; the lab account ship@station.test logs in
+// as "ship"), and never falls back to the address. On success only the
 // Station's rows are shown, never mixed with demo rows. Not paired, refused
 // (401/403), not answering or a Station error: the view says why and shows
 // this account's demo rows, labelled as demo data. Evidence is never
@@ -86,14 +90,6 @@ const STATE_BADGE = {
 
 const ACTION_LABEL = { cancel: "Cancel", retry: "Retry", restart: "Restart" };
 
-/**
- * @param {HTMLElement} container
- * @param {{email: string, name: string}} account - the OceanMail account
- *   this Sent-status view is scoped to. Only this account's fixture rows are
- *   ever shown — never Station's real vessel-wide queue history, which has
- *   no per-account filter today and would otherwise leak other users'
- *   traffic metadata into this account's own Sent view.
- */
 // Newest mount per container (#99).
 const mountTokens = new WeakMap();
 
@@ -103,13 +99,16 @@ const READ_PROBLEM = Object.freeze({
   forbidden: "The Station did not give this computer access to this account's Sent status (403). The account holder can grant it on the Station.",
   unauthorized: "The Station refused this computer (401). Pair it again from the Station page.",
   connection_failed: "The Station is not answering, so this account's Sent status could not be read.",
-  invalid_argument: "This account's address is not one the Station can look up.",
+  invalid_argument: "This account's login is not one the Station can look up.",
+  no_login: "This page was opened without the account's login, so the Station cannot be asked for its Sent status.",
   error: "The Station answered with an error, so this account's Sent status is not shown."
 });
 
 /**
  * @param {HTMLElement} container
- * @param {{email: string, name: string}} account - the OceanMail account
+ * @param {{email: string, name: string, login?: string|null}} account - the OceanMail account
+ *   (`login`: the account's login, which the Station keys Sent status by;
+ *   demo rows are still looked up by address)
  *   this Sent-status view is scoped to. Never Station's vessel-wide queue
  *   history, which has no per-account filter and would leak other users'
  *   traffic metadata into this account's own Sent view.
@@ -142,10 +141,15 @@ export async function mountSentStatusView(container, account, { getClient } = {}
     renderDemo(container, account, "not_paired");
     return;
   }
+  const login = typeof account.login === "string" && account.login ? account.login : null;
+  if (!login) {
+    renderDemo(container, account, "no_login");
+    return;
+  }
 
   let sent;
   try {
-    sent = await client.accountSent(account.email);
+    sent = await client.accountSent(login);
   } catch (err) {
     if (!current()) return;
     renderDemo(container, account, READ_PROBLEM[err?.code] ? err.code : "error");
@@ -154,7 +158,7 @@ export async function mountSentStatusView(container, account, { getClient } = {}
   if (!current()) return;
   // The client already rejects a response for another account; check again
   // here so no other account's rows can reach this page.
-  if (!sent || sent.account_id !== account.email) {
+  if (!sent || sent.account_id !== login) {
     renderDemo(container, account, "error");
     return;
   }
@@ -185,7 +189,9 @@ function renderStation(container, account, sent) {
     "it learns that when this account logs in to send. Mail the Station did not see sent that way is not listed. " +
     "Each row shows the furthest step the Station recorded for it, and nothing further is assumed."));
   const { tbody } = writeFrame(container, account, [notice]);
-  fillRows(tbody, rows, "The Station has no sent messages recorded for this account.");
+  fillRows(tbody, rows, "The Station has no sent messages recorded for this account. It records a message only " +
+    "when the account logs in to send (SMTP AUTH); mail sent without logging in, as the development lab " +
+    "accounts do, is never listed.");
 }
 
 function writeFrame(container, account, notices) {

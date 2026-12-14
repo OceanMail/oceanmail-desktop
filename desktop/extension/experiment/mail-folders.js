@@ -425,6 +425,28 @@ function restoreLocalFoldersVisibility(wins) {
 }
 
 /**
+ * Issue #11, scope: Local Folders is hidden only while this profile has at
+ * least one OceanMail account (the explicit account list syncFolders gets).
+ * With none, for example a stock profile that has the extension installed
+ * but no OceanMail account, this pass changes nothing: the user's own
+ * setting stands. It does not restore either. background.js also calls
+ * syncFolders with an empty list before its accounts are known (the 10 s
+ * timer can run before provisioning finishes), and restoring there would
+ * flash Local Folders on and off. Giving back a value OceanMail changed is
+ * left to onShutdown (disable, removal or reload).
+ *
+ * @param {Window} win - the about:3pane window for the live update
+ * @param {number} oceanmailAccountCount
+ * @returns {boolean} whether this pass hid Local Folders
+ */
+function applyLocalFoldersPolicy(win, oceanmailAccountCount) {
+  if (!(oceanmailAccountCount > 0)) {
+    return false;
+  }
+  return ensureLocalFoldersHidden(win);
+}
+
+/**
  * Places Available immediately after Inbox, and — if the account's marked
  * Saved folder has synced and shown up as a real folder-tree row — moves
  * that row to sit
@@ -770,7 +792,7 @@ function processDocument(doc, win, accounts, savedFolderNames, extensionBaseURL,
     return 0;
   }
   ensureStyle(doc);
-  ensureLocalFoldersHidden(win);
+  applyLocalFoldersPolicy(win, accounts.length);
   // NOTE: every row for a given account carries the SAME data-server-key
   // (folder-tree-row.mjs sets it generically, not only on the account
   // root), so this selector alone matches every folder under the account,

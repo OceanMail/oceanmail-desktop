@@ -10,6 +10,8 @@ const helper = source.match(/function ensureLocalFoldersHidden\([^)]*\)\s*{[\s\S
 assert.ok(helper, "ensureLocalFoldersHidden function not found");
 const restoreHelper = source.match(/function restoreLocalFoldersVisibility\([^)]*\)\s*{[\s\S]*?\n}/)?.[0];
 assert.ok(restoreHelper, "restoreLocalFoldersVisibility function not found");
+const policyHelper = source.match(/function applyLocalFoldersPolicy\([^)]*\)\s*{[\s\S]*?\n}/)?.[0];
+assert.ok(policyHelper, "applyLocalFoldersPolicy function not found");
 const absent = source.match(/const LOCAL_FOLDERS_ABSENT = "([^"]+)";/)?.[1];
 assert.ok(absent, "LOCAL_FOLDERS_ABSENT not found");
 
@@ -49,9 +51,14 @@ function profile(initialValue) {
     }
   };
   const context = { Services: { xulStore }, LOCAL_FOLDERS_ABSENT: absent };
+  const ensure = runInNewContext(`(${helper})`, context);
+  const restore = runInNewContext(`(${restoreHelper})`, context);
+  context.ensureLocalFoldersHidden = ensure;
+  context.restoreLocalFoldersVisibility = restore;
   return {
-    ensure: runInNewContext(`(${helper})`, context),
-    restore: runInNewContext(`(${restoreHelper})`, context),
+    ensure,
+    restore,
+    policy: runInNewContext(`(${policyHelper})`, context),
     get value() { return store.get("folderPaneLocalFolders|hidden"); },
     get hasValue() { return store.has("folderPaneLocalFolders|hidden"); },
     get recorded() { return store.has("oceanmailLocalFolders|originalHidden"); },
@@ -169,4 +176,83 @@ test("restore survives a failing live setter", () => {
   };
   assert.equal(current.restore([{ folderPane }]), true);
   assert.equal(current.hasValue, false);
+});
+
+// --- #11: scope to profiles with OceanMail accounts -------------------------
+test("processDocument applies the account-scoped policy, never the bare hide", () => {
+  const processDocument = source.match(/function processDocument\([^)]*\)\s*{[\s\S]*?\n}/)?.[0];
+  assert.ok(processDocument, "processDocument not found");
+  assert.match(processDocument, /applyLocalFoldersPolicy\(win, accounts\.length\)/);
+  assert.doesNotMatch(processDocument, /ensureLocalFoldersHidden\(/);
+});
+
+test("no OceanMail account: Local Folders is left as the user has it", () => {
+  for (const initialValue of [undefined, "false", "true", ""]) {
+    const current = profile(initialValue);
+    const folderPane = {};
+    for (const count of [0, undefined, Number.NaN]) {
+      assert.equal(current.policy({ folderPane }, count), false);
+    }
+    assert.equal(current.hasValue, initialValue !== undefined);
+    assert.equal(current.value, initialValue);
+    assert.equal(current.recorded, false);
+    assert.equal(current.writes, 0);
+    assert.deepEqual(folderPane, {}, "the open pane is not touched");
+  }
+});
+
+test("with an OceanMail account it hides once; an empty list later changes nothing", () => {
+  const current = profile("false");
+  const folderPane = {};
+  assert.equal(current.policy({ folderPane }, 1), true);
+  assert.equal(current.value, "true");
+  assert.equal(folderPane.hideLocalFolders, true);
+  assert.equal(current.policy({ folderPane }, 2), false);
+  // The background timer can pass an empty list before its accounts are
+  // known: no flash of Local Folders, and the original value stays recorded
+  // for onShutdown to give back.
+  assert.equal(current.policy({ folderPane }, 0), false);
+  assert.equal(current.value, "true");
+  assert.equal(current.recorded, true);
+  assert.equal(current.writes, 1);
+  assert.equal(current.restore([{ folderPane }]), true);
+  assert.equal(current.value, "false");
+  assert.equal(folderPane.hideLocalFolders, false);
+});
+
+test("two windows: one record, both panes hidden, and both panes shown again on restore", () => {
+  const current = profile("false");
+  const first = { folderPane: {} };
+  const second = { folderPane: {} };
+  // processDocument runs once per about:3pane document, window by window.
+  assert.equal(current.policy(first, 1), true);
+  assert.equal(current.policy(second, 1), false);
+  assert.equal(first.folderPane.hideLocalFolders, true);
+  assert.equal(second.folderPane.hideLocalFolders, true);
+  assert.equal(current.writes, 1, "the profile value is written once");
+  // Disable or reload: onShutdown restores with every open window.
+  assert.equal(current.restore([first, second]), true);
+  assert.equal(first.folderPane.hideLocalFolders, false);
+  assert.equal(second.folderPane.hideLocalFolders, false);
+  assert.equal(current.value, "false");
+  assert.equal(current.recorded, false);
+});
+
+test("two windows, user had hidden it: neither pane is shown on restore", () => {
+  const current = profile("true");
+  const first = { folderPane: { hideLocalFolders: true } };
+  const second = { folderPane: { hideLocalFolders: true } };
+  current.policy(first, 1);
+  current.policy(second, 1);
+  assert.equal(current.restore([first, second]), false);
+  assert.equal(first.folderPane.hideLocalFolders, true);
+  assert.equal(second.folderPane.hideLocalFolders, true);
+  assert.equal(current.value, "true");
+});
+
+test("onShutdown restores Local Folders on disable or reload, not on app shutdown", () => {
+  const onShutdown = source.match(/onShutdown\(isAppShutdown\)\s*{[\s\S]*?\n  }/)?.[0];
+  assert.ok(onShutdown, "onShutdown not found");
+  assert.match(onShutdown, /if \(isAppShutdown\) {\s*return;\s*}/);
+  assert.match(onShutdown, /restoreLocalFoldersVisibility\(paneWindows\)/);
 });

@@ -22,7 +22,7 @@ Local builds: `packaging/build-linux.sh` and `packaging/build-windows.sh`
 
 ## What a package contains
 
-- OceanMail's own copy of Thunderbird `153.8.0esr`, checksum-pinned
+- OceanMail's own copy of Thunderbird `153.9.0esr`, checksum-pinned
   (Linux: `scripts/fetch-thunderbird.sh`; Windows:
   `windows/thunderbird-win64.sha256`, equal to Mozilla's `SHA256SUMS`).
   Mozilla's files, updater included, are untouched (ADR-018), so Mozilla's
@@ -46,6 +46,30 @@ Local builds: `packaging/build-linux.sh` and `packaging/build-windows.sh`
 Profiles: Linux `~/.local/share/oceanmail-desktop/profile`, Windows
 `%LOCALAPPDATA%\OceanMail\Desktop\Profile`. Uninstall keeps the profile
 (it holds mail) unless the user removes it.
+
+## Extension update manifest (updates.json)
+
+The extension updates on its own channel (ADR-018 §5): Thunderbird reads the
+extension's `update_url` (`https://updates.oceanmail.fyi/extension/updates.json`,
+in `extension/manifest.json`) over real Internet only. For each extension
+build, write the manifest that the update server will host:
+
+```sh
+node packaging/make-extension-updates.js --xpi dist/oceanmail-0.3.6.xpi --version 0.3.6
+# optional: --out <path> (default: updates.json next to the .xpi)
+#           --base-url <https://.../extension/> (default: the update_url's folder)
+```
+
+It writes one entry under the extension ID with `version`, `update_link`
+(HTTPS, `<base-url><xpi file name>`), `update_hash` (`sha256:` and the
+package's hash) and `applications.gecko.strict_min_version` from the
+manifest. Until an OceanMail release key exists, HTTPS plus this hash is the
+check (ADR-018 resolution 3). Thunderbird refuses a downloaded package whose
+hash differs. The script refuses a `--version` that is not
+`extension/manifest.json`'s version, an empty package and a non-HTTPS link.
+It does not build the `.xpi`, upload anything or touch the update server.
+Tests: `packaging/make-extension-updates.test.js`, with the hash checked
+against `packaging/fixtures/fixture.xpi`.
 
 ## Choices made here (minor, reversible)
 

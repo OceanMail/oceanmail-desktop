@@ -18,7 +18,7 @@ V4=$((BUILD % 65536))
 # Windows packages carry the four-part version everywhere (file names,
 # Settings > Apps, OceanMail.exe), as the smoke test checks.
 VERSION="$V1.$V2.$V3.$V4"
-TB_VERSION="153.8.0esr"
+TB_VERSION="153.9.0esr"
 TB_FILE="Thunderbird Setup $TB_VERSION.exe"
 TB_URL="https://ftp.mozilla.org/pub/thunderbird/releases/$TB_VERSION/win64/en-US/Thunderbird%20Setup%20$TB_VERSION.exe"
 # sha256 of the official win64 en-US installer, from Mozilla's SHA256SUMS

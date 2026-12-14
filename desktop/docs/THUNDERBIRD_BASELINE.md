@@ -2,28 +2,47 @@
 
 ## Pinned version
 
-`153.8.0esr` (Linux x86_64, en-US; Windows win64 en-US), fetched from
+`153.9.0esr` (Linux x86_64, en-US; Windows win64 en-US), fetched from
 Mozilla's official release mirror and verified against Mozilla's published
-`SHA256SUMS`:
+`SHA256SUMS` for the release:
 
 ```text
-1c3031bdbe4c2f48cfdbeb4827fb5d65f8dfc4d53a1f68ddc02d235df2209cb7  thunderbird-153.8.0esr.tar.xz
+f9ae0254d81c319172bada5b49b7aed1c63af881c31be0d8795c7fa0fa3f4f21  linux-x86_64/en-US/thunderbird-153.9.0esr.tar.xz
+ac273a2a27882c42ab1692620fd975c4544c3d5184a0ff838961bd4b7f72b70f  win64/en-US/Thunderbird Setup 153.9.0esr.exe
 ```
 
-Fetched by `scripts/fetch-thunderbird.sh` into `desktop/.vendor/thunderbird-153.8.0esr/`
+The Linux value is in `scripts/fetch-thunderbird.sh` (`EXPECTED_SHA256`); the
+Windows value is in `packaging/windows/thunderbird-win64.sha256`. Both scripts
+refuse a download whose checksum differs, and the Packages workflow prints
+Mozilla's published Windows line before building.
+
+Fetched by `scripts/fetch-thunderbird.sh` into `desktop/.vendor/thunderbird-153.9.0esr/`
 (gitignored — not committed; the script re-downloads and re-verifies on demand).
+
+### Keeping current within 153 ESR
+
+Check for a newer 153.x ESR point release and move the pin to it in its own
+PR: the version in every place `153.x.yesr` appears (fetch, dev-launch and
+packaging scripts, the two workflows, the READMEs and this file) and both
+checksums from that release's `SHA256SUMS`. No Mozilla file is edited
+(ADR-018).
+
+- 2026-12-14: `153.8.0esr` (2026-11-24) to `153.9.0esr` (2026-12-08), the
+  newest 153 ESR point release at the time. 153.9.0esr is a security and
+  bug-fix release (it also fixes an IMAP Trash folder with a non-ASCII name
+  deleting permanently without warning).
 
 ### 2026-12 move from 140 ESR to 153 ESR
 
 The previous pin, `140.14.0esr`, fell behind the 140 line and the 140 ESR
-line itself is past its overlap with 153 ESR (current ESR: 153.8.0esr,
+line itself is past its overlap with 153 ESR (then-current ESR: 153.8.0esr,
 2026-11-24). The move is security-driven. ESR-only is a hard requirement:
 the extension uses an Experiment API, and Thunderbird is disabling
 Experiment add-ons on the monthly Release channel while ESR keeps them.
 
 Comments in the code and docs that say a preference, module or value was
 "confirmed in the pinned 140.14.0esr build" record verification done
-against 140. They are not yet re-verified against 153.8.0esr; re-verify
+against 140. They are not yet re-verified against 153 ESR (now 153.9.0esr); re-verify
 each (omni.ja grep plus a live run) before relying on it, and update the
 comment when done.
 

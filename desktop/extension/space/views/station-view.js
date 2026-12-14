@@ -8,7 +8,7 @@
 // (models/dashboard-model.js) is rendered directly below it on the same
 // page by space.js, not behind a separate click-through.
 
-import { Implemented } from "../../station/station-client.js";
+import { Implemented, requestLoopbackPermission } from "../../station/station-client.js";
 import { formatEvidenceTrail, formatLinkStatus } from "./link-status-format.js";
 import { readWithLastKnown, lastKnownNote } from "../lib/last-known.js";
 
@@ -72,7 +72,15 @@ export function mountStationView(container, { statusClient } = {}) {
     const baseUrl = baseUrlInput.value.trim().replace(/\/$/, "");
     const generation = ++requestGeneration;
     resultEl.textContent = "Checking...";
+    // Loopback is an optional permission (#111). Asked for here, inside the
+    // click, before anything asynchronous, because the prompt needs the
+    // user's gesture.
+    const permission = isLoopback(baseUrl) ? loopbackPermission() : null;
     try {
+      if (permission && !(await permission)) {
+        if (generation === requestGeneration) resultEl.textContent = LOOPBACK_REFUSED_MESSAGE;
+        return;
+      }
       const health = await Implemented.health(baseUrl);
       if (generation !== requestGeneration) {
         // A newer click has already started or finished; applying this
@@ -91,6 +99,24 @@ export function mountStationView(container, { statusClient } = {}) {
   // replaced): clears results that belong to the previous Station and drops
   // its pending reads.
   return { resetLinkPanels };
+}
+
+export const LOOPBACK_REFUSED_MESSAGE =
+  "Not checked: access to this computer's loopback address was not allowed. " +
+  "OceanMail asks for it only for this development check; allow it to check a local Station.";
+
+function isLoopback(baseUrl) {
+  try { return new URL(baseUrl).hostname === "127.0.0.1"; } catch { return false; }
+}
+
+// Resolves false only when the developer refuses. With no permissions API
+// (the preview server's ordinary browser tab, served from loopback itself)
+// the check goes ahead, and a missing grant shows as the fetch failure.
+function loopbackPermission() {
+  return requestLoopbackPermission().then(
+    () => true,
+    (err) => err.code !== "loopback_permission_refused"
+  );
 }
 
 // The development check's outcome in words (#177). A 401 or 403 is the

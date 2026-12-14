@@ -216,15 +216,15 @@ function hideOverlay(doc) {
   }
 }
 
-function pageURL(extensionBaseURL, spec, email, name) {
+function pageURL(extensionBaseURL, spec, email, name, login) {
   // URLSearchParams is not an available global in this privileged
   // ExtensionAPI scope (confirmed empirically), so the query string is
-  // built by hand instead.
-  const query = ["page", "account", "accountName"]
-    .map((key) => {
-      const value = { page: spec.page, account: email, accountName: name }[key];
-      return `${key}=${encodeURIComponent(value)}`;
-    })
+  // built by hand instead. `accountLogin` (#82) is the account's login, which
+  // the Station keys Sent status and grants by; it is left out when unknown.
+  const values = { page: spec.page, account: email, accountName: name, accountLogin: login };
+  const query = ["page", "account", "accountName", "accountLogin"]
+    .filter((key) => typeof values[key] === "string" && values[key] !== "")
+    .map((key) => `${key}=${encodeURIComponent(values[key])}`)
     .join("&");
   return `${extensionBaseURL}space/index.html?${query}`;
 }
@@ -233,7 +233,12 @@ function accountDisplay(account) {
   const identity = account.defaultIdentity;
   const email = identity ? identity.email : account.incomingServer.prettyName;
   const name = identity?.fullName || account.incomingServer.prettyName || email;
-  return { email, name };
+  // #82: the login (incoming server username). The Station keys an account's
+  // Sent rows by its SMTP AUTH login and checks grants by IMAP LOGIN, and
+  // OceanMail accounts use one login for both. It need not be the address
+  // (a development lab account logs in with a short name, not its address).
+  const login = account.incomingServer?.username || null;
+  return { email, name, login };
 }
 
 function resolveRowFolder(li, MailServices) {
@@ -497,7 +502,7 @@ function wireSelectListener(doc, extensionBaseURL, MailServices, MailE10SUtils) 
     }
 
     if (account) {
-      const { email, name } = accountDisplay(account);
+      const { email, name, login } = accountDisplay(account);
       const label = banner.querySelector(`#${SENT_BANNER_ID}-label`);
       // local verification workstation live-defect correction (PR #7): Thunderbird's thread-pane
       // list mode (Cards vs. Table — `mail.threadpane.listview`, confirmed
@@ -524,7 +529,7 @@ function wireSelectListener(doc, extensionBaseURL, MailServices, MailE10SUtils) 
       const button = banner.querySelector(`#${SENT_BANNER_ID}-button`);
       button.textContent = "View Sent details";
       button.onclick = () => {
-        const url = pageURL(extensionBaseURL, { page: "sent" }, email, name);
+        const url = pageURL(extensionBaseURL, { page: "sent" }, email, name, login);
         showOverlay(doc, url, MailE10SUtils);
       };
       banner.hidden = false;

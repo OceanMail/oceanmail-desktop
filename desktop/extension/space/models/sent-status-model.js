@@ -121,6 +121,55 @@ export function buildRealSentStatusRows(historyEntries) {
   return (historyEntries || []).map(mapStationHistoryEntryToRow);
 }
 
+// #82: one message from the paired device client's accountSent() (Station
+// GET /api/v1/accounts/{account_id}/sent, parsed by station/status-parse.js
+// parseAccountSent). Same evidence rules as the history mapping above:
+//   - still in the Station's Postfix queue: "queued";
+//   - the furthest recorded step is leaving that queue, or custody stored at
+//     the next hop: "left_local_queue" (downstream unconfirmed). Neither is
+//     transmission, remote acceptance or delivery;
+//   - anything else (no step, or only submission/hand-off steps while no
+//     longer in the queue): "unknown". Nothing is inferred from a gap.
+// The Station sends no subject, sender, recipients, size or times here, so
+// those stay null/empty and the view says they are not reported.
+const LEFT_LOCAL_QUEUE_STEPS = new Set(["left_postfix_queue", "ocp_custody_received_by_next_hop"]);
+
+/**
+ * @param {{observation_id: string, message_id: string|null,
+ *   strongest_recorded_step: string|null, currently_present_in_postfix: boolean}} message
+ * @returns {SentStatusRow & {messageId: string|null, strongestRecordedStep: string|null}}
+ */
+export function mapAccountSentMessageToRow(message) {
+  let state = "unknown";
+  if (message.currently_present_in_postfix === true) {
+    state = "queued";
+  } else if (LEFT_LOCAL_QUEUE_STEPS.has(message.strongest_recorded_step)) {
+    state = "left_local_queue";
+  }
+  return {
+    id: message.observation_id,
+    direction: "outgoing",
+    transportClass: "unclassified",
+    important: null,
+    state,
+    sender: null,
+    subject: null,
+    recipients: [],
+    bytesTotal: null,
+    bytesTransferred: null,
+    firstSeenUnix: null,
+    lastSeenUnix: null,
+    transmittedAtUnix: null,
+    leftLocalQueueAtUnix: null,
+    confirmedReceiptAtUnix: null,
+    isFixture: false,
+    waitingReason: null,
+    nextAction: null,
+    messageId: message.message_id ?? null,
+    strongestRecordedStep: message.strongest_recorded_step ?? null
+  };
+}
+
 // Emergency is the only transport class that changes precedence (Station
 // scheduling band 1, docs/MAIL_MODEL_CORRECTION.md's "Accepted Station
 // scheduling hierarchy"). "ordinary" and "unclassified" real rows share one

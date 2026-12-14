@@ -10,7 +10,19 @@ private Station evidence.
 explicit `laboratoryOnly: true`, a literal `127.0.0.1` HTTP base URL, an in-memory
 runtime token, and expected `stationId`, `userId`, and `deviceId` supplied by the
 lab provisioner. IPv6/localhost names are intentionally rejected because the
-packaged extension grants only the IPv4 loopback host permission. `context()`
+only loopback host permission the extension can hold is the IPv4 one.
+
+Loopback access is optional (#111): `http://127.0.0.1/*` is in the manifest's
+`optional_host_permissions`, not `host_permissions`, so a packaged extension
+cannot reach loopback until a developer opts in. Call
+`client.requestLoopbackPermission()` (or `requestLoopbackPermission()` from
+`station-client.js`) directly in the developer's click, since the prompt needs
+a user gesture. It rejects with `loopback_permission_refused` when declined and
+`loopback_permission_unavailable` when there is no permissions API or the
+request fails. In an extension page every read first checks the grant and
+fails with `loopback_permission_required`, without calling fetch, when it is
+missing or was revoked. Node lab scripts have no permissions API and are
+unaffected. `context()`
 reads `/api/v1/auth/context`; `accountContext(id)`
 reads `/api/v1/accounts/{id}/auth/context` and requires that exact account scope.
 No token is stored in browser preferences/local storage or exposed as a client

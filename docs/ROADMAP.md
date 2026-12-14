@@ -2,6 +2,8 @@
 
 This roadmap records implementation sequence and product priority. It does not override accepted decisions, scope, or architecture.
 
+**Superseded items (2026-12-14, Desktop #15):** lines below marked *Superseded* were overtaken by [Decision 0007](decisions/0007-native-thunderbird-shell.md) (Thunderbird's native chrome is the shell, no second OceanMail navigation rail) and [Decision 0008](decisions/0008-account-scoped-mail-views-and-native-iconography.md) (no user-facing Outbox). They are kept as history. The topic-by-topic record is [`desktop/docs/ROADMAP_RECOVERY_EVIDENCE.md`](../desktop/docs/ROADMAP_RECOVERY_EVIDENCE.md).
+
 ## Current critical path
 
 1. Prove reproducible HERMES/Mercury communications in `oceanmail-station`.
@@ -21,11 +23,11 @@ Decisions 0005 and 0006 make the Thunderbird-based, cross-platform Desktop archi
 Initial OceanMail Desktop work should:
 
 1. establish a pinned Thunderbird development baseline and dedicated OceanMail profile;
-2. create the mandatory OceanMail extension and top-level OceanMail Space/application surface;
+2. create the mandatory OceanMail extension and top-level OceanMail Space/application surface (*Superseded* by Decision 0007: OceanMail views enter through Thunderbird's native Spaces toolbar, not as a second shell);
 3. suppress general-purpose account setup and unnecessary Thunderbird UI in the OceanMail test build;
 4. bootstrap OceanMail accounts against the Station's SMTP/IMAP interfaces;
 5. connect the extension to the authenticated Station API;
-6. implement the accepted 0.1-derived OceanMail shell and Mail information architecture using `design/desktop-interface-inheritance.md` as the translation guide;
+6. implement the accepted 0.1-derived OceanMail shell and Mail information architecture (*Superseded* for the shell by Decision 0007; the Mail hierarchy is now Decision 0008's) using `design/desktop-interface-inheritance.md` as the translation guide;
 7. implement OceanMail-aware compose controls for Important metadata, attachment representations, estimates, budgets, and Emergency around Thunderbird's native compose machinery;
 8. implement the persistent communications status surface and Dashboard;
 9. define the custom OceanMail installer/branding/policy/update model; and
@@ -54,7 +56,7 @@ Do not begin Android/iOS implementation during current Desktop tranches. Mobile 
 ### OMail usability
 
 - familiar Thunderbird-backed plain-text OMail compose/read/reply/forward workflow;
-- Outbox and evidence-based delivery lifecycle;
+- evidence-based delivery lifecycle (the Outbox is *Superseded* by Decision 0008: no user-facing Outbox, and Sent carries the Station's delivery evidence);
 - Available OMail/selective constrained-link retrieval;
 - retrieval Manifest with explicit ordering/hold controls;
 - recipient retrieval ordering and conventional Important metadata;
@@ -66,9 +68,9 @@ Do not begin Android/iOS implementation during current Desktop tranches. Mobile 
 
 ### OceanMail Desktop application shell
 
-- OceanMail-owned top-level Space/views rather than generic Thunderbird navigation as the primary product experience;
+- *Superseded* by Decision 0007: ~~OceanMail-owned top-level Space/views rather than generic Thunderbird navigation as the primary product experience~~. Thunderbird's native chrome is the shell, and OceanMail-only views open from it;
 - use the accepted 0.1 prototype and owner-approved refinements as the UX reference while current 0.2 decisions override obsolete behavior;
-- persistent far-left collapsible OceanMail navigation, context-only actions, and a separate compact/watch presentation;
+- context-only actions and a separate compact/watch presentation (the persistent far-left collapsible OceanMail navigation is *Superseded* by Decision 0007: the native Spaces toolbar is the only primary navigation);
 - dedicated OceanMail profile and managed configuration;
 - no normal Gmail/Outlook/Mailcow/arbitrary IMAP account setup in 0.x;
 - persistent Station/Grid/link/budget/queue status and clickable Dashboard;

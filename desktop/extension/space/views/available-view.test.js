@@ -241,3 +241,110 @@ test("#112: the frame is in order and the source has no markup sinks", async () 
   const src = await readFile(new URL("./available-view.js", import.meta.url), "utf8");
   assert.doesNotMatch(src, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
 });
+
+// --- #9: two-account isolation and remount ----------------------------------
+// Each mount builds its own planner from that account's own fixture rows and
+// writes only into its own frame. These tests pin, in the DOM double, what a
+// live run checks by hand: switching accounts in one container, two accounts
+// side by side, a stale handler from a replaced view, and a remount. They do
+// not replace live Thunderbird evidence (see docs/AVAILABLE_PLANNER_HARDENING.md).
+const SHIP_A = { email: "ship@station.test", name: "Ship" };
+const BOB_A = { email: "bob@station.test", name: "Bob" };
+const subjectsIn = (container) => container.querySelector("#available-tbody").children
+  .map((tr) => descendants(tr).find((node) => node.type === "checkbox")?.attributes["aria-label"])
+  .filter(Boolean)
+  .map((label) => label.replace(/^Select "/, "").replace(/" for retrieval$/, ""));
+const checkboxIn = (container, subject) => descendants(container).find((node) =>
+  node.type === "checkbox" && node.attributes["aria-label"] === `Select "${subject}" for retrieval`);
+const shipSubjects = ["Clearance", "Arrival", "Photos from the anchorage", "Engine information"];
+
+test("#9: switching one container from Ship to Bob shows only Bob's rows and an empty plan", () => {
+  globalThis.document = fakeDocument();
+  const container = new Element("main");
+  mountAvailableView(container, SHIP_A);
+  assert.deepEqual(subjectsIn(container), shipSubjects);
+  checkboxIn(container, "Clearance").listeners.change();
+  assert.equal(container.querySelector("#agg-count").textContent, "1 of 4");
+
+  const bob = mountAvailableView(container, BOB_A);
+  const bobSubjects = bob.planner.getRows().map((row) => row.subject);
+  assert.deepEqual(subjectsIn(container), bobSubjects.filter((s) => subjectsIn(container).includes(s)));
+  for (const subject of shipSubjects) {
+    assert.doesNotMatch(allText(container), new RegExp(subject), `Ship's "${subject}" is gone`);
+  }
+  assert.match(allText(container), /bob@station\.test/);
+  assert.doesNotMatch(allText(container), /ship@station\.test/);
+  assert.equal(bob.planner.getOrderedSelection().length, 0, "Bob starts with nothing selected");
+  assert.match(container.querySelector("#agg-count").textContent, /^0 of /);
+  assert.equal(descendants(container).filter((node) => node.tag === "table").length, 1);
+});
+
+test("#9: two accounts side by side never share a selection", () => {
+  globalThis.document = fakeDocument();
+  const shipBox = new Element("main");
+  const bobBox = new Element("main");
+  const ship = mountAvailableView(shipBox, SHIP_A);
+  const bob = mountAvailableView(bobBox, BOB_A);
+  assert.notEqual(ship.planner, bob.planner);
+  checkboxIn(shipBox, "Clearance").listeners.change();
+  checkboxIn(shipBox, "Arrival").listeners.change();
+  assert.deepEqual(bob.planner.getOrderedSelection(), []);
+  assert.match(bobBox.querySelector("#agg-count").textContent, /^0 of /);
+  const bobFirst = bob.planner.getRows().find((row) => row.eligible);
+  checkboxIn(bobBox, bobFirst.subject).listeners.change();
+  assert.equal(ship.planner.getOrderedSelection().length, 2);
+  assert.equal(shipBox.querySelector("#agg-count").textContent, "2 of 4");
+});
+
+test("#9: a handler left on the replaced view changes nothing on the new one", () => {
+  globalThis.document = fakeDocument();
+  const container = new Element("main");
+  const ship = mountAvailableView(container, SHIP_A);
+  const staleCheckbox = checkboxIn(container, "Clearance");
+  const staleHold = descendants(container).find((node) => node.tag === "button" && node.textContent === "Hold");
+  const bob = mountAvailableView(container, BOB_A);
+  const before = allText(container);
+
+  staleCheckbox.listeners.change();
+  staleHold.listeners.click();
+
+  assert.equal(allText(container), before, "the new view's text is unchanged");
+  assert.deepEqual(bob.planner.getOrderedSelection(), []);
+  assert.match(container.querySelector("#agg-count").textContent, /^0 of /);
+  assert.equal(container.querySelector("#agg-announce").textContent, "");
+  // The stale handler only ever reaches its own, replaced planner.
+  const clearance = ship.planner.getRows().find((row) => row.subject === "Clearance");
+  const shipViews = ship.planner.getRows().map((row) => ship.planner.getRowView(row.id));
+  assert.ok(ship.planner.getOrderedSelection().includes(clearance.id) || shipViews.some((v) => v.held),
+    "the stale clicks reached Ship's own planner");
+});
+
+test("#9: remounting an account starts a fresh in-memory plan; nothing carries over", () => {
+  globalThis.document = fakeDocument();
+  const container = new Element("main");
+  mountAvailableView(container, SHIP_A);
+  checkboxIn(container, "Clearance").listeners.change();
+  mountAvailableView(container, BOB_A);
+  const again = mountAvailableView(container, SHIP_A);
+  assert.deepEqual(again.planner.getOrderedSelection(), []);
+  assert.equal(container.querySelector("#agg-count").textContent, "0 of 4");
+  assert.equal(checkboxIn(container, "Clearance").checked, false);
+});
+
+test("#9: an account with no fixture set of its own gets neither Ship's nor Bob's rows", () => {
+  globalThis.document = fakeDocument();
+  const container = new Element("main");
+  const other = mountAvailableView(container, { email: "crew@vessel.test", name: "Crew" });
+  const bobRows = mountAvailableView(new Element("main"), BOB_A).planner.getRows().map((row) => row.subject);
+  for (const subject of [...shipSubjects, ...bobRows]) {
+    assert.equal(other.planner.getRows().some((row) => row.subject === subject), false, subject);
+  }
+});
+
+test("#9: the view adds listeners only to the controls it creates", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const src = await readFile(new URL("./available-view.js", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /\b(document|window|globalThis|container)\s*\.\s*addEventListener/);
+  assert.doesNotMatch(src, /\bcontainer\s*\.\s*querySelector/, "renders through its own frame, not by looking up the container");
+  assert.doesNotMatch(src, /setInterval|setTimeout/);
+});

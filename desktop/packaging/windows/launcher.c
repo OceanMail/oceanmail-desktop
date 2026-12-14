@@ -106,6 +106,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show)
     /* Crash reports from an OceanMail build must not go to Mozilla. */
     SetEnvironmentVariableW(L"MOZ_CRASHREPORTER_DISABLE", L"1");
 
+    /* app_dir is the module path as Windows reports it. If OceanMail.exe was
+     * started through an 8.3 short path, thunderbird.exe gets the same short
+     * path here, and Gecko's TaskBarIDs lookup name (from its own module path)
+     * may then not match the long name the installer wrote, so the window
+     * falls back to Thunderbird's taskbar identity (a /D= install concern;
+     * the installer's shortcuts point at the long path). Not normalised here. */
     swprintf(path, BUF, L"%ls\\thunderbird\\thunderbird.exe", app_dir);
     swprintf(cmdline, BUF, L"\"%ls\" -override \"%ls\" -no-remote -profile \"%ls\" %ls",
              path, override_ini, profile, args ? args : L"");

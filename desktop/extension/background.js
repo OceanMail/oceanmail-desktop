@@ -805,3 +805,154 @@ if (browser.compose.onComposeStateChanged) {
     refreshComposeAction(tab.id);
   });
 }
+
+// ---------------------------------------------------------------------------
+// One To recipient (#101, owner decision D1)
+//
+// For a message from an OceanMail account, `To` takes one recipient; `Cc`
+// and `Bcc` have no limit. Checked when the user sends (Send or Send Later):
+// if `To` holds more than one recipient, the first stays in `To`, every other
+// one is moved to the end of `Cc` (an address already in `Cc` is not added
+// twice), the send is stopped, and a small window says what moved and asks
+// the user to check the recipients and send again. `Bcc` is never read or
+// changed. Other accounts are left alone. Routing (owner decision D2, #76)
+// is not shown here.
+//
+// A Thunderbird mailing list stands for many recipients, so it never counts
+// as the one `To` recipient: it is moved to `Cc` like any other extra.
+// ---------------------------------------------------------------------------
+
+// Splits one recipient string on commas outside quotes and angle brackets,
+// so `"Doe, Jane" <jane@x>` stays one recipient. Thunderbird gives one
+// recipient per entry, but setComposeDetails() and drafts accept a string
+// with several.
+export function splitRecipientString(value) {
+  const parts = [];
+  let current = "";
+  let quoted = false;
+  let angle = 0;
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i];
+    if (ch === "\\" && quoted && i + 1 < value.length) {
+      current += ch + value[i + 1];
+      i++;
+      continue;
+    }
+    if (ch === '"') {
+      quoted = !quoted;
+    } else if (!quoted && ch === "<") {
+      angle++;
+    } else if (!quoted && ch === ">" && angle > 0) {
+      angle--;
+    } else if (!quoted && angle === 0 && ch === ",") {
+      if (current.trim()) parts.push(current.trim());
+      current = "";
+      continue;
+    }
+    current += ch;
+  }
+  if (current.trim()) parts.push(current.trim());
+  return parts;
+}
+
+function recipientList(field) {
+  if (field === undefined || field === null || field === "") return [];
+  const entries = Array.isArray(field) ? field : [field];
+  return entries.flatMap((entry) => (typeof entry === "string" ? splitRecipientString(entry) : [entry]));
+}
+
+// A comparable key for one recipient: the lower-cased address of a string,
+// or the type and id of a contact or mailing list.
+function recipientKey(recipient) {
+  if (typeof recipient === "string") {
+    const angled = recipient.match(/<([^<>]*)>\s*$/);
+    return (angled ? angled[1] : recipient).trim().toLowerCase();
+  }
+  return `${recipient?.type}:${recipient?.id}`;
+}
+
+function isMailingList(recipient) {
+  return typeof recipient === "object" && recipient !== null && recipient.type === "mailingList";
+}
+
+// The display text for a recipient in the explanation.
+function recipientLabel(recipient) {
+  if (typeof recipient === "string") return recipient;
+  return isMailingList(recipient) ? "a mailing list" : "an address book contact";
+}
+
+/**
+ * Applies D1 to compose details. Returns null when `To` already holds at
+ * most one recipient; otherwise the new `to` and `cc` and the recipients
+ * moved. Pure; exported for tests.
+ *
+ * @param {{to?: any, cc?: any}} details
+ * @returns {null | {to: any[], cc: any[], moved: any[]}}
+ */
+export function limitToOneRecipient(details) {
+  const to = recipientList(details?.to);
+  const keepIndex = to.findIndex((recipient) => !isMailingList(recipient));
+  const keep = keepIndex === -1 ? [] : [to[keepIndex]];
+  const moved = to.filter((_, i) => i !== keepIndex);
+  if (moved.length === 0) {
+    return null;
+  }
+  const cc = recipientList(details?.cc);
+  const seen = new Set([...cc, ...keep].map(recipientKey));
+  for (const recipient of moved) {
+    const key = recipientKey(recipient);
+    if (!seen.has(key)) {
+      seen.add(key);
+      cc.push(recipient);
+    }
+  }
+  return { to: keep, cc, moved };
+}
+
+export const ONE_TO_NOTICE_PAGE = "compose-notice/one-to.html";
+
+async function showOneToNotice(moved, { notMoved = false } = {}) {
+  const params = new URLSearchParams();
+  if (notMoved) {
+    params.set("result", "not-moved");
+  }
+  for (const recipient of moved) {
+    params.append("moved", recipientLabel(recipient));
+  }
+  const url = browser.runtime.getURL(`${ONE_TO_NOTICE_PAGE}?${params}`);
+  try {
+    await browser.windows.create({ url, type: "popup", width: 460, height: 300 });
+  } catch (err) {
+    console.error("[OceanMail] could not show the one-To notice:", err);
+  }
+}
+
+/**
+ * compose.onBeforeSend listener. Exported for tests.
+ *
+ * @returns {Promise<{cancel: boolean} | undefined>}
+ */
+export async function enforceOneToRecipient(tab, details) {
+  if (!(await isOceanMailIdentity(details?.identityId))) {
+    return undefined;
+  }
+  const limited = limitToOneRecipient(details);
+  if (!limited) {
+    return undefined;
+  }
+  let notMoved = false;
+  try {
+    await browser.compose.setComposeDetails(tab.id, { to: limited.to, cc: limited.cc });
+  } catch (err) {
+    // The recipients could not be moved, so the message must not go out
+    // with several To recipients either: stop the send and say so.
+    console.error("[OceanMail] could not move extra To recipients to Cc:", err);
+    notMoved = true;
+  }
+  await showOneToNotice(limited.moved, { notMoved });
+  return { cancel: true };
+}
+
+if (browser.compose.onBeforeSend) {
+  browser.compose.onBeforeSend.addListener(enforceOneToRecipient);
+}

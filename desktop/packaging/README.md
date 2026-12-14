@@ -41,7 +41,12 @@ Local builds: `packaging/build-linux.sh` and `packaging/build-windows.sh`
   web start page, no usage-data upload).
 - Launcher (`oceanmail-desktop` shell script / `OceanMail.exe`): creates the
   profile, writes `user.js` and the extension/theme proxy files, then runs
-  the bundled Thunderbird with `-no-remote -profile <OceanMail profile>`.
+  the bundled Thunderbird with `-override <install dir>/oceanmail-app.ini
+  -no-remote -profile <OceanMail profile>`. A missing `oceanmail-app.ini`
+  stops the start with an error.
+- `oceanmail-app.ini` (from `linux/` or `windows/`): Gecko app-data
+  override, `[App] Profile=` and `RemotingName=oceanmail-desktop` only, read
+  after the bundled `application.ini` (#126).
 
 Profiles: Linux `~/.local/share/oceanmail-desktop/profile`, Windows
 `%LOCALAPPDATA%\OceanMail\Desktop\Profile`. Uninstall keeps the profile
@@ -132,13 +137,26 @@ Tests: `packaging/make-update-xml.test.js`, against
 
 ## Known gaps
 
-- Gecko still writes crash-report and ping markers (`Crash Reports/`,
-  `Pending Pings/`) under `~/.thunderbird` (Windows: `%APPDATA%\Thunderbird`)
-  regardless of `-profile`; CI prints them as a warning. No profile, mail or
-  settings are touched. This is the known isolation gap in
-  `docs/THUNDERBIRD_BASELINE.md`. A possible fix is giving OceanMail's copy
-  its own application name in `application.ini`; that changes the app's
-  identity and needs a decision.
+- Gecko's crash-report and ping markers (`Crash Reports/`, `Pending Pings/`)
+  go to OceanMail's own app-data folder, not stock Thunderbird's (#126): the
+  launchers pass `-override oceanmail-app.ini`, whose `[App] Profile=` moves
+  that folder to `~/.oceanmail-desktop` (Linux, with `MOZ_LEGACY_HOME=1`) or
+  `%APPDATA%\OceanMail\Desktop` (Windows). `Name`, `Vendor`, `ID` and
+  `Version` are unchanged and no Mozilla file is edited (ADR-018). CI fails if
+  a stock Thunderbird folder appears (`~/.thunderbird`, `~/.cache/thunderbird`,
+  `%APPDATA%\Thunderbird`, `%LOCALAPPDATA%\Thunderbird`) and lists the
+  OceanMail ones. Gecko's local (cache) folder moves with it, to
+  `~/.cache/oceanmail-desktop` or `%LOCALAPPDATA%\OceanMail\Desktop`. On
+  Windows that folder is also the parent of the mail profile `Profile`; a
+  Gecko `Profiles` folder beside it would hold no mail, but don't confuse the
+  two when cleaning up. A restart keeps the override: Gecko puts `-override`
+  back into the restart and updater command (`nsAppRunner.cpp`), read from the
+  source, not yet run. Not proved: the Wayland app id from `RemotingName`.
+  Windows uninstall leaves `%APPDATA%\OceanMail\Desktop` behind (Gecko's
+  markers and profile bookkeeping, no mail; delete it by hand if wanted),
+  like the profile it keeps; Linux
+  `uninstall.sh --purge` removes `~/.oceanmail-desktop` and
+  `~/.cache/oceanmail-desktop`.
 - Window titles, About dialog and process name still say Thunderbird.
   Rebranding the binary is out of scope without a project decision.
 - Unsigned: Windows SmartScreen warns on first run; no code-signing

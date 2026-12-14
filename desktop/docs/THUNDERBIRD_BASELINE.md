@@ -104,7 +104,17 @@ that the mechanisms actually implemented rest on prefs/APIs confirmed to
 exist in this exact build, not assumption. Remaining gaps belong in the
 Phase 4 desktop handoff, not invented here.
 
-## Isolation gap found in Tranche 2 (minor, not fixed)
+## Isolation gap found in Tranche 2 (minor; packages fixed by #126)
+
+**Packages (#126):** the packaged launchers pass Gecko's
+`-override <install dir>/oceanmail-app.ini`, whose `[App] Profile=` key
+moves Gecko's user app-data folder, where this marker and `Pending Pings/`
+are written, to `~/.oceanmail-desktop` (Linux, with `MOZ_LEGACY_HOME=1`) or
+`%APPDATA%\OceanMail\Desktop` (Windows). No Mozilla file changes, and
+`Name`/`Vendor`/`ID`/`Version` stay as they are. The package CI now fails if
+`~/.thunderbird` or `%APPDATA%\Thunderbird` is created. `dev-launch.sh` does
+not pass the override, so the text below still describes a development
+launch.
 
 Gecko's crash reporter writes a tiny per-build marker file
 (`~/.thunderbird/Crash Reports/InstallTime<buildid>`, containing only a

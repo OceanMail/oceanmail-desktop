@@ -60,6 +60,22 @@ function fakeStation({ stationId = "station-1", tokenSeconds = 3600, now = () =>
         expires_at_unix: now() + tokenSeconds
       });
     }
+    const sentPath = pathname.match(/^\/api\/v1\/accounts\/([^/]+)\/sent$/);
+    if (sentPath) {
+      const accountId = decodeURIComponent(sentPath[1]);
+      if (state.sentReply) return reply(...state.sentReply(accountId, searchParams));
+      if (accountId !== "alice@ship.test") return reply(403, { error: "forbidden" });
+      return reply(200, {
+        source: "station-sqlite-evidence", account_id: accountId,
+        binding_source: "postfix-policy-end-of-message",
+        messages: [{
+          observation_id: "station-a:postfix:ABC123:1700000000", message_id: "<m@a.test>",
+          strongest_recorded_step: "left_postfix_queue", currently_present_in_postfix: false,
+          sender: "alice@ship.test", recipients: [{ address: "x@example.test" }]
+        }],
+        note: "Only messages Postfix reported as submitted by this account."
+      });
+    }
     if (pathname === "/api/v1/link/outbound-queue/summary") {
       return state.queueReply ? reply(...state.queueReply) : reply(200, rawQueueSummary(3));
     }
@@ -242,4 +258,57 @@ test("outbound queue summary: read with the device token, validated, failures ma
   }
   station.state.queueReply = [200, { ...rawQueueSummary(null), item_count: 0 }];
   await assert.rejects(client.outboundQueueSummary(), { code: "invalid_response" });
+});
+
+test("accountSent: this account's rows only, validated, extra fields dropped", async () => {
+  const { client, station } = await pairedClient();
+  const sent = await client.accountSent("alice@ship.test");
+  assert.equal(station.state.calls.at(-1).pathname, "/api/v1/accounts/alice%40ship.test/sent");
+  assert.equal(sent.account_id, "alice@ship.test");
+  assert.equal(sent.messages.length, 1);
+  assert.deepEqual(Object.keys(sent.messages[0]).sort(),
+    ["currently_present_in_postfix", "message_id", "observation_id", "strongest_recorded_step"]);
+  assert.equal(Object.isFrozen(sent.messages[0]), true);
+  await client.accountSent("alice@ship.test", { limit: 20 });
+  assert.equal(station.state.calls.at(-1).pathname, "/api/v1/accounts/alice%40ship.test/sent");
+});
+
+test("accountSent: no grant is forbidden; bad account ids and limits never reach the Station", async () => {
+  const { client, station } = await pairedClient();
+  await assert.rejects(client.accountSent("bob@ship.test"), { code: "forbidden" });
+  const before = station.state.calls.length;
+  for (const bad of ["", "a/b", "a b", "../x", "x".repeat(129), null]) {
+    await assert.rejects(client.accountSent(bad), { code: "invalid_argument" });
+  }
+  await assert.rejects(client.accountSent("alice@ship.test", { limit: 0 }), { code: "invalid_argument" });
+  await assert.rejects(client.accountSent("alice@ship.test", { limit: 501 }), { code: "invalid_argument" });
+  assert.equal(station.state.calls.length, before);
+});
+
+test("accountSent: rejects another account's rows, unknown steps and steps with no recorder", async () => {
+  const { client, station } = await pairedClient();
+  const body = (patch, message = {}) => ({
+    source: "station-sqlite-evidence", account_id: "alice@ship.test", binding_source: "b",
+    messages: [{ observation_id: "o", message_id: null, strongest_recorded_step: null,
+      currently_present_in_postfix: true, ...message }],
+    note: "n", ...patch
+  });
+  const cases = [
+    body({ account_id: "bob@ship.test" }),
+    body({ source: "postfix-queue-history" }),
+    body({}, { strongest_recorded_step: "delivered" }),
+    body({}, { strongest_recorded_step: "remote_mailbox_receipt_observed" }),
+    body({}, { strongest_recorded_step: "read_by_recipient" }),
+    body({}, { currently_present_in_postfix: "yes" }),
+    body({ messages: "none" })
+  ];
+  for (const value of cases) {
+    station.state.sentReply = () => [200, value];
+    await assert.rejects(client.accountSent("alice@ship.test"), { code: "invalid_response" }, JSON.stringify(value));
+  }
+  station.state.sentReply = () => [200, body({}, { strongest_recorded_step: "ocp_custody_received_by_next_hop" })];
+  const ok = await client.accountSent("alice@ship.test");
+  assert.equal(ok.messages[0].strongest_recorded_step, "ocp_custody_received_by_next_hop");
+  station.state.sentReply = () => [503, { error: "unavailable" }];
+  await assert.rejects(client.accountSent("alice@ship.test"), { code: "unavailable" });
 });

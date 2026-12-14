@@ -23,6 +23,7 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 
 ### Changed
 
+- Saved folder legacy migration (#97 follow-up, review notes on #189): an account counts as created by an earlier OceanMail version only on the first marker-aware start. A `created: false` account first seen on a later start counts as reused, so a user's own `Saved` in it is never adopted. The code's Known limits now name the unmarked folder left behind when the marker write fails after a create.
 - Saved folder ownership: OceanMail marks the Saved folder it creates (a `storage.local` entry keyed by account id plus folder path) and adopts only a marked folder. A user's own unmarked `Saved` is left alone; OceanMail creates and marks `OceanMail Saved` beside it. One-time migration per account: an existing unmarked `/Saved` is marked only in an account OceanMail created (recorded at provisioning; for profiles from earlier versions, an account found on a start after an earlier OceanMail start). The folder tree positions only the marked folder's row (#97, #20 part 2).
 - Pinned Thunderbird base moved from 153.8.0esr to 153.9.0esr (#94), the newest 153 ESR point release (security and bug fixes). Linux tarball and Windows installer checksums updated from Mozilla's SHA256SUMS; no Mozilla file edits.
 - The 10-second mail-folder sync logs its result only when it changes; every failure, including a result that reports document errors, is still logged (#71).

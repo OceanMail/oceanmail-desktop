@@ -497,24 +497,63 @@ test("Saved marker: a created folder the server placed below the root keeps its 
 
 test("recordAccountOrigins: created, created-legacy or reused, and the first answer stands", async () => {
   const { mod, storage } = await savedMarkerFixture({ accounts: [] });
+  // First marker-aware start of an upgraded profile.
   const first = await mod.recordAccountOrigins(
     [
       { accountId: "a", created: true },
       { accountId: "b", created: false }
     ],
-    { priorOceanMailRun: false }
+    { priorOceanMailRun: true }
   );
-  assert.deepEqual(first, { a: "created", b: "reused" });
+  assert.deepEqual(first, { a: "created", b: "created-legacy" });
   const later = await mod.recordAccountOrigins(
     [
       { accountId: "a", created: false },
-      { accountId: "b", created: false },
+      { accountId: "b", created: false }
+    ],
+    { priorOceanMailRun: false }
+  );
+  assert.deepEqual(later, { a: "created", b: "created-legacy" });
+  assert.deepEqual(storage.oceanmailAccountOrigins, later);
+});
+
+test("recordAccountOrigins: created-legacy only on the first marker-aware start; a created:false account first seen later is reused", async () => {
+  // First start of a new profile: no earlier OceanMail run.
+  const { mod, storage } = await savedMarkerFixture({ accounts: [] });
+  assert.deepEqual(
+    await mod.recordAccountOrigins([{ accountId: "a", created: true }], { priorOceanMailRun: false }),
+    { a: "created" }
+  );
+  // A later start, where prior-run evidence is now always present. A new
+  // OceanMail account entry that matches an account the user already had
+  // comes back created:false; it was not made by OceanMail.
+  const later = await mod.recordAccountOrigins(
+    [
+      { accountId: "a", created: false },
       { accountId: "c", created: false }
     ],
     { priorOceanMailRun: true }
   );
-  assert.deepEqual(later, { a: "created", b: "reused", c: "created-legacy" });
+  assert.deepEqual(later, { a: "created", c: "reused" });
   assert.deepEqual(storage.oceanmailAccountOrigins, later);
+
+  // An upgraded profile's first marker-aware start, even one where every
+  // account comes back created:false, is the only start that gives legacy.
+  const upgraded = await savedMarkerFixture({ accounts: [] });
+  assert.deepEqual(
+    await upgraded.mod.recordAccountOrigins([{ accountId: "a", created: false }], { priorOceanMailRun: true }),
+    { a: "created-legacy" }
+  );
+  assert.deepEqual(
+    await upgraded.mod.recordAccountOrigins(
+      [
+        { accountId: "a", created: false },
+        { accountId: "d", created: false }
+      ],
+      { priorOceanMailRun: true }
+    ),
+    { a: "created-legacy", d: "reused" }
+  );
 });
 
 test("recordAccountOrigins: when prior-run state is unknown, created:false accounts get no origin", async () => {
@@ -562,6 +601,37 @@ test("startup: an upgraded profile migrates the old Saved and passes its name to
   assert.deepEqual(storage.oceanmailAccountOrigins, { [SHIP.id]: "created-legacy", [BOB.id]: "created-legacy" });
   assert.deepEqual(calls.syncFolders, [[SHIP.id, BOB.id]]);
   assert.deepEqual(calls.syncFolderNames, [{ [SHIP.id]: "Saved", [BOB.id]: "Saved" }]);
+});
+
+test("startup: after the first marker-aware start, an account found created:false with a user's own Saved is reused, not adopted", async () => {
+  // Ship was recorded on an earlier marker-aware start. Bob now comes back
+  // created:false (as a future account entry matching an account the user
+  // already had would), with the user's own unmarked /Saved.
+  const { calls, storage } = installBrowserMock({
+    existingAccounts: [SHIP, BOB],
+    accountCreated: false,
+    existingSpaceNames: ["oceanmail_station", "oceanmail_emergency"],
+    storage: {
+      oceanmailWelcomeShown: true,
+      oceanmailAccountOrigins: { [SHIP.id]: "created" },
+      oceanmailSavedMarkerMigrated: { [SHIP.id]: true },
+      oceanmailSavedFolderMarkers: { [SHIP_SAVED_KEY]: true }
+    },
+    foldersByAccount: {
+      [SHIP.id]: [{ name: "Saved", path: "/Saved" }],
+      [BOB.id]: [{ name: "Saved", path: "/Saved" }]
+    }
+  });
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+  assert.deepEqual(storage.oceanmailAccountOrigins, { [SHIP.id]: "created", [BOB.id]: "reused" });
+  assert.deepEqual(
+    calls.foldersCreate.map((c) => c.name),
+    ["OceanMail Saved"],
+    "Bob gets OceanMail's own folder beside the user's Saved"
+  );
+  assert.equal(storage.oceanmailSavedFolderMarkers[JSON.stringify([BOB.id, "/Saved"])], undefined, "the user's Saved is not marked");
+  assert.deepEqual(calls.syncFolderNames, [{ [SHIP.id]: "Saved", [BOB.id]: "OceanMail Saved" }]);
 });
 
 test("startup: if the prior-run check fails, an upgraded profile's old Saved is neither duplicated nor given up", async () => {

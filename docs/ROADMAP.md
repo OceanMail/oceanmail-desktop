@@ -68,7 +68,7 @@ Do not begin Android/iOS implementation during current Desktop tranches. Mobile 
 
 ### OceanMail Desktop application shell
 
-- *Superseded* by Decision 0007: ~~OceanMail-owned top-level Space/views rather than generic Thunderbird navigation as the primary product experience~~. Thunderbird's native chrome is the shell, and OceanMail-only views open from it;
+- OceanMail-owned top-level Space/views rather than generic Thunderbird navigation as the primary product experience (*Superseded* by Decision 0007: Thunderbird's native chrome is the shell, and OceanMail-only views open from it);
 - use the accepted 0.1 prototype and owner-approved refinements as the UX reference while current 0.2 decisions override obsolete behavior;
 - context-only actions and a separate compact/watch presentation (the persistent far-left collapsible OceanMail navigation is *Superseded* by Decision 0007: the native Spaces toolbar is the only primary navigation);
 - dedicated OceanMail profile and managed configuration;

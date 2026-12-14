@@ -1,7 +1,7 @@
 # OceanMail Desktop packages (development preview)
 
-Builds installable OceanMail Desktop packages for Linux x86_64 and Windows
-x64, following Decision 0005/0006: an OceanMail-controlled package carrying
+Builds installable OceanMail Desktop packages for Linux x86_64, Windows
+x64 and macOS (#125), following Decision 0005/0006: an OceanMail-controlled package carrying
 its own pinned Thunderbird base plus the mandatory extension, with its own
 launcher, profile, shortcuts and uninstall, side by side with any stock
 Thunderbird.
@@ -11,14 +11,17 @@ Thunderbird.
 | Linux | `oceanmail-desktop-<v>-linux-x86_64.tar.gz` | unpack, `./install.sh` (per user, `~/.local`); `uninstall.sh [--purge]` |
 | Windows | `OceanMail-Desktop-<v>-windows-x64-setup.exe` | per user, no admin; `%LOCALAPPDATA%\Programs\OceanMail Desktop` |
 | Windows | `OceanMail-Desktop-<v>-windows-x64.zip` | portable folder; run `OceanMail.exe` |
+| macOS | `OceanMail-Desktop-<v>-macos.zip` | unpack, `./install.sh` (per user, `~/Applications/OceanMail Desktop.app`); `uninstall.sh [--purge]` |
 
-CI (`.github/workflows/desktop-packages.yml`) builds all three, installs each
+CI (`.github/workflows/desktop-packages.yml`) builds all four, installs each
 one, launches it headless, checks `extensions.json` (extension and theme
 active), takes a screenshot of a real window, uninstalls, and uploads the
 packages and screenshots as workflow artifacts. Nothing is published.
 
 Local builds: `packaging/build-linux.sh` and `packaging/build-windows.sh`
-(both run on Linux; see each script's header for the tools they need).
+(both run on Linux), `packaging/build-macos.sh` (runs on macOS only: it
+needs `hdiutil`, `ditto` and `iconutil`). See each script's header for the
+tools it needs.
 
 ## What a package contains
 
@@ -49,8 +52,41 @@ Local builds: `packaging/build-linux.sh` and `packaging/build-windows.sh`
   after the bundled `application.ini` (#126).
 
 Profiles: Linux `~/.local/share/oceanmail-desktop/profile`, Windows
-`%LOCALAPPDATA%\OceanMail\Desktop\Profile`. Uninstall keeps the profile
+`%LOCALAPPDATA%\OceanMail\Desktop\Profile`, macOS
+`~/Library/Application Support/OceanMail Desktop/Profile`. Uninstall keeps the profile
 (it holds mail) unless the user removes it.
+
+## macOS package (#125)
+
+- One app bundle, `OceanMail Desktop.app`. Its executable is the launcher
+  script `Contents/MacOS/oceanmail-desktop`. Everything else is in
+  `Contents/Resources`: OceanMail's copy of Mozilla's `Thunderbird.app`
+  (universal, from Mozilla's `.dmg`, checksum-pinned in
+  `macos/thunderbird-mac.sha256`), `extension/`, `theme/`,
+  `oceanmail-user.js`, `oceanmail-app.ini` and `oceanmail.icns`.
+- `install.sh` copies the bundle into `~/Applications` with `ditto`, so it
+  is per user and Mozilla's updater can write it. Admin rights aren't
+  needed.
+- `oceanmail-app.ini` sets `[App] Profile=OceanMail Desktop`, so Gecko's own
+  app-data and cache folders leave `~/Library/Thunderbird` and
+  `~/Library/Caches/Thunderbird`. CI fails if either stock folder appears,
+  and lists where the OceanMail ones went. `uninstall.sh --purge` removes
+  the profile and those folders.
+- **Bundle seal.** `distribution/policies.json` and `distribution.ini` go
+  inside `Thunderbird.app/Contents/Resources`, where Gecko reads them on
+  macOS. Adding them invalidates Mozilla's code-signature seal on the bundle
+  (CI reports it), though Mozilla's binaries themselves are unchanged. A
+  copy that isn't quarantined starts. One downloaded through a browser is
+  quarantined, and Gatekeeper may refuse it as damaged until it's signed.
+- **Unsigned and not notarized.** Signing and notarization are deferred to
+  their own issue. A development-preview tester can clear the quarantine on
+  their own copy (`xattr -dr com.apple.quarantine "OceanMail Desktop"`
+  before `./install.sh`). The package never does this itself.
+- The Dock and menu bar show Thunderbird's name and icon while it runs,
+  because the running process is Mozilla's `Thunderbird.app`. The launcher
+  bundle's icon and name apply only in Finder and Launchpad.
+- Not checked yet: the update path on macOS (Mozilla's updater replacing
+  files inside the nested bundle), and live pairing with a lab Station.
 
 ## Extension update manifest (updates.json)
 

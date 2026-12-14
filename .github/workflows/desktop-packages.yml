@@ -1,7 +1,8 @@
 name: Desktop packages
 
 # Builds installable OceanMail Desktop development-preview packages for
-# Linux (tar.gz, per-user) and Windows (setup.exe, portable zip) and smoke-tests
+# Linux (tar.gz, per-user), Windows (setup.exe, portable zip) and macOS
+# (zip with a per-user app bundle, #125) and smoke-tests
 # each one by installing it, launching it headless, checking that the bundled
 # extension is active in the OceanMail-only profile and that no stock
 # Thunderbird state was created, then uninstalling. Packages are workflow
@@ -105,6 +106,99 @@ jobs:
           name: oceanmail-desktop-linux-x86_64
           path: |
             desktop/dist/*.tar.gz
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - run: brew install librsvg
+      - name: Show Mozilla's published checksum for the pinned macOS base
+        run: curl -fsSL https://ftp.mozilla.org/pub/thunderbird/releases/153.9.0esr/SHA256SUMS | grep -F "mac/en-US/Thunderbird 153.9.0esr.dmg"
+      - run: packaging/build-macos.sh
+        env:
+          OCEANMAIL_BUILD: ${{ github.run_number }}
+      - name: Smoke test (per-user install, headless launch, screenshot, uninstall)
+        run: |
+          mkdir -p /tmp/om && ditto -x -k dist/OceanMail-Desktop-*-macos.zip /tmp/om
+          "/tmp/om/OceanMail Desktop/install.sh"
+          APP="$HOME/Applications/OceanMail Desktop.app"
+          RES="$APP/Contents/Resources"
+          test -x "$APP/Contents/MacOS/oceanmail-desktop"
+          test -f "$RES/oceanmail.icns"
+          plutil -lint "$APP/Contents/Info.plist"
+          test "$(plutil -extract CFBundleExecutable raw "$APP/Contents/Info.plist")" = oceanmail-desktop
+          test -x "$RES/Thunderbird.app/Contents/MacOS/thunderbird"
+          # ADR-018: Mozilla's updater stays and the policy points it at OceanMail.
+          test -d "$RES/Thunderbird.app/Contents/MacOS/updater.app"
+          grep -q '"AppUpdateURL": "https://updates.oceanmail.fyi/' "$RES/Thunderbird.app/Contents/Resources/distribution/policies.json"
+          if grep -q DisableAppUpdate "$RES/Thunderbird.app/Contents/Resources/distribution/policies.json"; then exit 1; fi
+          test -w "$RES/Thunderbird.app"
+          test -f "$RES/oceanmail-app.ini"
+          # The bundle seal is expected to fail (distribution/ was added);
+          # the Mach-O signature of Mozilla's binary is expected to hold.
+          codesign --verify --deep --strict "$RES/Thunderbird.app" && echo "INFO Thunderbird.app bundle seal still valid" || echo "INFO Thunderbird.app bundle seal broken by distribution/ (expected, see packaging/README.md)"
+          codesign --verify --no-strict "$RES/Thunderbird.app/Contents/MacOS/thunderbird" && echo "PASS Mozilla's thunderbird binary signature valid"
+          # #126: stock Thunderbird folders that already exist on the runner
+          # are not counted; only ones the launches below create.
+          tb_before=$(ls -d "$HOME/Library/Thunderbird" "$HOME/Library/Caches/Thunderbird" 2>/dev/null || true)
+          "$APP/Contents/MacOS/oceanmail-desktop" --headless &
+          sleep 75
+          pkill -f "[O]ceanMail Desktop.app/Contents/Resources/Thunderbird.app" || true
+          sleep 3
+          node packaging/smoke-check.mjs "$HOME/Library/Application Support/OceanMail Desktop/Profile"
+          # Screenshot of a real window for visual review.
+          "$APP/Contents/MacOS/oceanmail-desktop" &
+          sleep 45
+          screencapture -x /tmp/oceanmail-macos.png || true
+          pkill -f "[O]ceanMail Desktop.app/Contents/Resources/Thunderbird.app" || true
+          sleep 3
+          if [ -f /tmp/oceanmail-macos.png ]; then
+            sips -Z 960 -s format jpeg -s formatOptions 70 /tmp/oceanmail-macos.png --out /tmp/oceanmail-macos-small.jpg > /dev/null
+            echo "SCREENSHOT-BASE64-BEGIN"; base64 -i /tmp/oceanmail-macos-small.jpg; echo "SCREENSHOT-BASE64-END"
+          fi
+          # After both launches: Gecko's app data (crash-report and ping
+          # markers) must be in OceanMail's folders, never in stock
+          # Thunderbird's (#126).
+          for d in "$HOME/Library/Thunderbird" "$HOME/Library/Caches/Thunderbird"; do
+            if [ -e "$d" ] && ! printf '%s\n' "$tb_before" | grep -qxF "$d"; then
+              echo "::error::stock Thunderbird directory $d was created"; find "$d" | head -20
+              exit 1
+            fi
+          done
+          echo "PASS no ~/Library/Thunderbird or ~/Library/Caches/Thunderbird created"
+          for d in "$HOME/Library/Application Support/OceanMail Desktop" "$HOME/Library/OceanMail Desktop" "$HOME/Library/Caches/OceanMail Desktop"; do
+            echo "OceanMail Gecko folder $d:"
+            if [ -e "$d" ]; then find "$d" -maxdepth 2 | head -40; else echo "(not created)"; fi
+          done
+          "$RES/uninstall.sh"
+          test ! -e "$APP"
+          test -d "$HOME/Library/Application Support/OceanMail Desktop/Profile"
+          "/tmp/om/OceanMail Desktop/uninstall.sh" --purge
+          test ! -e "$HOME/Library/Application Support/OceanMail Desktop"
+          test ! -e "$HOME/Library/OceanMail Desktop"
+          test ! -e "$HOME/Library/Caches/OceanMail Desktop"
+          echo "PASS install / launch / uninstall"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screenshot-macos
+          path: /tmp/oceanmail-macos.png
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: oceanmail-desktop-macos
+          path: |
+            desktop/dist/*-macos.zip
           if-no-files-found: error
 
   windows-build:

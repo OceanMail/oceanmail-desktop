@@ -495,26 +495,61 @@ test("Saved marker: a created folder the server placed below the root keeps its 
   assert.equal(calls.foldersCreate.length, 1);
 });
 
-test("recordAccountOrigins: created, created-legacy or reused, and the first answer stands", async () => {
+test("recordAccountOrigins: created, created-legacy or reused on the first marker-aware start, and the first answer stands", async () => {
   const { mod, storage } = await savedMarkerFixture({ accounts: [] });
   const first = await mod.recordAccountOrigins(
+    [
+      { accountId: "a", created: true },
+      { accountId: "b", created: false },
+      { accountId: "c", created: false }
+    ],
+    { priorOceanMailRun: true }
+  );
+  assert.deepEqual(first, { a: "created", b: "created-legacy", c: "created-legacy" });
+  const later = await mod.recordAccountOrigins(
+    [
+      { accountId: "a", created: false },
+      { accountId: "b", created: false },
+      { accountId: "c", created: false },
+      { accountId: "d", created: true }
+    ],
+    { priorOceanMailRun: true }
+  );
+  assert.deepEqual(later, { a: "created", b: "created-legacy", c: "created-legacy", d: "created" });
+  assert.deepEqual(storage.oceanmailAccountOrigins, later);
+});
+
+test("recordAccountOrigins: without prior-run evidence on the first marker-aware start, created:false is reused", async () => {
+  const { mod } = await savedMarkerFixture({ accounts: [] });
+  const origins = await mod.recordAccountOrigins(
     [
       { accountId: "a", created: true },
       { accountId: "b", created: false }
     ],
     { priorOceanMailRun: false }
   );
-  assert.deepEqual(first, { a: "created", b: "reused" });
-  const later = await mod.recordAccountOrigins(
+  assert.deepEqual(origins, { a: "created", b: "reused" });
+});
+
+test("recordAccountOrigins: once the record exists, a newly seen created:false account is reused, not created-legacy (#97 N1)", async () => {
+  const { mod, storage } = await savedMarkerFixture({ accounts: [] });
+  storage.oceanmailAccountOrigins = { a: "created" };
+  // A later start: OceanMail has run here before, so priorOceanMailRun is
+  // true, but the account was the user's own before OceanMail looked for it.
+  const origins = await mod.recordAccountOrigins(
     [
       { accountId: "a", created: false },
-      { accountId: "b", created: false },
-      { accountId: "c", created: false }
+      { accountId: "e", created: false }
     ],
     { priorOceanMailRun: true }
   );
-  assert.deepEqual(later, { a: "created", b: "reused", c: "created-legacy" });
-  assert.deepEqual(storage.oceanmailAccountOrigins, later);
+  assert.deepEqual(origins, { a: "created", e: "reused" });
+  assert.deepEqual(storage.oceanmailAccountOrigins, { a: "created", e: "reused" });
+
+  // Also when the prior-run state could not be read on that start: the
+  // record alone decides.
+  const unknown = await mod.recordAccountOrigins([{ accountId: "f", created: false }], { priorOceanMailRun: null });
+  assert.equal(unknown.f, "reused");
 });
 
 test("recordAccountOrigins: when prior-run state is unknown, created:false accounts get no origin", async () => {

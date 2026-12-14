@@ -71,6 +71,13 @@ export function mountStationView(container, { statusClient } = {}) {
   checkBtn.addEventListener("click", async () => {
     const baseUrl = baseUrlInput.value.trim().replace(/\/$/, "");
     const generation = ++requestGeneration;
+    // The only loopback address OceanMail can be allowed to reach is
+    // 127.0.0.1 (#111), so localhost and [::1] would read as a Station that
+    // is down. Say what to type instead, without asking or fetching.
+    if (isLoopbackAlias(baseUrl)) {
+      resultEl.textContent = LOOPBACK_ALIAS_MESSAGE;
+      return;
+    }
     resultEl.textContent = "Checking...";
     // Loopback is an optional permission (#111). Asked for here, inside the
     // click, before anything asynchronous, because the prompt needs the
@@ -104,6 +111,21 @@ export function mountStationView(container, { statusClient } = {}) {
 export const LOOPBACK_REFUSED_MESSAGE =
   "Not checked: access to this computer's loopback address was not allowed. " +
   "OceanMail asks for it only for this development check; allow it to check a local Station.";
+
+export const LOOPBACK_ALIAS_MESSAGE =
+  "Not checked: use 127.0.0.1 for a Station on this computer, for example " +
+  "http://127.0.0.1:8080. OceanMail can be allowed to reach only that loopback " +
+  "address, so localhost and [::1] are not checked.";
+
+// localhost (any case, with or without a trailing dot, or a name under it)
+// and the IPv6 loopback [::1]. URL parsing lowercases the host and writes
+// [0:0:0:0:0:0:0:1] as [::1].
+function isLoopbackAlias(baseUrl) {
+  let host;
+  try { host = new URL(baseUrl).hostname; } catch { return false; }
+  host = host.replace(/\.$/, "");
+  return host === "localhost" || host.endsWith(".localhost") || host === "[::1]";
+}
 
 function isLoopback(baseUrl) {
   try { return new URL(baseUrl).hostname === "127.0.0.1"; } catch { return false; }

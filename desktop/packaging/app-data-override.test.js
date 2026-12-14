@@ -75,6 +75,13 @@ test("Windows uninstall removes the override file", () => {
   assert.match(uninstall, /Delete "\$INSTDIR\\oceanmail-app\.ini"/);
 });
 
+// The next three tests run the real Linux shell scripts. They need a Linux
+// shell and GNU readlink: on macOS `readlink -f` resolves the temp folder's
+// /var symlink to /private/var, and on Windows a #!/bin/sh script cannot be
+// spawned. The packaging is Linux-only, so off Linux they skip visibly; the
+// static checks above run on every platform.
+const LINUX_ONLY = "Linux packaging; runs on Linux";
+
 // Runs the real Linux launcher from a temporary install folder whose
 // thunderbird/thunderbird is a stub that records its arguments and the
 // MOZ_* environment instead of starting Gecko.
@@ -103,6 +110,10 @@ function runLauncher({ app, home }, args = []) {
 }
 
 test("Linux launcher passes -override <install dir>/oceanmail-app.ini and exports MOZ_LEGACY_HOME=1", (t) => {
+  if (process.platform !== "linux") {
+    t.skip(LINUX_ONLY);
+    return;
+  }
   const install = fakeLinuxInstall();
   t.after(() => rmSync(install.root, { recursive: true, force: true }));
   const result = runLauncher(install, ["--headless"]);
@@ -119,6 +130,10 @@ test("Linux launcher passes -override <install dir>/oceanmail-app.ini and export
 });
 
 test("Linux launcher with no override file stops with an error and starts nothing", (t) => {
+  if (process.platform !== "linux") {
+    t.skip(LINUX_ONLY);
+    return;
+  }
   const install = fakeLinuxInstall({ withOverride: false });
   t.after(() => rmSync(install.root, { recursive: true, force: true }));
   const result = runLauncher(install);
@@ -129,6 +144,10 @@ test("Linux launcher with no override file stops with an error and starts nothin
 });
 
 test("Linux uninstall --purge removes ~/.oceanmail-desktop and its cache; plain uninstall keeps it and the profile", (t) => {
+  if (process.platform !== "linux") {
+    t.skip(LINUX_ONLY);
+    return;
+  }
   const root = mkdtempSync(join(tmpdir(), "om-126-un-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const home = join(root, "home");

@@ -143,7 +143,9 @@ Tests: `packaging/make-update-xml.test.js`, against
   two when cleaning up. A restart keeps the override: Gecko puts `-override`
   back into the restart and updater command (`nsAppRunner.cpp`), read from the
   source, not yet run. Not proved: the Wayland app id from `RemotingName`.
-  Windows uninstall keeps `%APPDATA%\OceanMail\Desktop`; Linux
+  Windows uninstall leaves `%APPDATA%\OceanMail\Desktop` behind (Gecko's
+  markers and profile bookkeeping, no mail; delete it by hand if wanted),
+  like the profile it keeps; Linux
   `uninstall.sh --purge` removes `~/.oceanmail-desktop` and
   `~/.cache/oceanmail-desktop`.
 - Window titles, About dialog and process name still say Thunderbird.

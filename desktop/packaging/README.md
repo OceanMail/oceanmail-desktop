@@ -85,6 +85,14 @@ Profiles: Linux `~/.local/share/oceanmail-desktop/profile`, Windows
 - The Dock and menu bar show Thunderbird's name and icon while it runs,
   because the running process is Mozilla's `Thunderbird.app`. The launcher
   bundle's icon and name apply only in Finder and Launchpad.
+- Gecko's folders, as observed in CI (macos-15): app data in
+  `~/Library/OceanMail Desktop` (`Crash Reports/`, `Pending Pings/`), cache
+  in `~/Library/Caches/OceanMail Desktop`; no `~/Library/Thunderbird`.
+- First CI run (macos-15): the window opens with the OceanMail theme, and
+  macOS asks for **Contacts** access, from Thunderbird's built-in macOS
+  address book. Not yet fixed. The headless run didn't show lab-account
+  provisioning in `prefs.js` within 75 s, though Linux does; the extension
+  and theme were active.
 - Not checked yet: the update path on macOS (Mozilla's updater replacing
   files inside the nested bundle), and live pairing with a lab Station.
 

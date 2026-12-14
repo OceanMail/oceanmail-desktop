@@ -27,11 +27,13 @@ const INPUT = Object.freeze({
 
 // Strict reader for the subset update.xml uses: an XML declaration, then
 // elements with double-quoted attributes, no text content. Throws on
-// anything else, including unbalanced or misnested tags.
+// anything else, including unbalanced or misnested tags and a bare "&" that
+// does not start one of XML's predefined entities.
 function readUpdateXml(text) {
   const decl = '<?xml version="1.0"?>';
   assert.ok(text.startsWith(decl), "starts with the XML declaration");
-  const tag = /<(\/?)([A-Za-z]+)((?:\s+[A-Za-z]+="[^"<]*")*)\s*(\/?)>/y;
+  const value = '(?:[^"<&]|&(?:amp|quot|lt|gt|apos);)*';
+  const tag = new RegExp(`<(\\/?)([A-Za-z]+)((?:\\s+[A-Za-z]+="${value}")*)\\s*(\\/?)>`, "y");
   const stack = [{ name: "#document", attrs: {}, children: [] }];
   let i = decl.length;
   while (i < text.length) {
@@ -50,7 +52,8 @@ function readUpdateXml(text) {
     const attrs = {};
     for (const [, k, v] of rawAttrs.matchAll(/([A-Za-z]+)="([^"]*)"/g)) {
       if (k in attrs) throw new Error(`duplicate attribute ${k}`);
-      attrs[k] = v.replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+      attrs[k] = v.replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+        .replace(/&amp;/g, "&");
     }
     const el = { name, attrs, children: [] };
     stack.at(-1).children.push(el);
@@ -124,9 +127,21 @@ test("refuses a build other than the pinned ESR, a downgrade and bad versions", 
 test("refuses a missing complete MAR, size 0, a bad hash and a non-HTTPS URL", () => {
   assert.throws(() => buildUpdateXml({ ...INPUT, complete: undefined }), /complete MAR is required/);
   assert.throws(() => buildUpdateXml({ ...INPUT, complete: { ...INPUT.complete, size: 0 } }), /positive/);
+  for (const size of ["0x10", "1e3", " 16", "16 ", "+16", "016", "1.5", "-1", "", 1.5]) {
+    assert.throws(() => buildUpdateXml({ ...INPUT, complete: { ...INPUT.complete, size } }), /decimal digits/,
+      JSON.stringify(size));
+  }
+  assert.ok(buildUpdateXml({ ...INPUT, complete: { ...INPUT.complete, size: "16" } }).includes('size="16"'));
   assert.throws(() => buildUpdateXml({ ...INPUT, partial: { ...INPUT.partial, sha512: "b".repeat(64) } }), /128 hex/);
   assert.throws(() => buildUpdateXml({ ...INPUT, complete: { ...INPUT.complete, url: "http://x/a.mar" } }), /HTTPS/);
   assert.throws(() => buildUpdateXml({ ...INPUT, detailsURL: "ftp://x/" }), /HTTPS/);
+});
+
+test("the XML reader refuses a bare & and takes escaped ones", () => {
+  const doc = (v) => `<?xml version="1.0"?>\n<updates x="${v}"/>\n`;
+  assert.throws(() => readUpdateXml(doc("a&b")), /not a tag/);
+  assert.throws(() => readUpdateXml(doc("a&amp")), /not a tag/);
+  assert.equal(readUpdateXml(doc("a&amp;b&quot;")).attrs.x, 'a&b"');
 });
 
 test("attribute values are escaped, so a URL cannot break the XML", () => {
@@ -145,6 +160,9 @@ test("the pin is read from scripts/fetch-thunderbird.sh", () => {
 test("CLI flags: a MAR's three flags go together", () => {
   assert.throws(() => parseArgs(["--complete-url", "https://x/a.mar"]), /go together/);
   assert.throws(() => parseArgs(["--nope", "1"]), /unknown/);
+  // A repeated flag is refused, not silently won by the last one.
+  assert.throws(() => parseArgs(["--to", "153.9.0esr", "--to", "153.10.0esr"]), /more than once/);
+  assert.throws(() => parseArgs(["--complete-size", "1", "--complete-size", "2"]), /more than once/);
 });
 
 test("CLI writes update.xml for the pinned ESR and exits 1 on a refused input", () => {

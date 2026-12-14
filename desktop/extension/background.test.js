@@ -873,6 +873,156 @@ test("Compose estimate: another account's compose gets no badge and the plain Im
   assert.ok(state.badges.every((badge) => badge.text === ""));
 });
 
+// One To recipient (#101, owner decision D1): for an OceanMail account a send
+// with several To recipients keeps the first in To, moves the rest to Cc,
+// is stopped, and opens a window that says so. Cc and Bcc have no limit.
+test("one To: one or no To recipient changes nothing", async () => {
+  installBrowserMock({ existingAccounts: [] });
+  const { limitToOneRecipient } = await freshImport();
+  assert.equal(limitToOneRecipient({ to: ["a@station.test"], cc: ["c@x.test"] }), null);
+  assert.equal(limitToOneRecipient({ to: [], cc: ["c@x.test"] }), null);
+  assert.equal(limitToOneRecipient({}), null);
+  assert.equal(limitToOneRecipient({ to: ['"Doe, Jane" <jane@station.test>'] }), null);
+  assert.equal(limitToOneRecipient({ to: [{ id: "c1", type: "contact" }] }), null);
+});
+
+test("one To: a second To address moves to the end of Cc", async () => {
+  installBrowserMock({ existingAccounts: [] });
+  const { limitToOneRecipient } = await freshImport();
+  assert.deepEqual(limitToOneRecipient({ to: ["a@station.test", "B <b@station.test>"], cc: ["c@x.test"] }), {
+    to: ["a@station.test"],
+    cc: ["c@x.test", "B <b@station.test>"],
+    moved: ["B <b@station.test>"]
+  });
+});
+
+test("one To: many To addresses keep their order in Cc; one already in Cc or To is not added twice", async () => {
+  installBrowserMock({ existingAccounts: [] });
+  const { limitToOneRecipient } = await freshImport();
+  const result = limitToOneRecipient({
+    to: ["a@s.test", "b@s.test", "C <C@S.test>", "d@s.test", "e@s.test", "A <A@s.test>"],
+    cc: ["c@s.test", "f@s.test"]
+  });
+  assert.deepEqual(result.to, ["a@s.test"]);
+  assert.deepEqual(result.cc, ["c@s.test", "f@s.test", "b@s.test", "d@s.test", "e@s.test"]);
+  assert.deepEqual(result.moved, ["b@s.test", "C <C@S.test>", "d@s.test", "e@s.test", "A <A@s.test>"]);
+  assert.ok(!("bcc" in result), "Bcc is not part of the result");
+});
+
+test("one To: a string with several addresses counts each; a quoted comma does not split", async () => {
+  installBrowserMock({ existingAccounts: [] });
+  const { limitToOneRecipient, splitRecipientString } = await freshImport();
+  assert.deepEqual(splitRecipientString('"Doe, Jane" <jane@s.test>, b@s.test ,, "x \\" , y" <x@s.test>'), [
+    '"Doe, Jane" <jane@s.test>',
+    "b@s.test",
+    '"x \\" , y" <x@s.test>'
+  ]);
+  assert.deepEqual(limitToOneRecipient({ to: "a@s.test, b@s.test", cc: "c@s.test" }), {
+    to: ["a@s.test"],
+    cc: ["c@s.test", "b@s.test"],
+    moved: ["b@s.test"]
+  });
+});
+
+test("one To: a mailing list is never the one To recipient", async () => {
+  installBrowserMock({ existingAccounts: [] });
+  const { limitToOneRecipient } = await freshImport();
+  const list = { id: "l1", type: "mailingList" };
+  const contact = { id: "c1", type: "contact" };
+  assert.deepEqual(limitToOneRecipient({ to: [list, contact] }), { to: [contact], cc: [list], moved: [list] });
+  assert.deepEqual(limitToOneRecipient({ to: [list] }), { to: [], cc: [list], moved: [list] });
+});
+
+function installOneToMock({ identityAccountId = "acct-ship@station.test", setFails = false } = {}) {
+  installBrowserMock({ existingAccounts: [] });
+  const state = { set: [], windows: [], beforeSend: null };
+  globalThis.browser.compose.setComposeDetails = async (tabId, details) => {
+    if (setFails) throw new Error("tab gone");
+    state.set.push({ tabId, ...details });
+  };
+  globalThis.browser.compose.onBeforeSend = { addListener(fn) { state.beforeSend = fn; } };
+  globalThis.browser.identities = { async get(id) { return { id, accountId: identityAccountId }; } };
+  globalThis.browser.windows = { async create(arg) { state.windows.push(arg); return { id: 3 }; } };
+  globalThis.browser.runtime.getURL = (path) => `moz-extension://oceanmail/${path}`;
+  return state;
+}
+
+function noticeParams(window) {
+  const url = new URL(window.url);
+  assert.equal(url.pathname, "/compose-notice/one-to.html");
+  return url.searchParams;
+}
+
+test("one To: sending from an OceanMail account with two To moves one to Cc, stops the send and explains", async () => {
+  const state = installOneToMock();
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+  assert.equal(state.beforeSend, mod.enforceOneToRecipient, "registered on compose.onBeforeSend");
+
+  const result = await state.beforeSend(
+    { id: 7 },
+    { identityId: "id-1", to: ["a@station.test", "b@station.test"], cc: [], bcc: ["hidden@station.test"] }
+  );
+  assert.deepEqual(result, { cancel: true });
+  assert.deepEqual(state.set, [{ tabId: 7, to: ["a@station.test"], cc: ["b@station.test"] }]);
+  assert.ok(!("bcc" in state.set[0]), "Bcc is not changed");
+  assert.equal(state.windows.length, 1);
+  assert.equal(state.windows[0].type, "popup");
+  const params = noticeParams(state.windows[0]);
+  assert.deepEqual(params.getAll("moved"), ["b@station.test"]);
+  assert.equal(params.get("result"), null);
+});
+
+test("one To: many To addresses all move to Cc and the notice lists each", async () => {
+  const state = installOneToMock();
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+  const to = ["a@s.test", "b@s.test", "c@s.test", "d@s.test", "e@s.test"];
+  const result = await state.beforeSend({ id: 7 }, { identityId: "id-1", to, cc: ["x@s.test"], bcc: [] });
+  assert.deepEqual(result, { cancel: true });
+  assert.deepEqual(state.set, [{ tabId: 7, to: ["a@s.test"], cc: ["x@s.test", "b@s.test", "c@s.test", "d@s.test", "e@s.test"] }]);
+  assert.deepEqual(noticeParams(state.windows[0]).getAll("moved"), ["b@s.test", "c@s.test", "d@s.test", "e@s.test"]);
+});
+
+test("one To: one To recipient with any Cc and Bcc sends unchanged", async () => {
+  const state = installOneToMock();
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+  const many = Array.from({ length: 30 }, (_, i) => `r${i}@s.test`);
+  const result = await state.beforeSend({ id: 7 }, { identityId: "id-1", to: ["a@s.test"], cc: many, bcc: many });
+  assert.equal(result, undefined);
+  assert.deepEqual(state.set, []);
+  assert.deepEqual(state.windows, []);
+});
+
+test("one To: another account's compose is left alone, however many To", async () => {
+  const state = installOneToMock({ identityAccountId: "acct-gmail" });
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+  const result = await state.beforeSend({ id: 7 }, { identityId: "id-1", to: ["a@x.test", "b@x.test", "c@x.test"] });
+  assert.equal(result, undefined);
+  assert.deepEqual(state.set, []);
+  assert.deepEqual(state.windows, []);
+});
+
+test("one To: if the recipients cannot be moved, the send is still stopped and the notice says so", async () => {
+  const state = installOneToMock({ setFails: true });
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+  const quiet = console.error;
+  console.error = () => {};
+  let result;
+  try {
+    result = await state.beforeSend({ id: 7 }, { identityId: "id-1", to: ["a@s.test", "b@s.test"] });
+  } finally {
+    console.error = quiet;
+  }
+  assert.deepEqual(result, { cancel: true });
+  const params = noticeParams(state.windows[0]);
+  assert.equal(params.get("result"), "not-moved");
+  assert.deepEqual(params.getAll("moved"), ["b@s.test"]);
+});
+
 // DT-13 (UI-55, UI-58): background work never steals focus. The periodic
 // Mail folder sync (every 10 s) and the compose estimate refresh (every 2 s)
 // run while the user is working elsewhere, so they must make no focus() call,

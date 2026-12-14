@@ -328,3 +328,27 @@ test("Station evidence with Important-like fields maps to the same row, with Imp
     assert.equal(mapped.transportClass, "unclassified");
   }
 });
+
+// #13 / #82: a row from the Station's account Sent read never takes
+// Important, a transport class or a stronger state from fields on the message.
+// The parser drops unknown fields (station/status-parse.js); this pins the
+// mapping too, in case one ever reaches it.
+test("account Sent rows from the Station keep Important unknown and the class unclassified, whatever the message carries", async () => {
+  const { mapAccountSentMessageToRow } = await import("./sent-status-model.js");
+  const { normalizeImportance } = await import("../lib/importance.js");
+  const base = {
+    observation_id: "o1", message_id: "<m@a.test>",
+    strongest_recorded_step: "left_postfix_queue", currently_present_in_postfix: false
+  };
+  const plain = mapAccountSentMessageToRow(base);
+  const loud = mapAccountSentMessageToRow({
+    ...base, important: true, priority: "highest", transport_class: "emergency", state: "delivered",
+    confirmed_receipt_at_unix: 1700000000
+  });
+  assert.deepEqual(loud, plain);
+  assert.equal(loud.important, null);
+  assert.equal(normalizeImportance(loud).state, "unknown");
+  assert.equal(loud.transportClass, "unclassified");
+  assert.equal(loud.state, "left_local_queue");
+  assert.equal(loud.confirmedReceiptAtUnix, null);
+});

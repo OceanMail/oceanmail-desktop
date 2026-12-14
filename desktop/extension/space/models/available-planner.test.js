@@ -426,3 +426,32 @@ test("DT-04: selection order is transfer order, and clearing one renumbers the r
   const numbers = orders().filter((order) => order !== null).sort((x, y) => x - y);
   assert.deepEqual(numbers, [1, 2, 3]);
 });
+
+// #13: Important never changes accounting either: the same selections give the
+// same byte totals, budget and credit figures, and the same refusals, whatever
+// Important says on the rows. The ordering test above covers order only.
+test("Important metadata never changes Available accounting: totals, budget, credit and refusals", () => {
+  const rows = (important) => baseRows().map((row) => ({ ...row, important }));
+  const run = (important) => {
+    // A budget that fits m1's body but not m2's too, so a refusal is part of
+    // the script.
+    const p = createAvailablePlanner({
+      rows: rows(important),
+      budget: { includedRemainingBytes: 500, availableCreditBytes: 1000 }
+    });
+    const steps = [];
+    steps.push(p.toggleBodySelect("m1"));
+    steps.push(p.toggleBodySelect("m2"));
+    steps.push(p.aggregate());
+    p.approveCredit();
+    steps.push(p.toggleBodySelect("m2"));
+    steps.push(p.aggregate());
+    steps.push(p.getOrderedSelection());
+    return steps;
+  };
+  const plain = run(false);
+  assert.equal(plain[1].ok, false, "the script includes a budget refusal");
+  for (const important of [true, null, undefined]) {
+    assert.deepEqual(run(important), plain, `important: ${important}`);
+  }
+});

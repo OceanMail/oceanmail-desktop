@@ -1,6 +1,6 @@
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { createLabAuthClient } from "./station-client.js";
+import { createLabAuthClient, requestLoopbackPermission, LOOPBACK_PERMISSION } from "./station-client.js";
 
 const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; });
@@ -151,4 +151,98 @@ test("context accepts the vessel-wide outbound_evidence_read permission", async 
   value.permissions = ["auth_context_read", "outbound_evidence_read"];
   respond(value);
   assert.deepEqual((await createLabAuthClient(config).context()).permissions, value.permissions);
+});
+
+// #111: loopback is an optional host permission, asked for on the developer's opt-in.
+const LOOPBACK = "http://127.0.0.1/*";
+function permissionsApi({ granted = true, requestAnswer = true, containsThrows = false } = {}) {
+  const calls = { contains: [], request: [] };
+  return {
+    calls,
+    contains: async (query) => {
+      calls.contains.push(query);
+      if (containsThrows) throw new Error("no");
+      return granted;
+    },
+    request: (query) => {
+      calls.request.push(query);
+      return typeof requestAnswer === "function" ? requestAnswer() : Promise.resolve(requestAnswer);
+    }
+  };
+}
+
+test("manifest holds loopback only as an optional host permission (#111)", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8"));
+  assert.equal((manifest.host_permissions ?? []).includes(LOOPBACK), false);
+  assert.ok(manifest.optional_host_permissions.includes(LOOPBACK));
+  assert.ok(manifest.optional_host_permissions.includes("https://*/*"), "pairing's optional pattern stays");
+  assert.deepEqual([...LOOPBACK_PERMISSION.origins], [LOOPBACK]);
+});
+
+test("with the loopback permission granted, reads check it and then fetch", async () => {
+  const api = permissionsApi({ granted: true });
+  let fetched = 0;
+  globalThis.fetch = async () => { fetched += 1; return { ok: true, status: 200, json: async () => context() }; };
+  await createLabAuthClient({ ...config, permissions: api }).context();
+  assert.equal(fetched, 1);
+  assert.deepEqual(api.calls.contains, [{ origins: [LOOPBACK] }]);
+  assert.equal(api.calls.request.length, 0, "a read never prompts");
+});
+
+test("without the loopback permission every read fails clearly and never fetches", async () => {
+  globalThis.fetch = () => { assert.fail("must not fetch"); };
+  for (const api of [permissionsApi({ granted: false }), permissionsApi({ containsThrows: true })]) {
+    const client = createLabAuthClient({ ...config, permissions: api });
+    for (const read of [
+      () => client.context(), () => client.accountContext("account-a"), () => client.link(),
+      () => client.linkAttempts({ limit: 5 }), () => client.messageEvidenceByMessageId("<m@x>")
+    ]) {
+      await assert.rejects(read(), (err) => {
+        assert.equal(err.code, "loopback_permission_required");
+        assert.match(err.message, /loopback_permission_required/);
+        return true;
+      });
+    }
+  }
+});
+
+test("the client defaults to the extension's permissions API", async () => {
+  const api = permissionsApi({ granted: false });
+  const saved = { browser: globalThis.browser, messenger: globalThis.messenger };
+  globalThis.fetch = () => { assert.fail("must not fetch"); };
+  try {
+    globalThis.messenger = { permissions: api };
+    await assert.rejects(createLabAuthClient(config).context(), { code: "loopback_permission_required" });
+    delete globalThis.messenger;
+    globalThis.browser = { permissions: api };
+    await assert.rejects(createLabAuthClient(config).link(), { code: "loopback_permission_required" });
+    assert.equal(api.calls.contains.length, 2);
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete globalThis[key]; else globalThis[key] = value;
+    }
+  }
+});
+
+test("requestLoopbackPermission asks synchronously and resolves when granted", async () => {
+  const api = permissionsApi({ requestAnswer: true });
+  const pending = requestLoopbackPermission(api);
+  assert.deepEqual(api.calls.request, [{ origins: [LOOPBACK] }], "request() starts inside the gesture");
+  await pending;
+  const client = createLabAuthClient({ ...config, permissions: api });
+  await client.requestLoopbackPermission();
+  assert.equal(api.calls.request.length, 2);
+});
+
+test("requestLoopbackPermission fails clearly when refused or unavailable", async () => {
+  await assert.rejects(requestLoopbackPermission(permissionsApi({ requestAnswer: false })),
+    { code: "loopback_permission_refused" });
+  await assert.rejects(requestLoopbackPermission(permissionsApi({ requestAnswer: () => Promise.reject(new Error("gesture")) })),
+    { code: "loopback_permission_unavailable" });
+  await assert.rejects(requestLoopbackPermission(permissionsApi({ requestAnswer: () => { throw new Error("sync"); } })),
+    { code: "loopback_permission_unavailable" });
+  await assert.rejects(requestLoopbackPermission(null), { code: "loopback_permission_unavailable" });
+  await assert.rejects(createLabAuthClient({ ...config, permissions: null }).requestLoopbackPermission(),
+    { code: "loopback_permission_unavailable" });
 });

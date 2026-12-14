@@ -1,6 +1,6 @@
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { mountStationView } from "./station-view.js";
+import { mountStationView, LOOPBACK_REFUSED_MESSAGE } from "./station-view.js";
 
 // Same stale-render race class PR #1 fixed in dashboard-view.js/watch-view.js,
 // but here it is entirely internal to the check-connection click handler
@@ -286,4 +286,49 @@ test("a Station refusal after a good read shows the refusal only", async () => {
   await click();
   assert.equal(container.querySelector("#station-link-result").textContent,
     "This credential lacks the required Station permission (403).");
+});
+
+// #111: the development check asks for the optional loopback permission in the click.
+function withPermissions(api, fn) {
+  const saved = globalThis.browser;
+  globalThis.browser = { permissions: api };
+  return Promise.resolve(fn()).finally(() => {
+    if (saved === undefined) delete globalThis.browser; else globalThis.browser = saved;
+  });
+}
+
+test("development check stops with a clear message when loopback access is refused", async () => {
+  const requests = [];
+  await withPermissions({ request: (query) => { requests.push(query); return Promise.resolve(false); } }, async () => {
+    const { checkBtn, resultEl } = mount();
+    globalThis.fetch = () => { assert.fail("must not fetch"); };
+    const click = checkBtn.listeners.click();
+    assert.deepEqual(requests, [{ origins: ["http://127.0.0.1/*"] }], "asked inside the click");
+    await click;
+    assert.equal(resultEl.textContent, LOOPBACK_REFUSED_MESSAGE);
+  });
+});
+
+test("development check reads health once loopback access is granted", async () => {
+  await withPermissions({ request: () => Promise.resolve(true) }, async () => {
+    const { checkBtn, resultEl } = mount();
+    globalThis.fetch = async (url) => {
+      assert.equal(url, "http://127.0.0.1:8080/api/v1/health");
+      return { ok: true, status: 200, json: async () => ({ status: "ok" }) };
+    };
+    await checkBtn.listeners.click();
+    assert.match(resultEl.textContent, /"status": "ok"/);
+  });
+});
+
+test("development check does not ask for loopback access for another address", async () => {
+  await withPermissions({ request: () => assert.fail("must not ask") }, async () => {
+    globalThis.document = { createElement: (tag) => new Element(tag) };
+    const container = new Element("main");
+    mountStationView(container);
+    container.querySelector("#station-base-url").value = "http://192.168.1.5:8080";
+    globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ status: "ok" }) });
+    await container.querySelector("#station-check-btn").listeners.click();
+    assert.match(container.querySelector("#station-result").textContent, /"status": "ok"/);
+  });
 });

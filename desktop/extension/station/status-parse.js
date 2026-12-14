@@ -191,6 +191,34 @@ export function parseOutboundQueueSummary(value) {
   });
 }
 
+// GET /api/v1/accounts/{account_id}/sent (Station status_api.rs account_sent):
+// one account's own outbound messages, bound by the Postfix policy service at
+// submission (SMTP AUTH). Rows carry no sender, recipients or subject. A
+// response for another account, a step name Desktop does not know, or a step
+// the Station has no recorder for (NO_RECORDER), is rejected rather than
+// shown; a missing step stays null, never inferred.
+const TRAIL_STEP_SET = new Set(TRAIL_STEPS);
+export function parseAccountSent(value, accountId) {
+  if (!isObj(value) || value.source !== "station-sqlite-evidence") fail();
+  if (typeof accountId !== "string" || value.account_id !== accountId) fail();
+  return Object.freeze({
+    account_id: value.account_id,
+    binding_source: str(value.binding_source, 128),
+    messages: Object.freeze(arr(value.messages, 500).map((m) => {
+      if (!isObj(m)) fail();
+      const step = m.strongest_recorded_step;
+      if (step !== null && step !== undefined && (!TRAIL_STEP_SET.has(step) || NO_RECORDER.has(step))) fail();
+      return Object.freeze({
+        observation_id: str(m.observation_id, 512),
+        message_id: optStr(m.message_id, 998),
+        strongest_recorded_step: step ?? null,
+        currently_present_in_postfix: bool(m.currently_present_in_postfix)
+      });
+    })),
+    note: str(value.note)
+  });
+}
+
 export function parseAttempts(value) {
   if (!isObj(value) || value.source !== "station-sqlite-transport-evidence") fail();
   return Object.freeze(arr(value.attempts, 500).map((a) => {

@@ -122,7 +122,9 @@ async function mountPage() {
   } else if (page === "available") {
     mountAvailableView(root, requireAccount());
   } else if (page === "sent") {
-    await mountSentStatusView(root, requireAccount());
+    // #82: the account's own Sent rows come through the paired device
+    // client (the same restored pairing the status bar reads through).
+    await mountSentStatusView(root, requireAccount(), { getClient: statusBarClient });
   } else if (page === "welcome") {
     mountWelcomeView(root, { closePage: closeThisTab });
   } else if (page === "emergency") {

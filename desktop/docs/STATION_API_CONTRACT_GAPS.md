@@ -105,7 +105,8 @@ loopback diagnostics above are mounted there. It serves:
 
 Desktop's paired device client (`extension/station/device-pairing.js`) calls
 pairing, token, `auth/context`, `link`, `link/attempts`,
-`link/outbound-queue/summary` and `messages/evidence` from this set, validated by `extension/station/status-parse.js`,
+`link/outbound-queue/summary`, `messages/evidence` and
+`accounts/{account_id}/sent` (the account's own Sent status, #82) from this set, validated by `extension/station/status-parse.js`,
 which drops sender/recipient addresses. The vessel-wide evidence trail must not
 appear in a user's account-scoped Sent view; that needs the account-scoped
 routes and a recorded submission-account binding (project ADR-013). Queue

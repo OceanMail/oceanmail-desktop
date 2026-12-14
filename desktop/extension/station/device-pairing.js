@@ -18,7 +18,9 @@
 // Station enforces that. Nothing here is authorization: client-side checks
 // only validate what the Station returns.
 
-import { parseAttempts, parseEvidenceTrail, parseLinkSummary, parseOutboundQueueSummary } from "./status-parse.js";
+import {
+  parseAccountSent, parseAttempts, parseEvidenceTrail, parseLinkSummary, parseOutboundQueueSummary
+} from "./status-parse.js";
 
 const CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const CODE_LENGTH = 10;
@@ -202,6 +204,11 @@ function parseDeviceContext(value, expected) {
   });
 }
 
+// Station account_grants.rs valid_account_id: 1-128 of [A-Za-z0-9._+@-].
+export function validAccountId(value) {
+  return typeof value === "string" && /^[A-Za-z0-9._+@-]{1,128}$/.test(value);
+}
+
 // Authenticated Station client for a paired device. Exposes the same
 // read-only methods as the laboratory adapter (link, linkAttempts,
 // messageEvidenceByMessageId), so the Station view can use either, plus
@@ -301,6 +308,18 @@ export function createDeviceClient({ origin, stationId, deviceId, privateKey,
         `/api/v1/messages/evidence?message_id=${encodeURIComponent(messageId)}`,
         parseEvidenceTrail
       );
+    },
+    // Needs the account grant's sent_evidence_read. Only this account's own
+    // messages (bound at SMTP AUTH submission); a response naming another
+    // account is rejected. 403 when this device has no such grant.
+    accountSent: (accountId, { limit } = {}) => {
+      if (!validAccountId(accountId)) return Promise.reject(failure("invalid_argument"));
+      if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1 || limit > 500)) {
+        return Promise.reject(failure("invalid_argument"));
+      }
+      const suffix = limit === undefined ? "" : `?limit=${limit}`;
+      return readStatus(`/api/v1/accounts/${encodeURIComponent(accountId)}/sent${suffix}`,
+        (value) => parseAccountSent(value, accountId));
     },
     forgetToken: () => { token = null; tokenExpires = 0; }
   });

@@ -28,6 +28,12 @@ Profile (your OceanMail mail and settings)
 Uninstalling keeps the profile unless you remove it yourself
 (Linux tarball: ./uninstall.sh --purge).
 
+Thunderbird's own small app-data files (crash-report and ping markers)
+go to an OceanMail folder, not to Thunderbird's:
+- Linux:   ~/.oceanmail-desktop and ~/.cache/oceanmail-desktop
+           (removed by ./uninstall.sh --purge)
+- Windows: %APPDATA%\OceanMail\Desktop
+
 Current preview limits
 ----------------------
 This preview still provisions the development lab accounts

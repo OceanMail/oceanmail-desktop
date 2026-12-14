@@ -11,6 +11,12 @@
  * <install dir>\theme,
  * exactly like desktop/packaging/linux/oceanmail-desktop.
  *
+ * It passes -override <install dir>\oceanmail-app.ini, which moves Gecko's
+ * own app-data folder (crash-report and ping markers) from
+ * %APPDATA%\Thunderbird to %APPDATA%\OceanMail\Desktop (desktop #126). A
+ * missing file stops the start rather than letting those markers land in
+ * stock Thunderbird's folder.
+ *
  * Build: x86_64-w64-mingw32-gcc -municode -mwindows -O2 launcher.c res.o
  *        -lshell32 -lole32 -luuid -o OceanMail.exe
  *
@@ -32,7 +38,7 @@
 #define EXTENSION_ID L"oceanmail@oceanmail.dev"
 #define THEME_ID L"oceanmail-theme@oceanmail.dev"
 
-static wchar_t app_dir[BUF], profile[BUF], path[BUF], target[BUF], cmdline[BUF];
+static wchar_t app_dir[BUF], profile[BUF], path[BUF], target[BUF], override_ini[BUF], cmdline[BUF];
 
 static int write_utf8(const wchar_t *file, const wchar_t *text)
 {
@@ -65,6 +71,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show)
     if (!slash) return fail(L"Unexpected launcher path.");
     *slash = L'\0';
 
+    swprintf(override_ini, BUF, L"%ls\\oceanmail-app.ini", app_dir);
+    DWORD attrs = GetFileAttributesW(override_ini);
+    if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_DIRECTORY))
+        return fail(L"oceanmail-app.ini is missing from the OceanMail Desktop folder. Reinstall OceanMail Desktop.");
+
     DWORD env = GetEnvironmentVariableW(L"OCEANMAIL_PROFILE", profile, BUF);
     if (env == 0 || env >= BUF) {
         PWSTR local = NULL;
@@ -95,8 +106,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show)
     /* Crash reports from an OceanMail build must not go to Mozilla. */
     SetEnvironmentVariableW(L"MOZ_CRASHREPORTER_DISABLE", L"1");
 
+    /* app_dir is the module path as Windows reports it. If OceanMail.exe was
+     * started through an 8.3 short path, thunderbird.exe gets the same short
+     * path here, and Gecko's TaskBarIDs lookup name (from its own module path)
+     * may then not match the long name the installer wrote, so the window
+     * falls back to Thunderbird's taskbar identity (a /D= install concern;
+     * the installer's shortcuts point at the long path). Not normalised here. */
     swprintf(path, BUF, L"%ls\\thunderbird\\thunderbird.exe", app_dir);
-    swprintf(cmdline, BUF, L"\"%ls\" -no-remote -profile \"%ls\" %ls", path, profile, args ? args : L"");
+    swprintf(cmdline, BUF, L"\"%ls\" -override \"%ls\" -no-remote -profile \"%ls\" %ls",
+             path, override_ini, profile, args ? args : L"");
 
     STARTUPINFOW si;
     PROCESS_INFORMATION pi;

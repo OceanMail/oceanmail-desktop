@@ -23,6 +23,7 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 
 ### Changed
 
+- Pinned Thunderbird base moved from 153.8.0esr to 153.9.0esr (#94), the newest 153 ESR point release (security and bug fixes). Linux tarball and Windows installer checksums updated from Mozilla's SHA256SUMS; no Mozilla file edits.
 - The 10-second mail-folder sync logs its result only when it changes; every failure, including a result that reports document errors, is still logged (#71).
 - Station wording matches the Dashboard and the status bar: the Watch view's Station tile reads "Answering (paired)" and "Not answering" (was "Reachable (paired)" and "Unreachable"), the Station page's link panel reads "Station not answering." (was "Station not reachable."), and the welcome page says the Station button shows whether the Station "is answering". The tile describes one read, not a live link.
 - Emergency view builds its page from DOM nodes, not markup (#68). The heading, safety banner, non-transmitting notice, situation buttons, draft preview and ordinary-email fallback are created with createElement and set with textContent, so nothing on the screen is parsed as HTML. The page looks and reads the same: the DT-21 notice ("OceanMail is not a replacement for official distress systems.") stays first in the safety banner, the fallback stays disabled until a situation is chosen, and no compose window opens except from the fallback. The lint baseline is unchanged, because the old markup had no interpolated values and was not flagged.

@@ -22,7 +22,7 @@ Local builds: `packaging/build-linux.sh` and `packaging/build-windows.sh`
 
 ## What a package contains
 
-- OceanMail's own copy of Thunderbird `153.8.0esr`, checksum-pinned
+- OceanMail's own copy of Thunderbird `153.9.0esr`, checksum-pinned
   (Linux: `scripts/fetch-thunderbird.sh`; Windows:
   `windows/thunderbird-win64.sha256`, equal to Mozilla's `SHA256SUMS`).
   Mozilla's files, updater included, are untouched (ADR-018), so Mozilla's

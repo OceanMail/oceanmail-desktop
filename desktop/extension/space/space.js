@@ -27,7 +27,13 @@
 
 import { createPreferencesStore, createInMemoryStorageArea } from "./lib/preferences.js";
 import { createStatusBarRefresher } from "./lib/status-bar-refresh.js";
-import { openDashboard, listenForOpenDashboard, STATUS_BAR_CHANNEL } from "./lib/status-bar-nav.js";
+import {
+  openDashboard,
+  listenForOpenDashboard,
+  takePendingOpenDashboard,
+  focusDashboard,
+  STATUS_BAR_CHANNEL
+} from "./lib/status-bar-nav.js";
 import { mountAvailableView } from "./views/available-view.js";
 import { mountSentStatusView } from "./views/sent-status-view.js";
 import { mountDashboardView } from "./views/dashboard-view.js";
@@ -79,6 +85,9 @@ const account = queryParams.has("account")
     }
   : null;
 
+// Set once the Station page's Dashboard section has rendered (#29);
+// declared before init() runs.
+let stationDashboardReady = false;
 // Bumped by renderStationDashboardSection; declared before init() runs.
 let dashboardSectionGeneration = 0;
 // Paired device client for the Station page, or null (see mountStationPage).
@@ -271,6 +280,9 @@ async function mountStationPage(root) {
     });
   }
   await renderStationDashboardSection();
+  stationDashboardReady = true;
+  // #29: a status bar click on another page that opened this page cold.
+  if (takePendingOpenDashboard(statusBarStore(), Date.now())) focusDashboard(document);
 }
 
 // dashboardSectionGeneration (declared above init()) is bumped on every call
@@ -379,12 +391,18 @@ function wireTopbar() {
 
 // DT-02: the bar is one button (Tab reaches it; Enter or Space activates
 // it) that opens the Dashboard (lib/status-bar-nav.js).
+function statusBarStore() {
+  try { return typeof localStorage === "undefined" ? null : localStorage; } catch { return null; }
+}
+
 function wireStatusPill() {
   const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel(STATUS_BAR_CHANNEL) : null;
-  if (channel && page === "station") listenForOpenDashboard(channel, document);
+  if (channel && page === "station") {
+    listenForOpenDashboard(channel, document, { store: statusBarStore(), isReady: () => stationDashboardReady });
+  }
   document.getElementById("status-pill").addEventListener("click", async () => {
     try {
-      await openDashboard({ page, doc: document, openStationSpace, channel });
+      await openDashboard({ page, doc: document, openStationSpace, channel, store: statusBarStore() });
     } catch (err) {
       console.error("[OceanMail] failed to open the Dashboard:", err);
     }

@@ -562,7 +562,34 @@ test("recordAccountOrigins: when prior-run state is unknown, created:false accou
     { priorOceanMailRun: null }
   );
   assert.deepEqual(origins, { a: "created" });
-  assert.deepEqual(storage.oceanmailAccountOrigins, { a: "created" });
+  assert.equal(storage.oceanmailAccountOrigins, undefined, "nothing written on a first start with an unknown prior run");
+});
+
+test("recordAccountOrigins: a failed first read plus a newly created account never fixes an upgraded account as reused (#28 B1)", async () => {
+  const { mod, storage } = await savedMarkerFixture({ accounts: [] });
+  // First marker-aware start: the prior-run read failed. Upgraded account
+  // "a" is skipped; "b" was just created by OceanMail.
+  const first = await mod.recordAccountOrigins(
+    [
+      { accountId: "a", created: false },
+      { accountId: "b", created: true }
+    ],
+    { priorOceanMailRun: null }
+  );
+  assert.deepEqual(first, { b: "created" }, "this start still knows b");
+  assert.equal(storage.oceanmailAccountOrigins, undefined, "the record is not written yet");
+
+  // Next start, read working: still the first marker-aware start, so the
+  // legacy rule decides both.
+  const next = await mod.recordAccountOrigins(
+    [
+      { accountId: "a", created: false },
+      { accountId: "b", created: false }
+    ],
+    { priorOceanMailRun: true }
+  );
+  assert.deepEqual(next, { a: "created-legacy", b: "created-legacy" });
+  assert.deepEqual(storage.oceanmailAccountOrigins, next);
 });
 
 test("hadPriorOceanMailRun: false on a new profile; true with an OceanMail Space or a first-run key already present", async () => {

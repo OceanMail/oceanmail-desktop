@@ -243,8 +243,14 @@ async function readStoredObject(key) {
 //
 // `priorOceanMailRun` is `null` when it could not be read on this start:
 // then, on the first marker-aware start, no origin is recorded for a
-// `created: false` account, so one failed read never fixes an upgraded
-// account as "reused".
+// `created: false` account, and the record is not written at all on this
+// start, even for accounts created on it (they are returned, so this start
+// still knows them). Writing it would make the next start count as a later
+// one, and an upgraded account skipped here would then become "reused"
+// without the legacy rule ever being asked. So one failed read never fixes
+// an upgraded account as "reused". An account created on such a start is
+// seen again as `created: false` and decided by the legacy rule then; its
+// Saved folder was already marked when this start created it.
 export async function recordAccountOrigins(ensureAccountResults, { priorOceanMailRun = false } = {}) {
   const stored = await browser.storage.local.get(ACCOUNT_ORIGINS_KEY);
   const recordWritten = Boolean(stored && stored[ACCOUNT_ORIGINS_KEY] && typeof stored[ACCOUNT_ORIGINS_KEY] === "object");
@@ -265,7 +271,7 @@ export async function recordAccountOrigins(ensureAccountResults, { priorOceanMai
     }
     changed = true;
   }
-  if (changed) {
+  if (changed && (recordWritten || priorOceanMailRun !== null)) {
     await browser.storage.local.set({ [ACCOUNT_ORIGINS_KEY]: origins });
   }
   return origins;

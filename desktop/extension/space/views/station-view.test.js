@@ -367,3 +367,45 @@ test("development check still checks 127.0.0.1 and names that merely contain loc
   });
   assert.equal(asked.length, 1, "only 127.0.0.1 asks for loopback access");
 });
+
+// Gaeta's #193 N2: the localhost/[::1] early return must still start a new
+// generation, so a slower 127.0.0.1 check clicked before it cannot overwrite
+// the "use 127.0.0.1" text when its health read finally resolves.
+test("a slow 127.0.0.1 check does not overwrite a newer localhost refusal", async () => {
+  await withPermissions({ request: () => Promise.resolve(true) }, async () => {
+    globalThis.document = { createElement: (tag) => new Element(tag) };
+    const container = new Element("main");
+    mountStationView(container);
+    const baseUrlInput = container.querySelector("#station-base-url");
+    const resultEl = container.querySelector("#station-result");
+    const click = container.querySelector("#station-check-btn").listeners.click;
+
+    let releaseFirst;
+    const firstGate = new Promise((resolve) => { releaseFirst = resolve; });
+    let fetches = 0;
+    globalThis.fetch = async () => {
+      fetches += 1;
+      await firstGate;
+      return { ok: true, status: 200, json: async () => ({ status: "ok" }) };
+    };
+
+    baseUrlInput.value = "http://127.0.0.1:8080";
+    const firstClick = click();
+    // Let the first click get past the permission prompt to its health read.
+    for (let i = 0; i < 10 && fetches === 0; i++) await Promise.resolve();
+    assert.equal(fetches, 1, "the first check is waiting on its health read");
+
+    baseUrlInput.value = "http://localhost:8080";
+    await click();
+    assert.equal(resultEl.textContent, LOOPBACK_ALIAS_MESSAGE);
+
+    releaseFirst();
+    await firstClick;
+    assert.equal(fetches, 1, "the localhost check did not fetch");
+    assert.equal(
+      resultEl.textContent,
+      LOOPBACK_ALIAS_MESSAGE,
+      "the stale 127.0.0.1 result must not overwrite the newer refusal"
+    );
+  });
+});

@@ -4,14 +4,51 @@
 // (#station-dashboard-section). From the Station page the bar moves focus to
 // that section's heading. From any other OceanMail page it opens the Station
 // space and asks that page, over a same-origin BroadcastChannel, to do the
-// same. If the Station page was not loaded yet, nothing is listening and it
-// opens at the top: the request is a convenience, never a state change.
+// same. The request is a convenience, never a state change.
+//
+// Cold start (desktop #29): when the Station page is not loaded yet, nothing
+// listens on the channel when the message is posted, so the message alone is
+// lost. The bar therefore also leaves a short-lived pending request in
+// same-origin storage before it opens the space, and the Station page takes
+// that request once its Dashboard section has rendered. A request older than
+// PENDING_MAX_AGE_MS is dropped, so a later, unrelated visit to Station opens
+// at the top as usual.
 //
 // When Watch mode is on, the same section shows the Watch view instead. The
 // bar does not change that preference; it goes to whatever the operator chose.
 
 export const STATUS_BAR_CHANNEL = "oceanmail-status-bar";
 export const OPEN_DASHBOARD = "open-dashboard";
+export const PENDING_KEY = "oceanmail.statusBar.openDashboardAt";
+export const PENDING_MAX_AGE_MS = 30000;
+
+// Storage is a convenience too: a store that is missing or throws (for
+// example storage turned off) only means the cold-start case opens at the top.
+function setPending(store, at) {
+  try { store?.setItem(PENDING_KEY, String(at)); } catch { /* best effort */ }
+}
+function clearPending(store) {
+  try { store?.removeItem(PENDING_KEY); } catch { /* best effort */ }
+}
+
+/**
+ * On the Station page, once the Dashboard section has rendered: takes a
+ * pending request left by the bar on another page. The request is removed
+ * whatever its age.
+ * @param {Storage | null} store
+ * @param {number} now - milliseconds, as Date.now()
+ * @returns {boolean} true if a request younger than PENDING_MAX_AGE_MS was waiting
+ */
+export function takePendingOpenDashboard(store, now) {
+  let raw = null;
+  try { raw = store?.getItem(PENDING_KEY) ?? null; } catch { return false; }
+  if (raw === null) return false;
+  clearPending(store);
+  const at = Number(raw);
+  if (!Number.isFinite(at)) return false;
+  const age = now - at;
+  return age >= 0 && age <= PENDING_MAX_AGE_MS;
+}
 
 /**
  * Moves focus to the Dashboard section's heading on this page.
@@ -35,23 +72,35 @@ export function focusDashboard(doc) {
  * @param {Document} opts.doc
  * @param {() => Promise<void>} opts.openStationSpace
  * @param {{ postMessage: Function } | null} opts.channel
+ * @param {Storage | null} [opts.store] - same-origin storage for the cold-start request
+ * @param {() => number} [opts.now]
  */
-export async function openDashboard({ page, doc, openStationSpace, channel }) {
+export async function openDashboard({ page, doc, openStationSpace, channel, store = null, now = Date.now }) {
   if (page === "station") {
     focusDashboard(doc);
     return;
   }
+  // Left before the space opens, so a Station page that starts loading
+  // during openStationSpace() already finds it.
+  setPending(store, now());
   await openStationSpace();
   if (channel) channel.postMessage({ type: OPEN_DASHBOARD });
 }
 
 /**
- * On the Station page: focus the Dashboard when another page asks.
+ * On the Station page: focus the Dashboard when another page asks. Before
+ * the Dashboard section has rendered (isReady() false) the message is left
+ * alone: the pending request it came with is taken after the render
+ * (takePendingOpenDashboard), so focus lands on the rendered heading.
  * @param {{ addEventListener: Function }} channel
  * @param {Document} doc
+ * @param {{ store?: Storage | null, isReady?: () => boolean }} [opts]
  */
-export function listenForOpenDashboard(channel, doc) {
+export function listenForOpenDashboard(channel, doc, { store = null, isReady = () => true } = {}) {
   channel.addEventListener("message", (event) => {
-    if (event && event.data && event.data.type === OPEN_DASHBOARD) focusDashboard(doc);
+    if (!(event && event.data && event.data.type === OPEN_DASHBOARD)) return;
+    if (!isReady()) return;
+    clearPending(store);
+    focusDashboard(doc);
   });
 }

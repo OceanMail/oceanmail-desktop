@@ -150,6 +150,8 @@ On the pinned 153 build:
    Watch/Dashboard toggle, the Available row and page (select, order, Hold,
    Resume), the overlay Close button, the Sent-details path and the compose
    Important toggle.
+   The status bar from another page with the Station tab closed: Station
+   opens at the Dashboard heading, not the top (#29, unit-tested only).
    The overlay's Escape key with focus inside the loaded Available or Sent
    page: that page is a remote content browser, so this is a remote key
    event, which the unit tests only model (#16).

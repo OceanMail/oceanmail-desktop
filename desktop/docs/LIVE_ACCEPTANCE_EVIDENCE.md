@@ -120,7 +120,12 @@ On the pinned 153 build and a current commit:
   heading without changing tab order (`status-bar-nav.test.js`). The Station
   preview switches screens with the arrow keys
   (`station-preview-view.test.js`). Background refresh never takes focus or
-  raises a window (`background-focus.test.js`).
+  raises a window (`background-focus.test.js`). The Available and
+  Sent-details overlay (#16, `mail-folders-overlay-keyboard.test.js`): Sent
+  details moves focus to the overlay's Close button. Escape inside the overlay
+  closes it like Close does, and either one gives focus back to the control
+  that opened it, or to the folder tree if that control is gone. Selecting the
+  Available row leaves focus in the folder tree, as a native folder does.
 - **Native rows.** The Available row is a native `folder-tree-row`, so it
   should get the folder tree's own keyboard and accessibility handling. Its
   icon has an empty `alt` because the row label names it.
@@ -131,9 +136,9 @@ On the pinned 153 build and a current commit:
   the compose Important icon has fixed fills. Nobody has checked them in
   high-contrast mode, on a dark theme with the folder icon, or at 200%
   scaling.
-- The Available and Sent-details overlay: focus does not move into it when
-  it opens, and only its Close button or another folder row closes it (there
-  is no Escape handler). That may be fine, but it needs a check by keyboard.
+- The overlay's Escape key is tested on a DOM model only. Whether Thunderbird
+  passes Escape pressed inside the overlay's content browser up to the overlay
+  still needs a check on the pinned build (lab item 1 below).
 - No screen reader (Orca on Linux, NVDA on Windows) has been used on any
   OceanMail surface.
 
@@ -145,6 +150,9 @@ On the pinned 153 build:
    Watch/Dashboard toggle, the Available row and page (select, order, Hold,
    Resume), the overlay Close button, the Sent-details path and the compose
    Important toggle.
+   The overlay's Escape key with focus inside the loaded Available or Sent
+   page: that page is a remote content browser, so this is a remote key
+   event, which the unit tests only model (#16).
 2. With Orca (Linux) or NVDA (Windows): each of those controls has a name and
    state; the Available row is read as a folder; the Watch and Dashboard
    loading, answer and refusal states are announced.

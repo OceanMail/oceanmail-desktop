@@ -143,7 +143,19 @@ function ensureOverlay(doc) {
   const closeButton = doc.createElement("button");
   closeButton.id = PSEUDO_CLOSE_BUTTON_ID;
   closeButton.textContent = "← Close";
-  closeButton.addEventListener("click", () => hideOverlay(doc));
+  closeButton.addEventListener("click", () => hideOverlay(doc, { restoreFocus: true }));
+  // Desktop #16 (LIVE_ACCEPTANCE_EVIDENCE §2): Escape inside the overlay
+  // closes it like Close does. The listener is on the overlay only, so
+  // Escape elsewhere in the window is untouched, and it goes away with the
+  // overlay element when onShutdown removes it.
+  overlay.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || overlay.hidden) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    hideOverlay(doc, { restoreFocus: true });
+  });
 
   const browserEl = doc.createXULElement("browser");
   browserEl.id = PSEUDO_BROWSER_ID;
@@ -164,14 +176,25 @@ function ensureOverlay(doc) {
   return { overlay, browserEl, closeButton };
 }
 
-function showOverlay(doc, url, MailE10SUtils) {
-  const { overlay, browserEl } = ensureOverlay(doc);
+// `focus: true` is for an explicit open (the Sent details button): focus
+// moves to the overlay's Close button, and closing gives it back to the
+// control that opened it (#16). Selecting the Available row in the folder
+// tree leaves focus in the tree, as selecting any native folder does, so
+// arrowing through folders is never interrupted.
+function showOverlay(doc, url, MailE10SUtils, { focus = false } = {}) {
+  const { overlay, browserEl, closeButton } = ensureOverlay(doc);
   doc.body.classList.add(PSEUDO_BODY_CLASS);
   overlay.hidden = false;
   browserEl.hidden = false;
   if (browserEl.getAttribute("data-oceanmail-loaded") !== url) {
     MailE10SUtils.loadURI(browserEl, url);
     browserEl.setAttribute("data-oceanmail-loaded", url);
+  }
+  // An open from the tree drops any earlier opener, so Close then falls
+  // back to the folder tree instead of a control that may now be hidden.
+  overlay._oceanmailReturnFocus = focus ? doc.activeElement || null : null;
+  if (focus) {
+    closeButton.focus();
   }
 }
 
@@ -200,7 +223,10 @@ function ensureSentBanner(doc) {
   return banner;
 }
 
-function hideOverlay(doc) {
+// `restoreFocus: true` (Close or Escape) puts focus back where an explicit
+// open took it from, or on the folder tree if that control is gone, so
+// focus never stays on a hidden element (#16).
+function hideOverlay(doc, { restoreFocus = false } = {}) {
   doc.body.classList.remove(PSEUDO_BODY_CLASS);
   // Hide the whole overlay (not just the browser) — when the body class is
   // removed, the CSS grid area it was assigned to no longer exists, and an
@@ -213,6 +239,14 @@ function hideOverlay(doc) {
   const browserEl = doc.getElementById(PSEUDO_BROWSER_ID);
   if (browserEl) {
     browserEl.hidden = true;
+  }
+  const returnTo = overlay?._oceanmailReturnFocus;
+  if (overlay) {
+    overlay._oceanmailReturnFocus = null;
+  }
+  if (restoreFocus) {
+    const target = returnTo?.isConnected ? returnTo : doc.getElementById("folderTree");
+    target?.focus();
   }
 }
 
@@ -552,7 +586,7 @@ function wireSelectListener(doc, extensionBaseURL, MailServices, MailE10SUtils) 
       button.textContent = "View Sent details";
       button.onclick = () => {
         const url = pageURL(extensionBaseURL, { page: "sent" }, email, name, login);
-        showOverlay(doc, url, MailE10SUtils);
+        showOverlay(doc, url, MailE10SUtils, { focus: true });
       };
       banner.hidden = false;
     } else {

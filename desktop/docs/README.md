@@ -20,6 +20,7 @@ Use these when a task depends on implementation-specific state or evidence:
 - [`PHASE4J_AUTH_INTEGRATION.md`](PHASE4J_AUTH_INTEGRATION.md) (current): the opt-in laboratory Station client adapter (`createLabAuthClient`). It is not a production login mechanism.
 - [`AVAILABLE_PLANNER_HARDENING.md`](AVAILABLE_PLANNER_HARDENING.md) (current): the client-side Available fixture planner's rules against the accepted Available logical contract. It covers client planning only, with no Station Available API.
 - [`LIVE_ACCEPTANCE_EVIDENCE.md`](LIVE_ACCEPTANCE_EVIDENCE.md) (current): what is proved and what is still open for coexistence, cleanup, accessibility and the Dashboard/Watch render race (#14), with the live lab checks each area still needs.
+- [`ROADMAP_RECOVERY_EVIDENCE.md`](ROADMAP_RECOVERY_EVIDENCE.md) (current): what #15 could recover for findings DT-02 and DT-09 to DT-13, which roadmap items are superseded, which sources are lost (DT-11, DT-12, appendix A3), and who owns the unfinished work.
 
 ### Historical work records
 

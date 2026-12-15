@@ -89,15 +89,17 @@ jobs:
             if [ -e "$d" ]; then find "$d" | head -40; else echo "(not created)"; fi
           done
           # The check above also passes if Gecko wrote nowhere at all, so the
-          # relocation is shown only by a file Gecko wrote in OceanMail's
-          # user app-data folder (desktop #27).
+          # relocation is shown by the marker Gecko writes in its user
+          # app-data folder even with the crash reporter off: the Glean
+          # crash-ping database (desktop #27; seen in CI at 281f77c).
           om_files=$(find "$HOME/.oceanmail-desktop" -type f 2>/dev/null | sed "s|^$HOME/|~/|" | sort)
-          if [ -z "$om_files" ]; then
-            echo "::error::Gecko wrote no file under ~/.oceanmail-desktop, so the app-data relocation is not shown (desktop #27)"
+          echo "::notice title=Linux Gecko app data (desktop #27)::$(printf '%s' "$om_files" | head -20 | tr '\n' ' ')"
+          marker="$HOME/.oceanmail-desktop/Crash Reports/glean/db/data.safe.bin"
+          if [ ! -f "$marker" ]; then
+            echo "::error::Gecko's marker ~/.oceanmail-desktop/Crash Reports/glean/db/data.safe.bin is missing, so the app-data relocation is not shown (desktop #27)"
             exit 1
           fi
-          echo "::notice title=Linux Gecko app data (desktop #27)::$(printf '%s' "$om_files" | head -20 | tr '\n' ' ')"
-          echo "PASS Gecko wrote its app data under ~/.oceanmail-desktop"
+          echo "PASS Gecko wrote its app data under ~/.oceanmail-desktop (Crash Reports/glean/db/data.safe.bin)"
           "$HOME/.local/lib/oceanmail-desktop/uninstall.sh"
           test ! -e "$HOME/.local/lib/oceanmail-desktop"
           test -d "$HOME/.local/share/oceanmail-desktop/profile"
@@ -255,16 +257,17 @@ jobs:
             Get-ChildItem -Recurse $omAppData | Select-Object -First 40 | ForEach-Object { $_.FullName }
           } else { Write-Output "(not created)" }
           # The checks above also pass if Gecko wrote nowhere at all, so the
-          # relocation is shown only by a file Gecko wrote in OceanMail's
-          # roaming app-data folder (desktop #27). %LOCALAPPDATA% is not
-          # evidence: the launcher keeps the mail profile there.
+          # relocation is shown by the marker Gecko writes in its roaming
+          # app-data folder: the Glean crash-ping database (desktop #27; seen
+          # in CI at 281f77c). %LOCALAPPDATA% is not evidence: the launcher
+          # keeps the mail profile there.
           $omFiles = @(if (Test-Path $omAppData) { Get-ChildItem -Recurse -File $omAppData | ForEach-Object { $_.FullName.Substring($omAppData.Length + 1) } | Sort-Object })
-          if ($omFiles.Count -eq 0) {
-            Write-Output "::error::Gecko wrote no file under %APPDATA%\OceanMail\Desktop, so the app-data relocation is not shown (desktop #27)"
-            throw "no Gecko app data under %APPDATA%\OceanMail\Desktop"
-          }
           Write-Output ("::notice title=Windows Gecko app data (desktop #27)::" + (($omFiles | Select-Object -First 20) -join ' '))
-          Write-Output "PASS Gecko wrote its app data under %APPDATA%\OceanMail\Desktop"
+          if (-not (Test-Path -PathType Leaf (Join-Path $omAppData "Crash Reports\glean\db\data.safe.bin"))) {
+            Write-Output "::error::Gecko's marker %APPDATA%\OceanMail\Desktop\Crash Reports\glean\db\data.safe.bin is missing, so the app-data relocation is not shown (desktop #27)"
+            throw "Gecko app-data marker missing under %APPDATA%\OceanMail\Desktop"
+          }
+          Write-Output "PASS Gecko wrote its app data under %APPDATA%\OceanMail\Desktop (Crash Reports\glean\db\data.safe.bin)"
           Write-Output "OceanMail local folder %LOCALAPPDATA%\OceanMail\Desktop (Profile is the mail profile):"
           Get-ChildItem (Join-Path $env:LOCALAPPDATA "OceanMail\Desktop") | ForEach-Object { $_.FullName }
           Start-Process -FilePath "$inst\Uninstall OceanMail Desktop.exe" -ArgumentList "/S" -Wait

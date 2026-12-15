@@ -2,19 +2,21 @@
 
 ## Pinned version
 
-`153.9.0esr` (Linux x86_64, en-US; Windows win64 en-US), fetched from
+`153.9.0esr` (Linux x86_64, en-US; Windows win64 en-US; macOS en-US), fetched from
 Mozilla's official release mirror and verified against Mozilla's published
 `SHA256SUMS` for the release:
 
 ```text
 f9ae0254d81c319172bada5b49b7aed1c63af881c31be0d8795c7fa0fa3f4f21  linux-x86_64/en-US/thunderbird-153.9.0esr.tar.xz
 ac273a2a27882c42ab1692620fd975c4544c3d5184a0ff838961bd4b7f72b70f  win64/en-US/Thunderbird Setup 153.9.0esr.exe
+0de04b9b245eac9c70fbb91c5a2598cf9b78dd7e2fbceb5ef43fab4c189929e6  mac/en-US/Thunderbird 153.9.0esr.dmg
 ```
 
 The Linux value is in `scripts/fetch-thunderbird.sh` (`EXPECTED_SHA256`); the
-Windows value is in `packaging/windows/thunderbird-win64.sha256`. Both scripts
-refuse a download whose checksum differs, and the Packages workflow prints
-Mozilla's published Windows line before building.
+Windows value is in `packaging/windows/thunderbird-win64.sha256`, and the macOS
+value in `packaging/macos/thunderbird-mac.sha256` (#125). Each script refuses a
+download whose checksum differs, and the Packages workflow prints Mozilla's
+published Windows and macOS lines before building.
 
 Fetched by `scripts/fetch-thunderbird.sh` into `desktop/.vendor/thunderbird-153.9.0esr/`
 (gitignored — not committed; the script re-downloads and re-verifies on demand).
@@ -23,7 +25,7 @@ Fetched by `scripts/fetch-thunderbird.sh` into `desktop/.vendor/thunderbird-153.
 
 Check for a newer 153.x ESR point release and move the pin to it in its own
 PR: the version in every place `153.x.yesr` appears (fetch, dev-launch and
-packaging scripts, the two workflows, the READMEs and this file) and both
+packaging scripts, the two workflows, the READMEs and this file) and all three
 checksums from that release's `SHA256SUMS`. No Mozilla file is edited
 (ADR-018).
 

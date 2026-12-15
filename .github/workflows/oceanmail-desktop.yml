@@ -1,7 +1,12 @@
 name: OceanMail Desktop
 
 on:
+  # Push runs only on main. A claude/* branch gets its checks from the
+  # pull_request run, so each PR head has one run of each job and that is
+  # the run the ruleset reads; a cancelled duplicate macOS job can no
+  # longer block a merge (desktop #30).
   push:
+    branches: [main]
   pull_request:
 
 permissions:

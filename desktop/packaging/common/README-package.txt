@@ -25,14 +25,17 @@ Profile (your OceanMail mail and settings)
 ------------------------------------------
 - Linux:   ~/.local/share/oceanmail-desktop/profile
 - Windows: %LOCALAPPDATA%\OceanMail\Desktop\Profile
+- macOS:   ~/Library/Application Support/OceanMail Desktop/Profile
 Uninstalling keeps the profile unless you remove it yourself
-(Linux tarball: ./uninstall.sh --purge).
+(Linux and macOS: ./uninstall.sh --purge).
 
 Thunderbird's own small app-data files (crash-report and ping markers)
 go to an OceanMail folder, not to Thunderbird's:
 - Linux:   ~/.oceanmail-desktop and ~/.cache/oceanmail-desktop
            (removed by ./uninstall.sh --purge)
 - Windows: %APPDATA%\OceanMail\Desktop
+- macOS:   "OceanMail Desktop" folders under ~/Library and
+           ~/Library/Caches (removed by ./uninstall.sh --purge)
 
 Current preview limits
 ----------------------

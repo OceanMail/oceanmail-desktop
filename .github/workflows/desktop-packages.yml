@@ -195,6 +195,18 @@ jobs:
             echo "OceanMail Gecko folder $d:"
             if [ -e "$d" ]; then find "$d" -maxdepth 2 | head -40; else echo "(not created)"; fi
           done
+          # The check above also passes if Gecko wrote nowhere at all, so the
+          # relocation is shown by the marker Gecko writes in its user
+          # app-data folder, as on Linux and Windows: the Glean crash-ping
+          # database (desktop #27). ~/Library/Application Support/OceanMail
+          # Desktop is not evidence: the launcher keeps the mail profile there.
+          om_files=$(find "$HOME/Library/OceanMail Desktop" -type f 2>/dev/null | sed "s|^$HOME/|~/|" | sort)
+          echo "::notice title=macOS Gecko app data (desktop #27)::$(printf '%s' "$om_files" | head -20 | tr '\n' ' ')"
+          if [ ! -f "$HOME/Library/OceanMail Desktop/Crash Reports/glean/db/data.safe.bin" ]; then
+            echo "::error::Gecko's marker ~/Library/OceanMail Desktop/Crash Reports/glean/db/data.safe.bin is missing, so the app-data relocation is not shown (desktop #27)"
+            exit 1
+          fi
+          echo "PASS Gecko wrote its app data under ~/Library/OceanMail Desktop (Crash Reports/glean/db/data.safe.bin)"
           "$RES/uninstall.sh"
           test ! -e "$APP"
           test -d "$HOME/Library/Application Support/OceanMail Desktop/Profile"

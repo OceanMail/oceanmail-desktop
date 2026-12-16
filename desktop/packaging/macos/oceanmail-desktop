@@ -1,0 +1,40 @@
+#!/bin/sh
+# OceanMail Desktop launcher (macOS): the executable of OceanMail Desktop.app.
+#
+# Starts OceanMail's own bundled, pinned Thunderbird copy
+# (Contents/Resources/Thunderbird.app) against an OceanMail-only profile.
+# Never uses a system Thunderbird and never touches ~/Library/Thunderbird
+# profiles (Decision 0005: coexistence with stock Thunderbird).
+set -eu
+
+MACOS_DIR=$(cd "$(dirname "$0")" && pwd -P)
+RES_DIR=$(cd "$MACOS_DIR/../Resources" && pwd -P)
+PROFILE_DIR=${OCEANMAIL_PROFILE:-"$HOME/Library/Application Support/OceanMail Desktop/Profile"}
+APP_DATA_OVERRIDE="$RES_DIR/oceanmail-app.ini"
+EXTENSION_ID="oceanmail@oceanmail.dev"
+THEME_ID="oceanmail-theme@oceanmail.dev"
+
+# Gecko's own app-data folder (crash-report and ping markers) is moved out
+# of ~/Library/Thunderbird by this file (desktop #126). Without it those
+# markers would land in stock Thunderbird's folder, so a missing file stops
+# the start instead of being skipped.
+if [ ! -f "$APP_DATA_OVERRIDE" ]; then
+    echo "OceanMail Desktop could not start: $APP_DATA_OVERRIDE is missing. Reinstall OceanMail Desktop." >&2
+    exit 1
+fi
+
+mkdir -p "$PROFILE_DIR/extensions"
+cp "$RES_DIR/oceanmail-user.js" "$PROFILE_DIR/user.js"
+# Extension proxy files: Thunderbird loads the extension and theme from the
+# app bundle, so upgrading the app upgrades them. The extension enables the
+# theme once on a new profile (background.js).
+printf '%s' "$RES_DIR/extension" > "$PROFILE_DIR/extensions/$EXTENSION_ID"
+printf '%s' "$RES_DIR/theme" > "$PROFILE_DIR/extensions/$THEME_ID"
+
+# Crash reports from an OceanMail build must not go to Mozilla, and the
+# crash reporter's submission prompt is pointless offline.
+MOZ_CRASHREPORTER_DISABLE=1
+export MOZ_CRASHREPORTER_DISABLE
+
+exec "$RES_DIR/Thunderbird.app/Contents/MacOS/thunderbird" \
+    -override "$APP_DATA_OVERRIDE" -no-remote -profile "$PROFILE_DIR" "$@"

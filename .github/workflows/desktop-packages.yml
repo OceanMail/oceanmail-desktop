@@ -89,6 +89,12 @@ jobs:
             fi
           done
           echo "PASS no ~/.thunderbird or ~/.cache/thunderbird created"
+          # Probe (desktop #27): Gecko's crash helper picks its log folder
+          # from build-time names, not from -override (macOS run 167b25b
+          # wrote ~/Library/Application Support/Thunderbird/Crash Reports).
+          for d in "$HOME/.mozilla/thunderbird" "$HOME/.config/mozilla/thunderbird"; do
+            echo "::notice title=Linux probe $d (desktop #27)::$( [ -e "$d" ] && find "$d" | sed "s|^$HOME/|~/|" | head -20 | tr '\n' ';' || echo absent)"
+          done
           for d in "$HOME/.oceanmail-desktop" "$HOME/.cache/oceanmail-desktop"; do
             echo "OceanMail Gecko folder $d:"
             if [ -e "$d" ]; then find "$d" | head -40; else echo "(not created)"; fi
@@ -373,6 +379,11 @@ jobs:
             throw "stock Thunderbird directory %LOCALAPPDATA%\Thunderbird was created"
           }
           Write-Output "PASS no %APPDATA%\Thunderbird or %LOCALAPPDATA%\Thunderbird created"
+          # Probe (desktop #27): where Gecko's crash helper put its log.
+          foreach ($d in @("$env:APPDATA\Mozilla\Thunderbird", "$env:APPDATA\Thunderbird", "$env:LOCALAPPDATA\Mozilla\Thunderbird")) {
+            $list = if (Test-Path $d) { (Get-ChildItem -Recurse $d | Select-Object -First 20 | ForEach-Object { $_.FullName.Replace($env:USERPROFILE, '~') }) -join ';' } else { 'absent' }
+            Write-Output "::notice title=Windows probe $d (desktop #27)::$list"
+          }
           $omAppData = Join-Path $env:APPDATA "OceanMail\Desktop"
           Write-Output "OceanMail app-data folder %APPDATA%\OceanMail\Desktop:"
           if (Test-Path $omAppData) {

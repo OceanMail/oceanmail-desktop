@@ -199,7 +199,7 @@ lab Station with a slow read (for example a delayed status response):
   #9. This note does not repeat or reclassify them. The two-account Available
   check in #9 and box 1 item 1 above can run in the same lab session.
 - **Dependencies.** #11 still needs its live-profile evidence for the Local
-  Folders change. #13 regression coverage is in review (#198).
+  Folders change. #13 regression coverage merged (#198, `5b4a499`).
 - **What a lab run should keep.** For each item: the Desktop commit, the
   Thunderbird version and platform, the steps, pass or fail, and any defect
   filed. Keep it as text here, or screenshots tied to a named commit

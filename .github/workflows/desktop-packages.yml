@@ -144,8 +144,23 @@ jobs:
         with:
           node-version: "22"
       - run: brew install librsvg
-      - name: Show Mozilla's published checksum for the pinned macOS base
-        run: curl -fsSL https://ftp.mozilla.org/pub/thunderbird/releases/153.9.0esr/SHA256SUMS | grep -F "mac/en-US/Thunderbird 153.9.0esr.dmg"
+      # desktop #26: the pin must equal Mozilla's published line, not only
+      # be printed next to it. The build checks the download against the pin.
+      - name: Check the pinned macOS base against Mozilla's SHA256SUMS
+        run: |
+          pin="$(cat packaging/macos/thunderbird-mac.sha256)"
+          lines="$(curl -fsSL https://ftp.mozilla.org/pub/thunderbird/releases/153.9.0esr/SHA256SUMS | grep -E '^[0-9a-f]{64} +mac/en-US/Thunderbird 153\.9\.0esr\.dmg$' || true)"
+          printf '%s\n' "$lines"
+          if [ "$(printf '%s\n' "$lines" | grep -c .)" != 1 ]; then
+            echo "::error::Expected exactly one SHA256SUMS line for mac/en-US/Thunderbird 153.9.0esr.dmg (desktop #26)"
+            exit 1
+          fi
+          published="${lines%% *}"
+          if [ "$published" != "$pin" ]; then
+            echo "::error::packaging/macos/thunderbird-mac.sha256 ($pin) does not match Mozilla's SHA256SUMS ($published) (desktop #26)"
+            exit 1
+          fi
+          echo "PASS pin matches Mozilla's SHA256SUMS: $pin"
       - run: packaging/build-macos.sh
         env:
           OCEANMAIL_BUILD: ${{ github.run_number }}
@@ -159,6 +174,11 @@ jobs:
           test -f "$RES/oceanmail.icns"
           plutil -lint "$APP/Contents/Info.plist"
           test "$(plutil -extract CFBundleExecutable raw "$APP/Contents/Info.plist")" = oceanmail-desktop
+          # desktop #26: the minimum macOS comes from the bundled Thunderbird.
+          min_om="$(plutil -extract LSMinimumSystemVersion raw "$APP/Contents/Info.plist")"
+          min_tb="$(plutil -extract LSMinimumSystemVersion raw "$APP/Contents/Resources/Thunderbird.app/Contents/Info.plist")"
+          echo "::notice title=Minimum macOS (desktop #26)::OceanMail Desktop $min_om, bundled Thunderbird $min_tb"
+          test -n "$min_om" && test "$min_om" = "$min_tb"
           test -x "$RES/Thunderbird.app/Contents/MacOS/thunderbird"
           # ADR-018: Mozilla's updater stays and the policy points it at OceanMail.
           test -d "$RES/Thunderbird.app/Contents/MacOS/updater.app"

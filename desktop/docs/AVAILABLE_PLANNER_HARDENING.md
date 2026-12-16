@@ -1,5 +1,7 @@
 # Available fixture-planner hardening
 
+Status: **current**. The client-side Available fixture planner's rules against the accepted Available logical contract; client planning only, with no Station Available API.
+
 This is client planning behavior only. It does not implement Station Available API work,
 persist a plan, authorize a holder, reserve/debit credit, or retrieve content.
 All rows, budgets and approval state remain visibly development fixtures.

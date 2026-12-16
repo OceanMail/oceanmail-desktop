@@ -267,8 +267,11 @@ test("#9: switching one container from Ship to Bob shows only Bob's rows and an 
   assert.equal(container.querySelector("#agg-count").textContent, "1 of 4");
 
   const bob = mountAvailableView(container, BOB_A);
-  const bobSubjects = bob.planner.getRows().map((row) => row.subject);
-  assert.deepEqual(subjectsIn(container), bobSubjects.filter((s) => subjectsIn(container).includes(s)));
+  // Exactly Bob's selectable rows (each one has a checkbox), in Bob's order:
+  // a missing, extra or reordered row fails.
+  const bobSubjects = bob.planner.getRows().filter((row) => row.eligible && !row.held).map((row) => row.subject);
+  assert.ok(bobSubjects.length > 0, "Bob's fixture has selectable rows");
+  assert.deepEqual(subjectsIn(container), bobSubjects);
   for (const subject of shipSubjects) {
     assert.doesNotMatch(allText(container), new RegExp(subject), `Ship's "${subject}" is gone`);
   }
@@ -305,18 +308,26 @@ test("#9: a handler left on the replaced view changes nothing on the new one", (
   const bob = mountAvailableView(container, BOB_A);
   const before = allText(container);
 
-  staleCheckbox.listeners.change();
-  staleHold.listeners.click();
-
-  assert.equal(allText(container), before, "the new view's text is unchanged");
-  assert.deepEqual(bob.planner.getOrderedSelection(), []);
-  assert.match(container.querySelector("#agg-count").textContent, /^0 of /);
-  assert.equal(container.querySelector("#agg-announce").textContent, "");
-  // The stale handler only ever reaches its own, replaced planner.
   const clearance = ship.planner.getRows().find((row) => row.subject === "Clearance");
-  const shipViews = ship.planner.getRows().map((row) => ship.planner.getRowView(row.id));
-  assert.ok(ship.planner.getOrderedSelection().includes(clearance.id) || shipViews.some((v) => v.held),
-    "the stale clicks reached Ship's own planner");
+  const shipHeld = () => ship.planner.getRows().filter((row) => ship.planner.getRowView(row.id).held).length;
+  const assertNewViewUntouched = (what) => {
+    assert.equal(allText(container), before, `${what}: the new view's text is unchanged`);
+    assert.deepEqual(bob.planner.getOrderedSelection(), [], `${what}: Bob's plan is still empty`);
+    assert.match(container.querySelector("#agg-count").textContent, /^0 of /, what);
+    assert.equal(container.querySelector("#agg-announce").textContent, "", what);
+  };
+
+  // The stale checkbox reaches only Ship's own, replaced planner.
+  assert.deepEqual(ship.planner.getOrderedSelection(), []);
+  staleCheckbox.listeners.change();
+  assert.deepEqual(ship.planner.getOrderedSelection(), [clearance.id], "the stale checkbox selected Clearance in Ship's planner");
+  assertNewViewUntouched("stale checkbox");
+
+  // The stale Hold button reaches only Ship's own, replaced planner.
+  assert.equal(shipHeld(), 0);
+  staleHold.listeners.click();
+  assert.equal(shipHeld(), 1, "the stale Hold held one row in Ship's planner");
+  assertNewViewUntouched("stale Hold");
 });
 
 test("#9: remounting an account starts a fresh in-memory plan; nothing carries over", () => {

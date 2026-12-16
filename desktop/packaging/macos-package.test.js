@@ -47,6 +47,46 @@ test("Info.plist names the launcher as the bundle executable", () => {
   assert.match(plist, /<key>CFBundleShortVersionString<\/key>\s*<string>@VERSION@<\/string>/);
 });
 
+// desktop #26 (Gaeta's N2 on #1): no hardcoded minimum macOS; the build
+// copies Thunderbird.app's own value and stops when it is missing.
+test("macOS Info.plist takes its minimum macOS from the bundled Thunderbird", () => {
+  const plist = read("./macos/Info.plist");
+  assert.match(plist, /<key>LSMinimumSystemVersion<\/key>\s*<string>@MIN_MACOS@<\/string>/);
+  assert.ok(!/\b10\.\d+\b/.test(plist), "no hardcoded macOS version");
+  const build = read("./build-macos.sh");
+  assert.match(build, /^TB_MIN_MACOS="\$\(plutil -extract LSMinimumSystemVersion raw -o - "\$RES\/Thunderbird\.app\/Contents\/Info\.plist" 2>\/dev\/null \|\| true\)"$/m);
+  assert.match(build, /-e "s\/@MIN_MACOS@\/\$TB_MIN_MACOS\/"/);
+  // The guard stops the build on an empty or malformed value, before the sed.
+  const guard = build.slice(build.indexOf('case "$TB_MIN_MACOS" in'), build.indexOf("esac", build.indexOf('case "$TB_MIN_MACOS" in')));
+  assert.match(guard, /''\|/);
+  assert.match(guard, /exit 1/);
+  assert.ok(build.indexOf('case "$TB_MIN_MACOS" in') < build.indexOf("s/@MIN_MACOS@/"));
+});
+
+test("macOS guard accepts a version and rejects an empty or malformed one", { skip: process.platform === "win32" && POSIX_ONLY }, () => {
+  const build = read("./build-macos.sh");
+  const start = build.indexOf('case "$TB_MIN_MACOS" in');
+  const guard = build.slice(start, build.indexOf("esac", start) + 4);
+  for (const [value, ok] of [["10.15", true], ["12.0", true], ["11", true], ["", false], ["10.15 ", false], ["<string>", false], [".1", false], ["10.", false]]) {
+    const run = spawnSync("sh", ["-c", `TB_MIN_MACOS="$1"\n${guard}\necho ok`, "guard", value], { encoding: "utf8" });
+    assert.equal(run.status === 0 && run.stdout.trim() === "ok", ok, `"${value}"`);
+  }
+});
+
+// desktop #26 (Gaeta's N1 on #1): CI compares the pin with Mozilla's
+// SHA256SUMS line and fails on a mismatch, instead of only printing it.
+test("macOS CI fails when the dmg pin differs from Mozilla's SHA256SUMS", () => {
+  const workflow = read("../../.github/workflows/desktop-packages.yml");
+  const job = workflow.slice(workflow.indexOf("\n  macos:"));
+  const step = job.slice(job.indexOf("Check the pinned macOS base against Mozilla's SHA256SUMS"));
+  assert.match(step, /pin="\$\(cat packaging\/macos\/thunderbird-mac\.sha256\)"/);
+  assert.match(step, /mac\/en-US\/Thunderbird 153\\\.9\\\.0esr\\\.dmg\$/);
+  assert.match(step, /if \[ "\$published" != "\$pin" \]; then[\s\S]*?exit 1/);
+  assert.ok(job.indexOf("Check the pinned macOS base") < job.indexOf("packaging/build-macos.sh"), "checked before the build");
+  const version = read("./build-macos.sh").match(/^TB_VERSION="([^"]+)"$/m)[1];
+  assert.ok(step.includes(`releases/${version}/SHA256SUMS`), "the same release as the build");
+});
+
 test("macOS uninstall --purge removes only OceanMail folders, never stock Thunderbird's", () => {
   const script = read("./macos/uninstall.sh");
   assert.ok(!/Library\/Thunderbird|Caches\/Thunderbird/.test(script.replace(/^#.*$/gm, "")));

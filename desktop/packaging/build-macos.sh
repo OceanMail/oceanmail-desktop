@@ -78,7 +78,17 @@ cp "$PKG_DIR/common/oceanmail-user.js" "$RES/"
 cp "$PKG_DIR/macos/oceanmail-app.ini" "$RES/"
 cp "$PKG_DIR/macos/oceanmail-desktop" "$APP/Contents/MacOS/oceanmail-desktop"
 chmod 755 "$APP/Contents/MacOS/oceanmail-desktop"
+# desktop #26: the launcher bundle needs what the bundled Thunderbird needs,
+# so its minimum macOS is read from Thunderbird.app, not written here.
+TB_MIN_MACOS="$(plutil -extract LSMinimumSystemVersion raw -o - "$RES/Thunderbird.app/Contents/Info.plist" 2>/dev/null || true)"
+case "$TB_MIN_MACOS" in
+    ''|*[!0-9.]*|.*|*.)
+        echo "ERROR: no usable LSMinimumSystemVersion in Thunderbird.app's Info.plist: '$TB_MIN_MACOS'" >&2
+        exit 1 ;;
+esac
+echo "Minimum macOS (from Thunderbird.app): $TB_MIN_MACOS"
 sed -e "s/@VERSION@/$VERSION/" -e "s/@BUNDLE_VERSION@/$VERSION.$BUILD/" \
+    -e "s/@MIN_MACOS@/$TB_MIN_MACOS/" \
     "$PKG_DIR/macos/Info.plist" > "$APP/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 

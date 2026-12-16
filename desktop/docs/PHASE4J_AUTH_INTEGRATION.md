@@ -1,5 +1,7 @@
 # Phase 4J laboratory Station client integration
 
+Status: **current**. The opt-in laboratory Station client adapter (`createLabAuthClient`); not a production login mechanism.
+
 This is an opt-in development adapter for the actual context endpoints in
 Station, not a
 production login mechanism. It is not enabled in the normal Thunderbird UI and
@@ -50,6 +52,16 @@ recorded step with no recorder, an OCP step filled only by a refused,
 mismatched or Message-ID-conflicting record) is rejected rather than shown.
 `scripts/station-status-integration.mjs` exercises these against a built
 Station binary, with OCP spool files in the format `oceanmail-ocp` writes.
+
+Route list checked against Station `main` a01f1f1 (desktop #20). This lab
+adapter reads only `auth/context`, `accounts/{id}/auth/context`, `link`,
+`link/attempts` and `messages/evidence` over loopback. Production reads do not
+go through it: the paired device client (`extension/station/device-pairing.js`,
+ADR-013) reads the same status routes over the Station's TLS LAN listener,
+plus `link/outbound-queue/summary` and the account-scoped
+`accounts/{account_id}/sent` (#82), which this adapter does not offer. The
+full route sets per listener are in
+[STATION_API_CONTRACT_GAPS.md](STATION_API_CONTRACT_GAPS.md).
 
 `Implemented` keeps only the health read, for the opt-in development panel
 (#110, #177); the queue, queue history, queue observer and storage security

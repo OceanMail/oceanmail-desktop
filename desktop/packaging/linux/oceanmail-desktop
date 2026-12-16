@@ -40,7 +40,12 @@ MOZ_CRASHREPORTER_DISABLE=1
 # $XDG_CONFIG_HOME/oceanmail-desktop elsewhere; this keeps it the same on
 # every machine.
 MOZ_LEGACY_HOME=1
-export MOZ_CRASHREPORTER_DISABLE MOZ_LEGACY_HOME
+# Gecko's crash helper starts before -override is read and picks its own
+# log folder from build-time names (~/.mozilla/thunderbird/Crash Reports),
+# unless MOZ_APP_DATA names one; the main process reads MOZ_APP_DATA as its
+# user app-data folder too. Same folder as the override gives (desktop #27).
+MOZ_APP_DATA="$HOME/.oceanmail-desktop"
+export MOZ_CRASHREPORTER_DISABLE MOZ_LEGACY_HOME MOZ_APP_DATA
 
 exec "$APP_DIR/thunderbird/thunderbird" --name oceanmail-desktop --class OceanMail \
     -override "$APP_DATA_OVERRIDE" -no-remote -profile "$PROFILE_DIR" "$@"

@@ -107,7 +107,7 @@ function fakeBundle({ withOverride = true } = {}) {
   const record = join(root, "record.json");
   writeFileSync(
     join(tbBin, "thunderbird"),
-    `#!/bin/sh\nnode -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify({ args: process.argv.slice(2), crashReporter: process.env.MOZ_CRASHREPORTER_DISABLE }))' "${record}" "$@"\n`
+    `#!/bin/sh\nnode -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify({ args: process.argv.slice(2), appData: process.env.MOZ_APP_DATA, crashReporter: process.env.MOZ_CRASHREPORTER_DISABLE }))' "${record}" "$@"\n`
   );
   chmodSync(join(tbBin, "thunderbird"), 0o755);
   const home = join(root, "home");
@@ -134,6 +134,9 @@ test("macOS launcher writes the profile and passes -override before -profile", (
     "-no-remote", "-profile", profile, "--headless"
   ]);
   assert.equal(record.crashReporter, "1");
+  // desktop #27: the crash helper logs under MOZ_APP_DATA, not
+  // ~/Library/Application Support/Thunderbird.
+  assert.equal(record.appData, join(b.home, "Library/OceanMail Desktop"));
   assert.equal(readFileSync(join(profile, "user.js"), "utf8"), read("./common/oceanmail-user.js"));
   assert.equal(readFileSync(join(profile, "extensions/oceanmail@oceanmail.dev"), "utf8"), join(b.res, "extension"));
   assert.equal(readFileSync(join(profile, "extensions/oceanmail-theme@oceanmail.dev"), "utf8"), join(b.res, "theme"));

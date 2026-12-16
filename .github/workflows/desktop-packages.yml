@@ -166,6 +166,7 @@ jobs:
           # #126: stock Thunderbird folders that already exist on the runner
           # are not counted; only ones the launches below create.
           tb_before=$(ls -d "$HOME/Library/Thunderbird" "$HOME/Library/Caches/Thunderbird" 2>/dev/null || true)
+          touch "$RUNNER_TEMP/launch-start"
           "$APP/Contents/MacOS/oceanmail-desktop" --headless &
           sleep 75
           pkill -f "[O]ceanMail Desktop.app/Contents/Resources/Thunderbird.app" || true
@@ -204,6 +205,12 @@ jobs:
           # except the mail profile itself.
           om_files=$(find "$HOME/Library/OceanMail Desktop" "$HOME/Library/Application Support/OceanMail Desktop" "$HOME/Library/Caches/OceanMail Desktop" -type f -not -path "*/OceanMail Desktop/Profile/*" 2>/dev/null | sed "s|^$HOME/|~/|" | sort)
           echo "::notice title=macOS Gecko app data (desktop #27)::files: $(printf '%s' "$om_files" | head -20 | tr '\n' ';')"
+          # Probe (desktop #27): every crash-ping database and every entry
+          # written under ~/Library since the launches, outside the profile.
+          probe=$(find "$HOME/Library" -newer "$RUNNER_TEMP/launch-start" -not -path "*/OceanMail Desktop/Profile/*" 2>/dev/null | grep -v -e '/Library/Logs/' -e '/Library/Caches/com.apple' | sed "s|^$HOME/|~/|" | sort | head -40 | tr '\n' ';')
+          echo "::notice title=macOS new entries under ~/Library (desktop #27)::$probe"
+          dbs=$(find "$HOME/Library" -name data.safe.bin 2>/dev/null | sed "s|^$HOME/|~/|" | tr '\n' ';')
+          echo "::notice title=macOS data.safe.bin (desktop #27)::$dbs"
           if [ ! -f "$HOME/Library/OceanMail Desktop/Crash Reports/glean/db/data.safe.bin" ]; then
             echo "::error::Gecko's marker ~/Library/OceanMail Desktop/Crash Reports/glean/db/data.safe.bin is missing, so the app-data relocation is not shown (desktop #27)"
             exit 1

@@ -63,7 +63,12 @@ Profiles: Linux `~/.local/share/oceanmail-desktop/profile`, Windows
   `Contents/Resources`: OceanMail's copy of Mozilla's `Thunderbird.app`
   (universal, from Mozilla's `.dmg`, checksum-pinned in
   `macos/thunderbird-mac.sha256`), `extension/`, `theme/`,
-  `oceanmail-user.js`, `oceanmail-app.ini` and `oceanmail.icns`.
+  `oceanmail-user.js`, `oceanmail-app.ini` and `oceanmail.icns`. CI checks
+  the pin against Mozilla's `SHA256SUMS` line and fails on a mismatch
+  (desktop #26).
+- The bundle's minimum macOS (`LSMinimumSystemVersion`) is copied from the
+  bundled `Thunderbird.app` at build time, never written by hand; the build
+  stops if Thunderbird's value is missing (desktop #26).
 - `install.sh` copies the bundle into `~/Applications` with `ditto`, so it
   is per user and Mozilla's updater can write it. Admin rights aren't
   needed.

@@ -1,5 +1,7 @@
 # OceanMail Desktop — Pinned Thunderbird Baseline
 
+Status: **current**. The pinned Thunderbird baseline and integration evidence.
+
 ## Pinned version
 
 `153.9.0esr` (Linux x86_64, en-US; Windows win64 en-US; macOS en-US), fetched from

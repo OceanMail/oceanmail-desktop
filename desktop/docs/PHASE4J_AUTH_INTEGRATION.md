@@ -1,5 +1,7 @@
 # Phase 4J laboratory Station client integration
 
+Status: **current**. The opt-in laboratory Station client adapter (`createLabAuthClient`); not a production login mechanism.
+
 This is an opt-in development adapter for the actual context endpoints in
 Station, not a
 production login mechanism. It is not enabled in the normal Thunderbird UI and

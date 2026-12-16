@@ -64,11 +64,16 @@ echo "MAR: $MAR_NAME ($(stat -f %z "$W/partial.mar") bytes), sha512 matches Mozi
 UPD="$W/update"
 mkdir "$UPD"
 cp "$W/partial.mar" "$UPD/update.mar"
+# As after a download: the update waits to be applied.
+echo pending > "$UPD/update.status"
 ditto "$TB/Contents/MacOS/updater.app" "$W/updater.app"
 UPDATER="$(find "$W/updater.app/Contents/MacOS" -type f -perm -u+x | head -1)"
 echo "Updater: $UPDATER"
 rc=0
-"$UPDATER" "$UPD" "$TB" "$TB" > "$W/updater.out" 2>&1 || rc=$?
+# ESR 153's command line, as nsUpdateDriver.cpp starts it: arg-version 3,
+# patch dir, install dir, apply-to dir, which-invocation "first". No
+# wait-pid: nothing is running from the copy (Gaeta's B1 on #23).
+"$UPDATER" 3 "$UPD" "$TB" "$TB" first > "$W/updater.out" 2>&1 || rc=$?
 echo "Updater exit code: $rc"
 sed -n '1,40p' "$W/updater.out"
 status="$(cat "$UPD/update.status" 2>/dev/null || echo "missing")"

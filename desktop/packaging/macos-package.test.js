@@ -199,6 +199,9 @@ test("macOS updater check touches only a temp copy and checks Mozilla's checksum
   assert.match(code, /SHA256SUMS/);
   assert.match(code, /SHA512SUMS/);
   assert.ok(!/omni\.ja|sed -i|plutil -(replace|insert)/.test(code), "no Mozilla file is edited");
+  // ESR 153's updater command line (Gaeta's B1 on #23).
+  assert.match(code, /^"\$UPDATER" 3 "\$UPD" "\$TB" "\$TB" first > /m);
+  assert.match(code, /^echo pending > "\$UPD\/update\.status"$/m);
   assert.match(code, /^test "\$status" = "succeeded"$/m);
   assert.match(code, /^test "\$dist_ok" = yes$/m);
   const workflow = read("../../.github/workflows/desktop-packages.yml");

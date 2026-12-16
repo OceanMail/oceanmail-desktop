@@ -96,7 +96,7 @@ function fakeLinuxInstall({ withOverride = true } = {}) {
   const record = join(root, "record.json");
   writeFileSync(
     join(app, "thunderbird", "thunderbird"),
-    `#!/bin/sh\nnode -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify({ args: process.argv.slice(2), legacyHome: process.env.MOZ_LEGACY_HOME, appData: process.env.MOZ_APP_DATA, crashReporter: process.env.MOZ_CRASHREPORTER_DISABLE }))' "${record}" "$@"\n`
+    `#!/bin/sh\nnode -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify({ args: process.argv.slice(2), legacyHome: process.env.MOZ_LEGACY_HOME, crashReporter: process.env.MOZ_CRASHREPORTER_DISABLE }))' "${record}" "$@"\n`
   );
   chmodSync(join(app, "thunderbird", "thunderbird"), 0o755);
   const home = join(root, "home");
@@ -109,7 +109,7 @@ function runLauncher({ app, home }, args = []) {
   return spawnSync(join(app, "oceanmail-desktop"), args, { env, encoding: "utf8" });
 }
 
-test("Linux launcher passes -override <install dir>/oceanmail-app.ini and exports MOZ_LEGACY_HOME=1 and MOZ_APP_DATA", (t) => {
+test("Linux launcher passes -override <install dir>/oceanmail-app.ini and exports MOZ_LEGACY_HOME=1", (t) => {
   if (process.platform !== "linux") {
     t.skip(LINUX_ONLY);
     return;
@@ -126,8 +126,6 @@ test("Linux launcher passes -override <install dir>/oceanmail-app.ini and export
     "-no-remote", "-profile", profile, "--headless"
   ]);
   assert.equal(record.legacyHome, "1");
-  // desktop #27: the crash helper logs under MOZ_APP_DATA, not ~/.mozilla/thunderbird.
-  assert.equal(record.appData, join(install.home, ".oceanmail-desktop"));
   assert.equal(record.crashReporter, "1");
 });
 
@@ -186,9 +184,14 @@ test("Linux uninstall --purge removes ~/.oceanmail-desktop and its cache; plain 
 test("package CI fails, not warns, when stock Thunderbird's app-data folder appears", () => {
   const workflow = readFileSync(here("../../.github/workflows/desktop-packages.yml"), "utf8");
   assert.ok(!/::warning::stock Thunderbird directory/.test(workflow));
-  assert.match(workflow, /for d in "\$HOME\/\.thunderbird" "\$HOME\/\.cache\/thunderbird" "\$HOME\/\.mozilla\/thunderbird"; do/);
-  // desktop #27: macOS also fails on the crash helper's default folder.
-  assert.match(workflow, /"\$HOME\/Library\/Application Support\/Thunderbird"; do/);
+  assert.match(workflow, /for d in "\$HOME\/\.thunderbird" "\$HOME\/\.cache\/thunderbird"; do/);
+  // desktop #27: only the 153esr crash helper's log may appear in the
+  // crash-helper folders; any other file there fails the job.
+  assert.match(workflow, /for d in "\$HOME\/Library\/Thunderbird" "\$HOME\/Library\/Caches\/Thunderbird"; do/);
+  assert.match(workflow, /ch="\$HOME\/\.mozilla\/thunderbird"\n/);
+  assert.match(workflow, /ch="\$HOME\/Library\/Application Support\/Thunderbird"\n/);
+  assert.equal(workflow.split('! -path "$ch/Crash Reports/crash_helper_server*.log"').length - 1, 2);
+  assert.match(workflow, /-notlike "\$chDir\\Crash Reports\\crash_helper_server\*\.log"/);
   assert.match(workflow, /::error::stock Thunderbird directory \$d was created"[^\n]*\n\s*exit 1/);
   assert.match(workflow, /throw "stock Thunderbird directory %LOCALAPPDATA%\\Thunderbird was created"/);
   assert.match(workflow, /throw "stock Thunderbird directory %APPDATA%\\Thunderbird was created"/);

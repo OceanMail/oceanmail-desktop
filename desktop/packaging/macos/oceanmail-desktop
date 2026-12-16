@@ -34,13 +34,7 @@ printf '%s' "$RES_DIR/theme" > "$PROFILE_DIR/extensions/$THEME_ID"
 # Crash reports from an OceanMail build must not go to Mozilla, and the
 # crash reporter's submission prompt is pointless offline.
 MOZ_CRASHREPORTER_DISABLE=1
-# Gecko's crash helper starts before -override is read and picks its own
-# log folder from build-time names (~/Library/Application Support/
-# Thunderbird/Crash Reports), unless MOZ_APP_DATA names one; the main
-# process reads MOZ_APP_DATA as its user app-data folder too. Same folder
-# as the override gives (desktop #27).
-MOZ_APP_DATA="$HOME/Library/OceanMail Desktop"
-export MOZ_CRASHREPORTER_DISABLE MOZ_APP_DATA
+export MOZ_CRASHREPORTER_DISABLE
 
 exec "$RES_DIR/Thunderbird.app/Contents/MacOS/thunderbird" \
     -override "$APP_DATA_OVERRIDE" -no-remote -profile "$PROFILE_DIR" "$@"

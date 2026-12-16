@@ -82,15 +82,27 @@ jobs:
           # After every launch above: Gecko's app data (crash-report and ping
           # markers) must be in OceanMail's folder, never in stock
           # Thunderbird's (#126).
-          # ~/.mozilla/thunderbird is where Gecko's crash helper writes its
-          # log unless the launcher sets MOZ_APP_DATA (desktop #27).
-          for d in "$HOME/.thunderbird" "$HOME/.cache/thunderbird" "$HOME/.mozilla/thunderbird"; do
+          for d in "$HOME/.thunderbird" "$HOME/.cache/thunderbird"; do
             if [ -e "$d" ] && ! printf '%s\n' "$tb_before" | grep -qxF "$d"; then
               echo "::error::stock Thunderbird directory $d was created"; find "$d" | head -20
               exit 1
             fi
           done
-          echo "PASS no ~/.thunderbird, ~/.cache/thunderbird or ~/.mozilla/thunderbird created"
+          echo "PASS no ~/.thunderbird or ~/.cache/thunderbird created"
+          # Known gap (desktop #27): the 153esr crash helper starts before
+          # -override is read and always logs to
+          # ~/.mozilla/thunderbird/Crash Reports (MOZ_LEGACY_HOME; unlike
+          # later Gecko it ignores MOZ_APP_DATA). That one log is reported;
+          # any other file there fails.
+          ch="$HOME/.mozilla/thunderbird"
+          if [ -e "$ch" ] && ! printf '%s\n' "$tb_before" | grep -qxF "$ch"; then
+            other=$(find "$ch" -type f ! -path "$ch/Crash Reports/crash_helper_server*.log" | sed "s|^$HOME/|~/|")
+            if [ -n "$other" ]; then
+              echo "::error::Gecko wrote more than the crash-helper log to ~/.mozilla/thunderbird: $(printf '%s' "$other" | head -20 | tr '\n' ';')"
+              exit 1
+            fi
+            echo "::warning title=Linux crash-helper log outside OceanMail's folder (desktop #27)::$(find "$ch" -type f | sed "s|^$HOME/|~/|" | tr '\n' ';')"
+          fi
           for d in "$HOME/.oceanmail-desktop" "$HOME/.cache/oceanmail-desktop"; do
             echo "OceanMail Gecko folder $d:"
             if [ -e "$d" ]; then find "$d" | head -40; else echo "(not created)"; fi
@@ -206,33 +218,37 @@ jobs:
           # After both launches: Gecko's app data (crash-report and ping
           # markers) must be in OceanMail's folders, never in stock
           # Thunderbird's (#126).
-          # ~/Library/Application Support/Thunderbird is where Gecko's crash
-          # helper writes its log unless the launcher sets MOZ_APP_DATA
-          # (desktop #27).
-          for d in "$HOME/Library/Thunderbird" "$HOME/Library/Caches/Thunderbird" "$HOME/Library/Application Support/Thunderbird"; do
+          for d in "$HOME/Library/Thunderbird" "$HOME/Library/Caches/Thunderbird"; do
             if [ -e "$d" ] && ! printf '%s\n' "$tb_before" | grep -qxF "$d"; then
               echo "::error::stock Thunderbird directory $d was created"; find "$d" | head -20
               exit 1
             fi
           done
-          echo "PASS no ~/Library/Thunderbird, ~/Library/Caches/Thunderbird or ~/Library/Application Support/Thunderbird created"
+          echo "PASS no ~/Library/Thunderbird or ~/Library/Caches/Thunderbird created"
+          # Known gap (desktop #27): the 153esr crash helper starts before
+          # -override is read and always logs to
+          # ~/Library/Application Support/Thunderbird/Crash Reports (unlike
+          # later Gecko it ignores MOZ_APP_DATA). That one log is reported;
+          # any other file there fails.
+          ch="$HOME/Library/Application Support/Thunderbird"
+          if [ -e "$ch" ] && ! printf '%s\n' "$tb_before" | grep -qxF "$ch"; then
+            other=$(find "$ch" -type f ! -path "$ch/Crash Reports/crash_helper_server*.log" | sed "s|^$HOME/|~/|")
+            if [ -n "$other" ]; then
+              echo "::error::Gecko wrote more than the crash-helper log to ~/Library/Application Support/Thunderbird: $(printf '%s' "$other" | head -20 | tr '\n' ';')"
+              exit 1
+            fi
+            echo "::warning title=macOS crash-helper log outside OceanMail's folder (desktop #27)::$(find "$ch" -type f | sed "s|^$HOME/|~/|" | tr '\n' ';')"
+          fi
           for d in "$HOME/Library/Application Support/OceanMail Desktop" "$HOME/Library/OceanMail Desktop" "$HOME/Library/Caches/OceanMail Desktop"; do
             echo "OceanMail Gecko folder $d:"
             if [ -e "$d" ]; then find "$d" -maxdepth 2 | head -40; else echo "(not created)"; fi
           done
-          # The check above also passes if Gecko wrote nowhere at all. On
-          # macOS Gecko writes no Glean database here (runs at c1f2c60 and
-          # 167b25b), so the relocation is shown by the crash helper's log,
-          # which MOZ_APP_DATA moves into OceanMail's folder (desktop #27).
-          # ~/Library/Application Support/OceanMail Desktop is not evidence:
-          # the launcher keeps the mail profile there.
+          # No marker check on macOS: Gecko writes no Glean database or other
+          # app data on macOS outside the mail profile (runs at c1f2c60,
+          # 167b25b), so there is nothing to require (desktop #27). Listed
+          # for review.
           om_files=$(find "$HOME/Library/OceanMail Desktop" -type f 2>/dev/null | sed "s|^$HOME/|~/|" | sort)
           echo "::notice title=macOS Gecko app data (desktop #27)::files: $(printf '%s' "$om_files" | head -20 | tr '\n' ';')"
-          if ! ls "$HOME/Library/OceanMail Desktop/Crash Reports/"crash_helper_server*.log > /dev/null 2>&1; then
-            echo "::error::no crash-helper log under ~/Library/OceanMail Desktop/Crash Reports, so the app-data relocation is not shown (desktop #27)"
-            exit 1
-          fi
-          echo "PASS Gecko's crash helper logs under ~/Library/OceanMail Desktop"
           "$RES/uninstall.sh"
           test ! -e "$APP"
           test -d "$HOME/Library/Application Support/OceanMail Desktop/Profile"
@@ -390,11 +406,17 @@ jobs:
             throw "stock Thunderbird directory %LOCALAPPDATA%\Thunderbird was created"
           }
           Write-Output "PASS no %APPDATA%\Thunderbird or %LOCALAPPDATA%\Thunderbird created"
-          # Known gap (desktop #27): on Windows Gecko's crash helper ignores
-          # MOZ_APP_DATA and -override and always logs to
-          # %APPDATA%\Mozilla\Thunderbird\Crash Reports. Reported, not failed.
+          # Known gap (desktop #27): Gecko's crash helper starts before
+          # -override is read and always logs to
+          # %APPDATA%\Mozilla\Thunderbird\Crash Reports. That one log is
+          # reported; any other file there fails.
           $chDir = "$env:APPDATA\Mozilla\Thunderbird"
           if (Test-Path $chDir) {
+            $other = @(Get-ChildItem -Recurse -File $chDir | Where-Object { $_.FullName -notlike "$chDir\Crash Reports\crash_helper_server*.log" } | ForEach-Object { $_.FullName.Replace($env:USERPROFILE, '~') })
+            if ($other.Count -gt 0) {
+              Write-Output ("::error::Gecko wrote more than the crash-helper log to %APPDATA%\Mozilla\Thunderbird: " + (($other | Select-Object -First 20) -join ';'))
+              throw "Gecko wrote more than the crash-helper log to %APPDATA%\Mozilla\Thunderbird"
+            }
             $list = (Get-ChildItem -Recurse -File $chDir | Select-Object -First 20 | ForEach-Object { $_.FullName.Replace($env:USERPROFILE, '~') }) -join ';'
             Write-Output "::warning title=Windows crash-helper log outside OceanMail's folder (desktop #27)::$list"
           }

@@ -35,3 +35,11 @@ user_pref("mailnews.start_page.url", "about:blank");
 // its own system notification for an Emergency notice only.
 user_pref("mail.biff.show_alert", false);
 user_pref("mail.biff.play_sound", false);
+// desktop #25: on macOS, Thunderbird's built-in "Mac OS X Address Book"
+// directory (ldap_2.servers.osx, dirType 3) reads the system Contacts and
+// makes macOS ask for Contacts access at the first start. OceanMail does not
+// use the system address book. Position 0 is how Thunderbird itself marks
+// that directory removed, so its address book manager never loads it. Only
+// this profile is affected; no Mozilla file changes (ADR-018). On Linux and
+// Windows no such directory exists and the pref does nothing.
+user_pref("ldap_2.servers.osx.position", 0);

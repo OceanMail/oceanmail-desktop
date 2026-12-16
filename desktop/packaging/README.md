@@ -94,10 +94,14 @@ Profiles: Linux `~/.local/share/oceanmail-desktop/profile`, Windows
   `~/Library/OceanMail Desktop` (`Crash Reports/`, `Pending Pings/`), cache
   in `~/Library/Caches/OceanMail Desktop`; no `~/Library/Thunderbird`.
 - First CI run (macos-15): the window opens with the OceanMail theme, and
-  macOS asks for **Contacts** access, from Thunderbird's built-in macOS
-  address book. Not yet fixed. The headless run didn't show lab-account
-  provisioning in `prefs.js` within 75 s, though Linux does; the extension
-  and theme were active.
+  macOS asked for **Contacts** access, from Thunderbird's built-in macOS
+  address book (`ldap_2.servers.osx`). `oceanmail-user.js` now sets
+  `ldap_2.servers.osx.position` to 0, Thunderbird's own mark for that
+  directory being removed, so the profile never loads it (desktop #25). CI
+  checks that the bundled 153 ESR address book manager has that guard. The
+  first headless run didn't show lab-account provisioning in `prefs.js`
+  within 75 s, though Linux does; CI now waits up to 180 s and records when,
+  or whether, it appears.
 - Not checked yet: the update path on macOS (Mozilla's updater replacing
   files inside the nested bundle), and live pairing with a lab Station.
 

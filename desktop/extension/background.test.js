@@ -935,6 +935,88 @@ test("Compose estimate: another account's compose gets no badge and the plain Im
   assert.ok(state.badges.every((badge) => badge.text === ""));
 });
 
+// #31: the 2 s timer and the compose events can refresh one tab at once. An
+// older read that finishes last must not put back its stale badge or title.
+async function untilTrue(check, what) {
+  for (let i = 0; i < 50; i++) {
+    if (check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  assert.fail(`timed out waiting: ${what}`);
+}
+
+test("Compose estimate (#31): an older refresh that finishes last does not overwrite a newer estimate", async () => {
+  const state = installEstimateMock({ identityAccountId: "acct-ship@station.test", body: "Hello" });
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+  // The first refresh still sees a large attachment and its read is slow;
+  // the attachment is then removed, and a second refresh reads none.
+  let releaseFirst;
+  const firstGate = new Promise((resolve) => { releaseFirst = resolve; });
+  let listCalls = 0;
+  globalThis.browser.compose.listAttachments = async () => {
+    listCalls += 1;
+    if (listCalls === 1) {
+      await firstGate;
+      return [{ name: "chart.png", size: 50_000 }];
+    }
+    return [];
+  };
+
+  state.listeners.stateChanged({ id: 7 });
+  await untilTrue(() => listCalls === 1, "the first refresh is reading attachments");
+  state.listeners.stateChanged({ id: 7 });
+  await untilTrue(() => state.badges.length > 0, "the second refresh set its badge");
+  const newBadge = state.badges.at(-1);
+  const newTitle = state.titles.at(-1);
+  assert.match(newBadge.text, /^≈\d+B$/, "the newer estimate has no attachment");
+  const toolbarCalls = state.badges.length + state.titles.length + state.icons.length;
+
+  releaseFirst();
+  for (let i = 0; i < 10; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(state.badges.at(-1), newBadge, "the stale badge is dropped");
+  assert.deepEqual(state.titles.at(-1), newTitle, "the stale tooltip is dropped");
+  assert.equal(state.badges.length + state.titles.length + state.icons.length, toolbarCalls,
+    "the stale refresh makes no toolbar call at all");
+});
+
+test("Compose estimate (#31): toolbar updates for one tab run one at a time", async () => {
+  const state = installEstimateMock({ identityAccountId: "acct-ship@station.test", body: "Hello" });
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+  // A slow setTitle: a second refresh must not start its toolbar calls
+  // until the first update's calls have finished.
+  let inFlight = 0;
+  let overlapped = false;
+  let releaseTitle;
+  let titleGate = new Promise((resolve) => { releaseTitle = resolve; });
+  globalThis.browser.composeAction.setTitle = async (arg) => {
+    inFlight += 1;
+    if (inFlight > 1) overlapped = true;
+    await titleGate;
+    state.titles.push(arg);
+    inFlight -= 1;
+  };
+  const setBadgeText = globalThis.browser.composeAction.setBadgeText;
+  globalThis.browser.composeAction.setBadgeText = async (arg) => {
+    if (inFlight > 0) overlapped = true;
+    return setBadgeText(arg);
+  };
+
+  state.listeners.stateChanged({ id: 7 });
+  await untilTrue(() => inFlight === 1, "the first update is in setTitle");
+  state.details.plainTextBody += " and more";
+  state.listeners.stateChanged({ id: 7 });
+  for (let i = 0; i < 10; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(overlapped, false, "the second update waits for the first");
+
+  releaseTitle();
+  titleGate = Promise.resolve();
+  await untilTrue(() => state.titles.length === 2 && inFlight === 0, "both updates finished");
+  assert.equal(overlapped, false);
+  assert.match(state.titles.at(-1).title, /^Mark Important\n/);
+});
+
 // One To recipient (#101, owner decision D1): for an OceanMail account a send
 // with several To recipients keeps the first in To, moves the rest to Cc,
 // is stopped, and opens a window that says so. Cc and Bcc have no limit.

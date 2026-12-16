@@ -747,7 +747,33 @@ async function setComposeAction(tabId, next) {
   }
 }
 
+// The 2 s timer and the compose events can refresh the same tab at once
+// (#31). Each refresh takes a per-tab generation number when it starts, and
+// a refresh that is no longer the newest when its reads finish is dropped,
+// so an older read that finishes last cannot put back a stale badge or
+// tooltip after an attachment or identity change. Toolbar updates for a tab
+// also run one at a time, so two updates never interleave their calls.
+const composeRefreshGeneration = new Map();
+const composeActionQueue = new Map();
+
+function queueComposeAction(tabId, task) {
+  const previous = composeActionQueue.get(tabId) || Promise.resolve();
+  const next = previous.catch(() => {}).then(task);
+  composeActionQueue.set(tabId, next);
+  next
+    .finally(() => {
+      if (composeActionQueue.get(tabId) === next) {
+        composeActionQueue.delete(tabId);
+      }
+    })
+    .catch(() => {});
+  return next;
+}
+
 async function refreshComposeAction(tabId) {
+  const generation = (composeRefreshGeneration.get(tabId) || 0) + 1;
+  composeRefreshGeneration.set(tabId, generation);
+  const isCurrent = () => composeRefreshGeneration.get(tabId) === generation;
   let details;
   try {
     details = await browser.compose.getComposeDetails(tabId);
@@ -759,10 +785,18 @@ async function refreshComposeAction(tabId) {
   const isImportant = importance.state === "important";
   const importantTitle = isImportant ? "Important (click to unmark)" : "Mark Important";
   const estimate = await composeSizeEstimate(tabId, details);
-  await setComposeAction(tabId, {
-    icon: IMPORTANT_ICON[isImportant ? "on" : "off"],
-    title: estimate ? `${importantTitle}\n${formatComposeEstimate(estimate)}` : importantTitle,
-    badge: estimate ? formatEstimateBadge(estimate.totalBytes) : ""
+  if (!isCurrent()) {
+    return;
+  }
+  await queueComposeAction(tabId, () => {
+    if (!isCurrent()) {
+      return undefined;
+    }
+    return setComposeAction(tabId, {
+      icon: IMPORTANT_ICON[isImportant ? "on" : "off"],
+      title: estimate ? `${importantTitle}\n${formatComposeEstimate(estimate)}` : importantTitle,
+      badge: estimate ? formatEstimateBadge(estimate.totalBytes) : ""
+    });
   });
 }
 
@@ -792,7 +826,11 @@ if (typeof composeEstimateIntervalId?.unref === "function") {
 }
 
 if (browser.tabs?.onRemoved) {
-  browser.tabs.onRemoved.addListener((tabId) => composeActionState.delete(tabId));
+  browser.tabs.onRemoved.addListener((tabId) => {
+    composeActionState.delete(tabId);
+    // A refresh still reading for the closed tab is dropped.
+    composeRefreshGeneration.delete(tabId);
+  });
 }
 
 if (browser.compose.onAttachmentAdded) {

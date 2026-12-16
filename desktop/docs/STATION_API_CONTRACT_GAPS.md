@@ -38,11 +38,14 @@ All Available rows, representation sizes/times and budget inputs remain fixtures
 
 Phase 4I returned-receipt/Message-ID evidence is accepted on Station `main`; its `lab_peer_transport_unverified` receipt trust does not supply account authorization, holder identity, or remote manifest confidentiality. The merged Station compatibility work proves the post-transfer Debian trixie/Dovecot 2.4 authenticated writable-IMAP path, including a non-mutating `BODY.PEEK[]` retrieval followed by an explicit `\Seen` state transition. That post-transfer mailbox proof is not pre-transfer Available and does not satisfy the Available authorization model. A nondeterministic Phase 4I attempt-snapshot readiness race observed during compatibility reconciliation was corrected by bounded readiness-gate hardening and validated by a subsequent Phase 4I run. The correction preserves the accepted evidence semantics.
 
-## What the Station exposes today (Station `main` at 9971fca)
+## What the Station exposes today (Station `main` at a01f1f1)
 
-Route sets below are read from `oceanmail-station` at commit 9971fca
-("station history: keep recipients Postfix no longer lists (#429)"), in
-`src/main.rs` and the routers it merges. Update the commit when re-reading them.
+Route sets below are read from `oceanmail-station` at commit a01f1f1
+("S0: radio turnarounds per session, checked against OCP-5's five (#331)
+(#492)"), in `src/main.rs` and the routers it merges. Update the commit when
+re-reading them. The API route set is the same as at the previous read
+(9971fca); the only new route since then is the operator web UI asset
+`/ui/messages.js`, which grants nothing.
 
 ### Loopback listener: every route but health needs `station_status_read`
 
@@ -68,9 +71,9 @@ opt-in development panel. The panel's identity read (`GET /api/v1/station`)
 was removed in #177, because since Station #116 it answers 401 without a
 credential; the panel reads health only and states a refusal in words
 ("Station refused this computer (401)"), not as a Station error. Station's `capabilities.api_authentication` still reports `false` at
-9971fca; Desktop does not read that flag as a claim either way.
+a01f1f1; Desktop does not read that flag as a claim either way.
 
-### TLS LAN listener route set (at 9971fca)
+### TLS LAN listener route set (at a01f1f1)
 
 The LAN listener (`OCEANMAIL_LAN_TLS_BIND`) accepts paired-device tokens only
 (ADR-013; Phase 4J runtime bearer credentials stay on loopback). None of the
@@ -115,7 +118,7 @@ cancel/retry and gateway/relay settings remain missing.
 ### Outbound queue summary (requested of the Station ship, now read)
 
 Station #133 AC 6 asked the Station ship for a one-line outbound queue summary
-for Desktop. At 9971fca the Station serves it as
+for Desktop. At a01f1f1 the Station serves it as
 `GET /api/v1/link/outbound-queue/summary` (`station_status_read`, OCP spool
 `out` only, no peer names; added in Station #412). Desktop's paired device
 client now reads it (`outboundQueueSummary()`, validated by
@@ -139,12 +142,31 @@ budgets) yet.
 | OMail compose submission (with transport class) | `design/client-user-experience.md` | Needs a submission endpoint distinct from raw SMTP where OceanMail-specific fields such as Emergency/Ordinary semantics and budget authorization must be preserved. `Important` is ordinary interoperable email metadata, not a proprietary OceanMail transport field. |
 | Send/receive budget state | `design/scheduling-budgets-and-priority.md` | Server-authoritative hosted balances/policy, eventual Station reservations/usage where applicable, and explicit unknown/unavailable state; no fixture balances or unapproved spending. |
 | Emergency OMail submission | `design/emergency-behavior.md` | Needs offline-authorized submission path independent of ordinary budget/queue rules. |
-| Station/Grid/link status beyond queue observer | `design/client-user-experience.md` (persistent status surface) | Current observer endpoint only reports Postfix polling health, not link/Grid state. |
-| Outbound queue mutation (cancel/hold/retry) | Sent-status view | `GET /api/v1/station` reports `capabilities.queue_mutation: false` today; the Sent-status view reads this real flag and disables mutating actions on real rows rather than faking them. |
-| Per-message Station evidence correlation (Message-ID-style key) | native "OceanMail Status" Sent-list column | Phase 4I proves internal Message-ID/observation/Taylor-job correlation in the Station laboratory evidence chain, but Desktop still has no authenticated account-scoped API operation that safely binds a specific user's Sent message to that evidence. Do not substitute subject matching or expose vessel-wide evidence. |
-| Per-account filtering of outbound queue history | Sent-status view | `/api/v1/queues/outbound/history` is vessel-wide (Postfix-wide), with no account/recipient filter. Account-scoped Desktop views must not display those rows as user-private evidence until Station exposes an authenticated account-scoped boundary. |
+| Grid state | `design/client-user-experience.md` (persistent status surface) | Link and radio status now ship (see "Shipped since the first version of this table" below). Grid does not: at a01f1f1 the Station has no GRID/CONTROL peer observation. Its only Grid value is the newest OCP custody record, named as a proxy, in `GET /api/v1/status/summary`, which is mounted on the loopback listener only and so is not served to a paired computer. The Dashboard's Grid tile reads "Grid: not reported". |
+| Outbound queue mutation (cancel/hold/retry) | Sent-status view | No mutation route exists at a01f1f1, and `GET /api/v1/station` still reports `capabilities.queue_mutation: false`. Desktop no longer reads that flag (it was a loopback read, removed in #110/#177). The Sent-details view shows the next actions as disabled buttons titled "The Station cannot cancel queued mail yet." and never fakes them. |
+| Native Sent-list column from per-message evidence | native "OceanMail Status" Sent-list column | The Station side has shipped: `GET /api/v1/accounts/{account_id}/sent` returns only that account's messages, bound at SMTP AUTH submission, each with its Message-ID and observation id (needs the account grant's `sent_evidence_read`). Desktop's Sent-details page reads it (#82). The native column in `experiment/mail-folders.js` does not yet: it still shows "Status unavailable — no Station message correlation". The remaining gap is Desktop wiring, matching a Sent message to that list by Message-ID only. Do not substitute subject matching or expose vessel-wide evidence. |
 | Regional/operational dataset version | Dashboard | No registry/version endpoint exists yet; the Dashboard shows this as an explicit placeholder gap rather than a fabricated value. |
 | Server/mailbox retention API (explicit "retained" flag, expiry/oldest-first cleanup policy) | Saved folder | OceanMail's product model requires ordinary mail cleanup under storage pressure while explicitly retained mail is exempt. Moving a message into the real `Saved` IMAP folder is the current client mechanism; the retention enforcement/guarantee remains Server/mailbox-infrastructure work. |
+
+### Shipped since the first version of this table
+
+Checked against Station `main` a01f1f1 and Desktop `main`. These rows were
+moved out of the table above:
+
+- **Link and radio status** (was "Station/Grid/link status beyond queue
+  observer"): `GET /api/v1/link` (OCP spool, transport recorder, per-peer
+  attempts, radio) and `GET /api/v1/link/attempts` on the LAN listener.
+  Desktop's paired device client reads both, and the status bar and
+  Dashboard show them. Grid stays in the table.
+- **Per-account Sent evidence** (was "Per-account filtering of outbound queue
+  history"): `GET /api/v1/accounts/{account_id}/sent` and
+  `GET /api/v1/accounts/{account_id}/messages/evidence` are the
+  account-scoped boundary that row asked for. Desktop's Sent-details view
+  reads `accounts/{account_id}/sent` (#82) and rejects a response naming
+  another account. `/api/v1/queues/outbound/history` is still vessel-wide and
+  loopback only, and Desktop no longer reads it (#110).
+- **Outbound queue summary**: `GET /api/v1/link/outbound-queue/summary`, see
+  above.
 
 **Superseded (see docs/MAIL_MODEL_CORRECTION.md):** the earlier user-initiated Normal/Priority reprioritization gap no longer applies. Emergency is a distinct submission path and ordinary traffic has no sender-selectable transport priority class.
 

@@ -98,8 +98,15 @@ Profiles: Linux `~/.local/share/oceanmail-desktop/profile`, Windows
   address book. Not yet fixed. The headless run didn't show lab-account
   provisioning in `prefs.js` within 75 s, though Linux does; the extension
   and theme were active.
-- Not checked yet: the update path on macOS (Mozilla's updater replacing
-  files inside the nested bundle), and live pairing with a lab Station.
+- Update path on macOS (desktop #23): `macos/updater-check.sh` runs in CI as
+  an evidence step (not a gate yet). On a throwaway copy of the package with
+  Mozilla's 153.8.0esr `Thunderbird.app` in place, it runs that copy's own
+  updater on Mozilla's signed 153.8.0esr → 153.9.0esr partial MAR, both
+  checked against Mozilla's checksums, and reports `update.status`, the
+  version before and after, and whether `distribution/` survived. The update
+  check over the network needs the OceanMail update server (Desktop #45) and
+  is not covered.
+- Not checked yet: live pairing with a lab Station.
 
 ## Extension update manifest (updates.json)
 

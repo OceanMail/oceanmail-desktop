@@ -187,3 +187,22 @@ test("macOS uninstall keeps the profile; --purge removes it and Gecko's OceanMai
   assert.ok(existsSync(join(lib, "Thunderbird/Profiles")), "stock Thunderbird's folder is never touched");
   assert.ok(existsSync(join(lib, "Caches/Thunderbird")), "stock Thunderbird's cache is never touched");
 });
+
+// desktop #23: the updater check works on a throwaway copy, checks both
+// Mozilla downloads, and edits no Mozilla file (ADR-018).
+test("macOS updater check touches only a temp copy and checks Mozilla's checksums", () => {
+  const script = read("./macos/updater-check.sh");
+  const code = script.replace(/^\s*#.*$/gm, "");
+  assert.equal((code.match(/"\$APP"/g) || []).length, 1, "the installed bundle is only read, once");
+  assert.match(code, /^ditto "\$APP" "\$COPY"$/m);
+  assert.match(code, /^W="\$\(mktemp -d \/tmp\/om-update\.XXXXXX\)"$/m);
+  assert.match(code, /SHA256SUMS/);
+  assert.match(code, /SHA512SUMS/);
+  assert.ok(!/omni\.ja|sed -i|plutil -(replace|insert)/.test(code), "no Mozilla file is edited");
+  assert.match(code, /^test "\$status" = "succeeded"$/m);
+  assert.match(code, /^test "\$dist_ok" = yes$/m);
+  const workflow = read("../../.github/workflows/desktop-packages.yml");
+  const step = workflow.slice(workflow.indexOf("- name: Mozilla's updater inside the nested Thunderbird.app (desktop #23)"));
+  assert.match(step, /^\s+continue-on-error: true$/m);
+  assert.match(step, /packaging\/macos\/updater-check\.sh "\/tmp\/om-upd\/OceanMail Desktop\/OceanMail Desktop\.app"/);
+});

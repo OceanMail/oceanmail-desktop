@@ -17,8 +17,11 @@ ac273a2a27882c42ab1692620fd975c4544c3d5184a0ff838961bd4b7f72b70f  win64/en-US/Th
 The Linux value is in `scripts/fetch-thunderbird.sh` (`EXPECTED_SHA256`); the
 Windows value is in `packaging/windows/thunderbird-win64.sha256`, and the macOS
 value in `packaging/macos/thunderbird-mac.sha256` (#125). Each script refuses a
-download whose checksum differs, and the Packages workflow prints Mozilla's
-published Windows and macOS lines before building.
+download whose checksum differs. Before building, the Packages workflow prints
+Mozilla's published Windows line, and checks the macOS pin against Mozilla's
+published line and fails on a mismatch (desktop #26). The macOS package's
+minimum macOS version is read from the bundled `Thunderbird.app` at build time,
+so it follows the pin.
 
 Fetched by `scripts/fetch-thunderbird.sh` into `desktop/.vendor/thunderbird-153.9.0esr/`
 (gitignored — not committed; the script re-downloads and re-verifies on demand).

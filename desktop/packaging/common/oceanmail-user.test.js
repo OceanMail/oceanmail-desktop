@@ -121,3 +121,14 @@ test("desktop #25: the macOS system address book directory is marked removed", (
   // Only the position: the directory's uri and dirType stay Mozilla's defaults.
   assert.deepEqual(prefs.filter((p) => p.name.startsWith("ldap_2.")).map((p) => p.name), ["ldap_2.servers.osx.position"]);
 });
+
+test("desktop #223: no System Integration dialog from the OS search first run, and indexing stays off", () => {
+  assert.equal(prefValue("mail.shell.checkDefaultClient"), false);
+  assert.equal(prefValue("mail.spotlight.firstRunDone"), true);
+  assert.equal(prefValue("mail.winsearch.firstRunDone"), true);
+  // Only the first-run marks: indexing keeps Mozilla's default (off).
+  assert.deepEqual(
+    prefs.filter((p) => /^mail\.(spotlight|winsearch)\./.test(p.name)).map((p) => p.name),
+    ["mail.spotlight.firstRunDone", "mail.winsearch.firstRunDone"]
+  );
+});

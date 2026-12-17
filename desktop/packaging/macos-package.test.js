@@ -206,6 +206,8 @@ test("macOS updater check touches only a temp copy and checks Mozilla's checksum
   assert.match(code, /^test "\$dist_ok" = yes$/m);
   const workflow = read("../../.github/workflows/desktop-packages.yml");
   const step = workflow.slice(workflow.indexOf("- name: Mozilla's updater inside the nested Thunderbird.app (desktop #23)"));
-  assert.match(step, /^\s+continue-on-error: true$/m);
+  // A gate since desktop #223: the step's own lines, up to the next step.
+  const own = step.slice(0, step.indexOf("\n      - ", 1));
+  assert.doesNotMatch(own, /continue-on-error/);
   assert.match(step, /packaging\/macos\/updater-check\.sh "\/tmp\/om-upd\/OceanMail Desktop\/OceanMail Desktop\.app"/);
 });

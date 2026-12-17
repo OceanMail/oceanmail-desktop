@@ -9,7 +9,7 @@
 
 import { parseStoredPairing } from "./device-pairing.js";
 
-const PAIRING_KEY = "oceanmailStationPairing";
+export const PAIRING_KEY = "oceanmailStationPairing";
 const DB_NAME = "oceanmail-station-device";
 const STORE = "keys";
 const KEY_ID = "device";

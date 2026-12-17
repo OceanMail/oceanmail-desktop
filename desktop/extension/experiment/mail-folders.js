@@ -614,28 +614,30 @@ function unwireSelectListener(doc) {
 
 /**
  * Truthful, per-message Sent delivery-status text for the native
- * "OceanMail Status" column. Station's real outbound-queue evidence has no
- * Message-ID-style key to correlate a specific Sent message with a specific
- * queue-history entry (docs/STATION_API_CONTRACT_GAPS.md), so EVERY real
- * message in an OceanMail account's Sent folder reads exactly the same
- * truthful "Status unavailable" text — never anything derived from the
- * message's own subject or any other content.
+ * "OceanMail Status" column (#221). The background reads each OceanMail
+ * account's own Sent status from the paired Station
+ * (GET /api/v1/accounts/{login}/sent) and passes it here as plain data:
+ * account login to Message-ID key to text (station/sent-column.js
+ * sentColumnStatusForAccount). This function only looks the message's
+ * Message-ID up in that map:
  *
- * Project-lead correction (PR #7 review): an earlier version of this
- * function special-cased messages whose subject matched a small demo table,
- * showing a "(demo)" delivery status for them. That was rejected — a
- * `(demo)` suffix does not make message-level evidence true, and it let a
- * genuine real message display fabricated status merely by sharing a
- * subject with a fixture. There is no such special case any more, and no
- * lab-account email address is hard-coded into this integration logic.
- * Rich demo lifecycle states belong only in the explicitly fixture-owned
- * Sent-details page (`views/sent-status-view.js`), never here.
+ * - no entry for the account (not paired, read refused, unreachable or
+ *   invalid): "Status unavailable — no Station message correlation";
+ * - entry, but this Message-ID is not in it: "Not reported by the Station";
+ * - otherwise the entry's text, which is the Sent-details view's wording.
+ *
+ * Status is never derived from the message's subject or any other content
+ * (project-lead correction, PR #7 review: a subject-keyed demo table was
+ * rejected because it let a real message show fabricated status). No
+ * lab-account address is hard-coded here. The key normalization matches
+ * sent-column.js messageIdKey(), which this privileged script cannot import.
  *
  * @param {nsIMsgDBHdr} msgHdr
  * @param {Map<string, object>} accountsByServerKey
+ * @param {Object<string, Object<string, string>>} [sentStatusByLogin]
  * @returns {string} "" when the column is not meaningful for this message
  */
-function sentStatusText(msgHdr, accountsByServerKey) {
+function sentStatusText(msgHdr, accountsByServerKey, sentStatusByLogin) {
   let folder;
   try {
     folder = msgHdr.folder;
@@ -645,10 +647,22 @@ function sentStatusText(msgHdr, accountsByServerKey) {
   if (!folder?.getFlag(Ci.nsMsgFolderFlags.SentMail)) {
     return "";
   }
-  if (!accountsByServerKey.has(folder.server?.key)) {
+  const account = accountsByServerKey.get(folder.server?.key);
+  if (!account) {
     return "";
   }
-  return "Status unavailable — no Station message correlation";
+  const login = account.incomingServer?.username;
+  const byId =
+    login && sentStatusByLogin && Object.hasOwn(sentStatusByLogin, login) ? sentStatusByLogin[login] : null;
+  if (!byId || typeof byId !== "object") {
+    return "Status unavailable — no Station message correlation";
+  }
+  let id = typeof msgHdr.messageId === "string" ? msgHdr.messageId.trim() : "";
+  if (id.startsWith("<") && id.endsWith(">")) {
+    id = id.slice(1, -1).trim();
+  }
+  const text = id && !/[\s<>]/.test(id) && Object.hasOwn(byId, id) ? byId[id] : null;
+  return typeof text === "string" && text ? text : "Not reported by the Station";
 }
 
 /**
@@ -792,6 +806,8 @@ let statusColumnRegistered = false;
 // call instead, so the already-registered callback always reads the
 // current explicit OceanMail account list.
 let currentAccountsByServerKey = new Map();
+// Login to Message-ID key to column text, also replaced on every syncFolders().
+let currentSentStatusByLogin = {};
 
 function ensureStatusColumn(ThreadPaneColumns) {
   if (statusColumnRegistered) {
@@ -812,7 +828,7 @@ function ensureStatusColumn(ThreadPaneColumns) {
       // not just break our column — see the column-registration comment in
       // ThreadPaneColumns.mjs). Never let it escape.
       try {
-        return sentStatusText(msgHdr, currentAccountsByServerKey);
+        return sentStatusText(msgHdr, currentAccountsByServerKey, currentSentStatusByLogin);
       } catch {
         return "";
       }
@@ -910,8 +926,11 @@ var oceanmailMailFolders = class extends ExtensionAPI {
          * @param {Object<string, string>} [savedFolderNames] - account key to
          *   the name of that account's marked Saved folder (#97). An
          *   account without an entry gets no Saved row positioned.
+         * @param {Object<string, Object<string, string>>} [sentStatusByLogin] -
+         *   account login to Message-ID key to Sent-column text (#221). An
+         *   account without an entry shows "Status unavailable".
          */
-        async syncFolders(oceanmailAccountIds, savedFolderNames) {
+        async syncFolders(oceanmailAccountIds, savedFolderNames, sentStatusByLogin) {
           const { MailServices } = ChromeUtils.importESModule(
             "resource:///modules/MailServices.sys.mjs"
           );
@@ -925,6 +944,8 @@ var oceanmailMailFolders = class extends ExtensionAPI {
           const idSet = new Set(oceanmailAccountIds || []);
           const accounts = MailServices.accounts.accounts.filter((a) => idSet.has(a.key));
           currentAccountsByServerKey = new Map(accounts.map((a) => [a.incomingServer.key, a]));
+          currentSentStatusByLogin =
+            sentStatusByLogin && typeof sentStatusByLogin === "object" ? sentStatusByLogin : {};
 
           try {
             ensureStatusColumn(ThreadPaneColumns);
@@ -992,6 +1013,7 @@ var oceanmailMailFolders = class extends ExtensionAPI {
         statusColumnRegistered = false;
       }
       currentAccountsByServerKey = new Map();
+      currentSentStatusByLogin = {};
     } catch (err) {
       console.error("[oceanmailMailFolders] cleanup on shutdown failed:", err);
     }

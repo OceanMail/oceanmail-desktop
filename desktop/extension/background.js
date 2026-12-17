@@ -40,6 +40,8 @@ import {
 } from "./space/lib/compose-size.js";
 import { createNotifier } from "./space/lib/notice-policy.js";
 import { createPreferencesStore } from "./space/lib/preferences.js";
+import { createPairingService } from "./station/pairing-service.js";
+import { sentColumnStatusForAccount } from "./station/sent-column.js";
 
 const OCEANMAIL_SPACES = [
   {
@@ -380,6 +382,11 @@ export function savedFolderNamesByAccount(savedResults) {
 }
 
 let currentOceanMailAccountIds = [];
+// Logins of those accounts, in the same order (#221): the Station keys an
+// account's Sent status by its SMTP AUTH login.
+let currentOceanMailLogins = [];
+// Login to Message-ID key to Sent-column text, from refreshSentColumnStatus().
+let currentSentColumnStatus = {};
 let currentSavedFolderNames = {};
 
 // local verification workstation live-defect correction (PR #7): a fresh/cold `dev-launch.sh`
@@ -555,6 +562,9 @@ export function initializeOceanMail() {
       return;
     }
     currentOceanMailAccountIds = oceanMailAccountIds(accountResults);
+    currentOceanMailLogins = OCEANMAIL_ACCOUNTS
+      .filter((_, index) => accountResults[index]?.accountId)
+      .map((config) => config.incomingUsername);
 
     // Saved folders and the Available pseudo-folder/Sent-status column need
     // the accounts to exist first, and both must be scoped to exactly
@@ -611,7 +621,7 @@ let lastLoggedSyncResult = null;
 
 export function syncMailFolders() {
   return browser.oceanmailMailFolders
-    .syncFolders(currentOceanMailAccountIds, currentSavedFolderNames)
+    .syncFolders(currentOceanMailAccountIds, currentSavedFolderNames, currentSentColumnStatus)
     .then((result) => {
       if (Array.isArray(result?.docErrors) && result.docErrors.length > 0) {
         lastLoggedSyncResult = null;
@@ -636,6 +646,73 @@ export function syncMailFolders() {
 // test suite, where it stops a lingering interval from holding the test
 // process open indefinitely.
 const syncMailFoldersIntervalId = setInterval(syncMailFolders, 10_000);
+
+// Desktop #221: the native "OceanMail Status" Sent column. Once a minute,
+// read each OceanMail account's own Sent status from the paired Station
+// (GET /api/v1/accounts/{login}/sent, the same read as the Sent-details
+// page, #82) and hand the result to the next folder sync. An account whose
+// read fails, or every account when this profile has no usable pairing, gets
+// no entry, so its column says the status is unavailable: never an older
+// read or a guess. Only the stored pairing is used; nothing is asked of the
+// user from here.
+let sentColumnClient = null;
+let sentColumnClientKey = null;
+
+async function sentColumnPairedClient() {
+  if (!browser.oceanmailStationTrust || !browser.permissions || typeof indexedDB === "undefined") {
+    return null;
+  }
+  const service = createPairingService({
+    storage: browser.storage.local,
+    idb: indexedDB,
+    permissions: browser.permissions,
+    trust: browser.oceanmailStationTrust,
+    fetchImpl: (...args) => fetch(...args),
+    subtle: crypto.subtle
+  });
+  const restored = await service.restore();
+  if (!restored?.client) {
+    sentColumnClient = null;
+    sentColumnClientKey = null;
+    return null;
+  }
+  // Keep one client per pairing, so its short-lived token is reused.
+  const key = JSON.stringify(restored.record);
+  if (key !== sentColumnClientKey) {
+    sentColumnClient = restored.client;
+    sentColumnClientKey = key;
+  }
+  return sentColumnClient;
+}
+
+export async function refreshSentColumnStatus({ getClient = sentColumnPairedClient } = {}) {
+  const next = {};
+  let client = null;
+  try {
+    client = currentOceanMailAccountIds.length > 0 ? await getClient() : null;
+  } catch {
+    client = null;
+  }
+  if (client && typeof client.accountSent === "function") {
+    for (const login of currentOceanMailLogins) {
+      try {
+        const status = sentColumnStatusForAccount(await client.accountSent(login), login);
+        if (status) next[login] = status;
+      } catch {
+        // Refused, unreachable or invalid: this account shows "unavailable".
+      }
+    }
+  }
+  currentSentColumnStatus = next;
+  return next;
+}
+
+const sentColumnIntervalId = setInterval(() => {
+  refreshSentColumnStatus().catch(() => { currentSentColumnStatus = {}; });
+}, 60_000);
+if (typeof sentColumnIntervalId?.unref === "function") {
+  sentColumnIntervalId.unref();
+}
 if (typeof syncMailFoldersIntervalId?.unref === "function") {
   syncMailFoldersIntervalId.unref();
 }

@@ -52,7 +52,8 @@ function installBrowserMock({
     foldersQuery: [],
     foldersCreate: [],
     syncFolders: [],
-    syncFolderNames: []
+    syncFolderNames: [],
+    syncSentStatus: []
   };
   const existingSpaces = existingSpaceNames.map((name) => ({ id: `space-${name}`, name }));
   const startupListeners = [];
@@ -136,9 +137,10 @@ function installBrowserMock({
       }
     },
     oceanmailMailFolders: {
-      async syncFolders(ids, savedFolderNames) {
+      async syncFolders(ids, savedFolderNames, sentStatusByLogin) {
         calls.syncFolders.push(ids);
         calls.syncFolderNames.push(savedFolderNames);
+        calls.syncSentStatus.push(sentStatusByLogin);
         return { rowsInserted: 0, docErrors: [] };
       }
     },
@@ -1712,4 +1714,71 @@ test("mail-folder sync: every result with document errors is logged with console
     assert.deepEqual(docErrorLogs[0][1], docFail);
     assert.deepEqual(syncLogs(logs).map((args) => args[1]), [ok, ok], "first clean result and the recovery");
   });
+});
+
+// Desktop #221: the native Sent column's per-account Station reads.
+const sentRead = (accountId, messageId) => ({
+  account_id: accountId,
+  messages: [{
+    observation_id: "obs-1",
+    message_id: messageId,
+    strongest_recorded_step: "left_postfix_queue",
+    currently_present_in_postfix: false
+  }]
+});
+
+test("refreshSentColumnStatus reads each OceanMail login and passes the result to the folder sync", async () => {
+  const { calls } = installBrowserMock({ existingAccounts: [SHIP, BOB] });
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+  assert.deepEqual(calls.syncSentStatus, [{}], "nothing is shown before a read");
+  const asked = [];
+  const client = {
+    async accountSent(login) {
+      asked.push(login);
+      if (login === "bob") throw Object.assign(new Error("refused"), { code: "forbidden" });
+      return sentRead(login, "<m1@ship.test>");
+    }
+  };
+  const next = await mod.refreshSentColumnStatus({ getClient: async () => client });
+  assert.deepEqual(asked, ["ship", "bob"]);
+  assert.deepEqual(next, { ship: { "m1@ship.test": "Left local queue — downstream unconfirmed" } },
+    "a refused read leaves that account out, so its column says unavailable");
+  await mod.syncMailFolders();
+  assert.deepEqual(calls.syncSentStatus.at(-1), next);
+});
+
+test("refreshSentColumnStatus drops everything without a paired client, and never keeps an older read", async () => {
+  const { calls } = installBrowserMock({ existingAccounts: [SHIP, BOB] });
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+  const client = { accountSent: async (login) => sentRead(login, "m@x.test") };
+  assert.equal(Object.keys(await mod.refreshSentColumnStatus({ getClient: async () => client })).length, 2);
+  assert.deepEqual(await mod.refreshSentColumnStatus({ getClient: async () => null }), {});
+  assert.deepEqual(
+    await mod.refreshSentColumnStatus({ getClient: async () => { throw new Error("no pairing"); } }),
+    {}
+  );
+  await mod.syncMailFolders();
+  assert.deepEqual(calls.syncSentStatus.at(-1), {});
+});
+
+test("refreshSentColumnStatus ignores a read that names another account", async () => {
+  installBrowserMock({ existingAccounts: [SHIP, BOB] });
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+  const client = { accountSent: async () => sentRead("someone-else", "m@x.test") };
+  assert.deepEqual(await mod.refreshSentColumnStatus({ getClient: async () => client }), {});
+});
+
+test("refreshSentColumnStatus asks nothing before the accounts exist", async () => {
+  installBrowserMock({ existingAccounts: [SHIP, BOB] });
+  const mod = await freshImport();
+  let asked = false;
+  const next = await mod.refreshSentColumnStatus({
+    getClient: async () => { asked = true; return null; }
+  });
+  assert.deepEqual(next, {});
+  assert.equal(asked, false);
+  await mod.initializeOceanMail();
 });

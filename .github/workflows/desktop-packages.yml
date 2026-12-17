@@ -158,6 +158,14 @@ jobs:
       - run: packaging/build-macos.sh
         env:
           OCEANMAIL_BUILD: ${{ github.run_number }}
+      # desktop #23: evidence run. Mozilla's updater applies the signed
+      # 153.8.0esr -> 153.9.0esr partial MAR to a throwaway copy of the
+      # package; the result is a notice. Not yet a gate.
+      - name: Mozilla's updater inside the nested Thunderbird.app (desktop #23)
+        continue-on-error: true
+        run: |
+          mkdir -p /tmp/om-upd && ditto -x -k dist/OceanMail-Desktop-*-macos.zip /tmp/om-upd
+          packaging/macos/updater-check.sh "/tmp/om-upd/OceanMail Desktop/OceanMail Desktop.app"
       - name: Smoke test (per-user install, headless launch, screenshot, uninstall)
         run: |
           mkdir -p /tmp/om && ditto -x -k dist/OceanMail-Desktop-*-macos.zip /tmp/om

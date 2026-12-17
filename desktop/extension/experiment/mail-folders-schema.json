@@ -21,6 +21,16 @@
             "optional": true,
             "additionalProperties": { "type": "string" },
             "description": "Account key to the name of that account's OceanMail-marked Saved folder, from background.js's ownership marker (#97). Only that folder's row is positioned; an account without an entry gets no Saved row positioned, so a folder merely named Saved is never adopted."
+          },
+          {
+            "name": "sentStatusByLogin",
+            "type": "object",
+            "optional": true,
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": { "type": "string" }
+            },
+            "description": "Account login to Message-ID (without angle brackets) to the native OceanMail Status column text, from the background's per-account Station Sent read (#221). An account without an entry shows that its status is unavailable."
           }
         ]
       }

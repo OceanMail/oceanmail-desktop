@@ -84,7 +84,7 @@ Profiles: Linux `~/.local/share/oceanmail-desktop/profile`, Windows
   copy that isn't quarantined starts. One downloaded through a browser is
   quarantined, and Gatekeeper may refuse it as damaged until it's signed.
 - Update path on macOS (desktop #23): `macos/updater-check.sh` runs in CI as
-  an evidence step (not a gate yet). On a throwaway copy of the package with
+  a gate (since desktop #223). On a throwaway copy of the package with
   Mozilla's 153.8.0esr `Thunderbird.app` in place, it runs that copy's own
   updater on Mozilla's signed 153.8.0esr → 153.9.0esr partial MAR, both
   checked against Mozilla's checksums, and reports `update.status`, the
@@ -106,12 +106,21 @@ Profiles: Linux `~/.local/share/oceanmail-desktop/profile`, Windows
   address book (`ldap_2.servers.osx`). `oceanmail-user.js` now sets
   `ldap_2.servers.osx.position` to 0, Thunderbird's own mark for that
   directory being removed, so the profile never loads it (desktop #25). CI
-  checks that the bundled 153 ESR address book manager has that guard. The
-  first headless run didn't show lab-account provisioning in `prefs.js`
-  within 75 s, though Linux does; CI now waits up to 180 s and records when,
-  or whether, it appears.
-- Not checked yet: the update path on macOS (Mozilla's updater replacing
-  files inside the nested bundle), and live pairing with a lab Station.
+  checks that the bundled 153 ESR address book manager has that guard, and
+  that the profile's `prefs.js` has `"ldap_2.servers.osx.dirType", -1`,
+  which Thunderbird writes when it skips that directory. The first headless
+  run didn't show lab-account provisioning in `prefs.js` within 75 s; on
+  the GH #218 run it was there within 75 s, so the first run's miss was
+  timing, not a macOS difference. CI still waits up to 180 s and records
+  when it appears.
+- With the Contacts prompt gone, the screenshot showed Thunderbird's
+  **System Integration** dialog ("Set as Default"), despite
+  `mail.shell.checkDefaultClient` false: `messenger.js` also opens it until
+  the Spotlight first run is done. `oceanmail-user.js` sets
+  `mail.spotlight.firstRunDone` (and `mail.winsearch.firstRunDone` for
+  Windows) to true, as Mozilla's enterprise build does; indexing stays off
+  (desktop #223). CI checks this build still keys the dialog on that pref.
+- Not checked yet: live pairing with a lab Station.
 
 ## Extension update manifest (updates.json)
 

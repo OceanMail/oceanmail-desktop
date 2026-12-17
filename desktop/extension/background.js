@@ -196,6 +196,12 @@ export async function ensureOceanMailSpaces() {
 //     this code can see tells the two apart.
 //   - Renaming the marked folder changes its path, so it counts as removed:
 //     its marker is dropped and a new Saved is created on the next start.
+//   - If `folders.create()` succeeds but the `storage.local.set()` that
+//     writes the account's marker fails, the new folder stays unmarked and
+//     the migration flag is not written. The failure is in the result and
+//     logged, but on the next start that folder looks like the user's own:
+//     an unmarked `/Saved` is passed over, or `OceanMail Saved` counts as
+//     taken, and another folder is created beside it.
 export const SAVED_FOLDER_NAME = "Saved";
 export const OWN_SAVED_FOLDER_NAME = "OceanMail Saved";
 export const SAVED_MARKERS_KEY = "oceanmailSavedFolderMarkers";
@@ -216,20 +222,41 @@ async function readStoredObject(key) {
 // Records, once per account, whether OceanMail created it or reused an
 // account that already existed. The first answer for an account stands.
 //
-// `created: true` from `ensureAccount()` means OceanMail created it. For
-// `created: false`, versions before this record did not keep one, so
-// `priorOceanMailRun` (see `hadPriorOceanMailRun()`) decides: if an earlier
+// `created: true` from `ensureAccount()` means OceanMail created it.
+//
+// `created: false` on a later start, once this record has been written
+// (any earlier marker-aware start wrote it), means the account existed
+// before this version of OceanMail first looked for it: "reused". Any
+// account OceanMail itself provisions from now on is recorded as
+// "created" on the start that creates it.
+//
+// `created: false` before this record was ever written is the upgrade
+// case: versions before the marker did not keep a record, so
+// `priorOceanMailRun` (see `hadPriorOceanMailRun()`) decides. If an earlier
 // OceanMail start ran in this profile, that start provisioned the account
 // ("created-legacy"). Limit: an earlier start that itself reused a
 // pre-existing account looks the same, and cannot be told apart now.
 // Without that evidence, the account existed before OceanMail ever ran
-// here: "reused".
+// here: "reused". The legacy rule applies only on this first marker-aware
+// start; without that guard every later start would count as one after an
+// earlier OceanMail start, and an account added later to
+// `OCEANMAIL_ACCOUNTS` that matches one the user already had would be
+// taken as OceanMail-created and have its `/Saved` adopted.
 //
 // `priorOceanMailRun` is `null` when it could not be read on this start:
-// then no origin is recorded for a `created: false` account, so one failed
-// read never fixes an upgraded account as "reused".
+// then, on the first marker-aware start, no origin is recorded for a
+// `created: false` account, and the record is not written at all on this
+// start, even for accounts created on it (they are returned, so this start
+// still knows them). Writing it would make the next start count as a later
+// one, and an upgraded account skipped here would then become "reused"
+// without the legacy rule ever being asked. So one failed read never fixes
+// an upgraded account as "reused". An account created on such a start is
+// seen again as `created: false` and decided by the legacy rule then; its
+// Saved folder was already marked when this start created it.
 export async function recordAccountOrigins(ensureAccountResults, { priorOceanMailRun = false } = {}) {
-  const origins = await readStoredObject(ACCOUNT_ORIGINS_KEY);
+  const stored = await browser.storage.local.get(ACCOUNT_ORIGINS_KEY);
+  const recordWritten = Boolean(stored && stored[ACCOUNT_ORIGINS_KEY] && typeof stored[ACCOUNT_ORIGINS_KEY] === "object");
+  const origins = recordWritten ? { ...stored[ACCOUNT_ORIGINS_KEY] } : {};
   let changed = false;
   for (const result of ensureAccountResults) {
     if (origins[result.accountId]) {
@@ -237,6 +264,8 @@ export async function recordAccountOrigins(ensureAccountResults, { priorOceanMai
     }
     if (result.created) {
       origins[result.accountId] = "created";
+    } else if (recordWritten) {
+      origins[result.accountId] = "reused";
     } else if (priorOceanMailRun === null) {
       continue;
     } else {
@@ -244,7 +273,7 @@ export async function recordAccountOrigins(ensureAccountResults, { priorOceanMai
     }
     changed = true;
   }
-  if (changed) {
+  if (changed && (recordWritten || priorOceanMailRun !== null)) {
     await browser.storage.local.set({ [ACCOUNT_ORIGINS_KEY]: origins });
   }
   return origins;

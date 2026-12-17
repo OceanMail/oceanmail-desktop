@@ -999,6 +999,33 @@ test("Compose estimate: another account's compose gets no badge and the plain Im
   assert.ok(state.badges.every((badge) => badge.text === ""));
 });
 
+// #233 (from #13): Important is display metadata. Marking a message
+// Important changes the button's icon and title, never its size estimate.
+test("Compose estimate: Important does not change the byte estimate", async () => {
+  const state = installEstimateMock({
+    identityAccountId: "acct-ship@station.test",
+    body: "Bientôt ⛵",
+    attachments: [{ name: "chart.grb", size: 4000 }]
+  });
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+  const sizeLine = () => state.titles.at(-1).title.split("\n").slice(1).join("\n");
+  const read = async (priority) => {
+    state.details.priority = priority;
+    await state.listeners.stateChanged({ id: 7 });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return { badge: state.badges.at(-1).text, size: sizeLine(), title: state.titles.at(-1).title };
+  };
+  const ordinary = await read("normal");
+  assert.match(ordinary.size, /^Size estimate: /);
+  for (const priority of ["high", "highest"]) {
+    const important = await read(priority);
+    assert.match(important.title, /^Important \(click to unmark\)\n/, priority);
+    assert.equal(important.badge, ordinary.badge, priority);
+    assert.equal(important.size, ordinary.size, priority);
+  }
+});
+
 // #31: the 2 s timer and the compose events can refresh one tab at once. An
 // older read that finishes last must not put back its stale badge or title.
 async function untilTrue(check, what) {

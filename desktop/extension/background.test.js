@@ -719,17 +719,21 @@ test("startup: one failed prior-run read is retried before anything is skipped",
   assert.deepEqual(mock.storage.oceanmailAccountOrigins, { [SHIP.id]: "reused", [BOB.id]: "reused" });
 });
 
-test("Saved marker: a failed storage write is reported for that account and the others go on", async () => {
-  const { mod, calls } = await savedMarkerFixture({ accounts: [SHIP, BOB] });
+// Fails the storage write with the given 1-based numbers, passes the rest.
+function failStorageWrites(...numbers) {
   const set = globalThis.browser.storage.local.set;
-  let failNext = true;
+  let count = 0;
   globalThis.browser.storage.local.set = async (values) => {
-    if (failNext) {
-      failNext = false;
-      throw new Error("quota");
-    }
+    count += 1;
+    if (numbers.includes(count)) throw new Error("quota");
     return set(values);
   };
+}
+
+test("Saved marker: a failed storage write is reported for that account and the others go on", async () => {
+  const { mod, calls } = await savedMarkerFixture({ accounts: [SHIP, BOB] });
+  // Write 1 stores Ship's pending path, write 2 its marker.
+  failStorageWrites(2);
   const results = await mod.ensureSavedFolders([SHIP.id, BOB.id], {
     accountOrigins: { [SHIP.id]: "created", [BOB.id]: "created" }
   });
@@ -737,6 +741,66 @@ test("Saved marker: a failed storage write is reported for that account and the 
   assert.equal(results[1].created, true);
   assert.deepEqual(calls.foldersCreate.map((c) => c.rootFolderId), ["root-ship", "root-bob"]);
   assert.deepEqual(mod.savedFolderNamesByAccount(results), { [BOB.id]: "Saved" });
+});
+
+// #222: a marker write that fails after the folder was created.
+test("Saved marker: a retry after a failed marker write marks the folder it created, never a second one", async () => {
+  for (const origin of ["created", "reused"]) {
+    const { mod, calls, storage } = await savedMarkerFixture({ accounts: [SHIP] });
+    failStorageWrites(2);
+    const first = await mod.ensureSavedFolders([SHIP.id], { accountOrigins: { [SHIP.id]: origin } });
+    assert.match(first[0].error, /storage write failed/, origin);
+    assert.deepEqual(storage.oceanmailSavedFolderPending, { [SHIP.id]: { path: "/Saved" } }, origin);
+    const second = await mod.ensureSavedFolders([SHIP.id], { accountOrigins: { [SHIP.id]: origin } });
+    assert.deepEqual(calls.foldersCreate, [{ rootFolderId: "root-ship", name: "Saved" }], `${origin}: one folder`);
+    assert.equal(second[0].recovered, true);
+    assert.equal(second[0].name, "Saved");
+    assert.deepEqual(storage.oceanmailSavedFolderMarkers, { [SHIP_SAVED_KEY]: true });
+    assert.deepEqual(storage.oceanmailSavedFolderPending, {});
+    const third = await mod.ensureSavedFolders([SHIP.id], { accountOrigins: { [SHIP.id]: origin } });
+    assert.equal(third[0].created, false);
+    assert.equal(calls.foldersCreate.length, 1);
+  }
+});
+
+test("Saved marker: beside a user's Saved, a retry marks OceanMail Saved and leaves the user's folder alone", async () => {
+  const { mod, calls, storage } = await savedMarkerFixture({
+    accounts: [SHIP],
+    foldersByAccount: { [SHIP.id]: [{ name: "Saved", path: "/Saved" }] }
+  });
+  failStorageWrites(2);
+  await mod.ensureSavedFolders([SHIP.id], { accountOrigins: { [SHIP.id]: "reused" } });
+  const second = await mod.ensureSavedFolders([SHIP.id], { accountOrigins: { [SHIP.id]: "reused" } });
+  assert.deepEqual(calls.foldersCreate, [{ rootFolderId: "root-ship", name: "OceanMail Saved" }]);
+  assert.equal(second[0].name, "OceanMail Saved");
+  assert.deepEqual(storage.oceanmailSavedFolderMarkers, { [SHIP_OWN_KEY]: true });
+});
+
+test("Saved marker: if the pending write fails, nothing is created on that start", async () => {
+  const { mod, calls, storage } = await savedMarkerFixture({ accounts: [SHIP, BOB] });
+  failStorageWrites(1);
+  const results = await mod.ensureSavedFolders([SHIP.id, BOB.id], {
+    accountOrigins: { [SHIP.id]: "created", [BOB.id]: "created" }
+  });
+  assert.match(results[0].error, /quota/);
+  assert.equal(results[1].created, true);
+  assert.deepEqual(calls.foldersCreate.map((c) => c.rootFolderId), ["root-bob"]);
+  const retry = await mod.ensureSavedFolders([SHIP.id], { accountOrigins: { [SHIP.id]: "created" } });
+  assert.equal(retry[0].created, true);
+  assert.equal(Object.keys(storage.oceanmailSavedFolderPending).length, 0);
+});
+
+test("Saved marker: a pending path whose create failed is dropped and the folder is created", async () => {
+  const { mod, calls, storage } = await savedMarkerFixture({
+    accounts: [SHIP],
+    storage: { oceanmailSavedFolderPending: { [SHIP.id]: { path: "/Saved" } } }
+  });
+  const results = await mod.ensureSavedFolders([SHIP.id], { accountOrigins: { [SHIP.id]: "created" } });
+  assert.equal(results[0].created, true);
+  assert.equal(results[0].recovered, undefined);
+  assert.equal(calls.foldersCreate.length, 1);
+  assert.deepEqual(storage.oceanmailSavedFolderPending, {});
+  assert.deepEqual(storage.oceanmailSavedFolderMarkers, { [SHIP_SAVED_KEY]: true });
 });
 
 test("startup: in accounts that existed before OceanMail first ran, a user's Saved is left alone", async () => {

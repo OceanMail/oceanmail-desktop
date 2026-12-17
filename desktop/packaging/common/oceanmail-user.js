@@ -43,3 +43,13 @@ user_pref("mail.biff.play_sound", false);
 // this profile is affected; no Mozilla file changes (ADR-018). On Linux and
 // Windows no such directory exists and the pref does nothing.
 user_pref("ldap_2.servers.osx.position", 0);
+// desktop #223: Thunderbird opens its System Integration dialog ("Use
+// Thunderbird as the default client", "Set as Default") at a start after the
+// first even with mail.shell.checkDefaultClient false, because a second
+// condition in messenger.js shows it until the OS search integration's first
+// run is done (Spotlight on macOS, Windows Search on Windows). Marking that
+// first run done is what Mozilla's own enterprise build does by default. It
+// does not turn indexing on: mail.spotlight.enable and mail.winsearch.enable
+// stay false. Linux has no OS search integration, so these do nothing there.
+user_pref("mail.spotlight.firstRunDone", true);
+user_pref("mail.winsearch.firstRunDone", true);

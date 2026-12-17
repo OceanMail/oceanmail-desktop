@@ -12,6 +12,8 @@ const restoreHelper = source.match(/function restoreLocalFoldersVisibility\([^)]
 assert.ok(restoreHelper, "restoreLocalFoldersVisibility function not found");
 const policyHelper = source.match(/function applyLocalFoldersPolicy\([^)]*\)\s*{[\s\S]*?\n}/)?.[0];
 assert.ok(policyHelper, "applyLocalFoldersPolicy function not found");
+const noAccountLeftHelper = source.match(/function restoreLocalFoldersWhenNoAccountLeft\([^)]*\)\s*{[\s\S]*?\n}/)?.[0];
+assert.ok(noAccountLeftHelper, "restoreLocalFoldersWhenNoAccountLeft function not found");
 const absent = source.match(/const LOCAL_FOLDERS_ABSENT = "([^"]+)";/)?.[1];
 assert.ok(absent, "LOCAL_FOLDERS_ABSENT not found");
 
@@ -59,6 +61,7 @@ function profile(initialValue) {
     ensure,
     restore,
     policy: runInNewContext(`(${policyHelper})`, context),
+    noAccountLeft: runInNewContext(`(${noAccountLeftHelper})`, context),
     get value() { return store.get("folderPaneLocalFolders|hidden"); },
     get hasValue() { return store.has("folderPaneLocalFolders|hidden"); },
     get recorded() { return store.has("oceanmailLocalFolders|originalHidden"); },
@@ -255,4 +258,83 @@ test("onShutdown restores Local Folders on disable or reload, not on app shutdow
   assert.ok(onShutdown, "onShutdown not found");
   assert.match(onShutdown, /if \(isAppShutdown\) {\s*return;\s*}/);
   assert.match(onShutdown, /restoreLocalFoldersVisibility\(paneWindows\)/);
+});
+
+// --- #32: removing the last OceanMail account gives Local Folders back ------
+test("#32: accounts not known yet (no ids requested) restores nothing", () => {
+  const current = profile("false");
+  const folderPane = {};
+  current.policy({ folderPane }, 1);
+  for (const presentCount of [0, undefined]) {
+    assert.equal(current.noAccountLeft([{ folderPane }], 0, presentCount), false);
+  }
+  assert.equal(current.value, "true", "no flash of Local Folders before accounts are known");
+  assert.equal(folderPane.hideLocalFolders, true);
+  assert.equal(current.recorded, true, "the original value stays recorded for onShutdown");
+});
+
+test("#32: an OceanMail account still present keeps Local Folders hidden", () => {
+  const current = profile("false");
+  const folderPane = {};
+  current.policy({ folderPane }, 2);
+  // Two requested, one removed: one is left.
+  assert.equal(current.noAccountLeft([{ folderPane }], 2, 1), false);
+  assert.equal(current.value, "true");
+  assert.equal(folderPane.hideLocalFolders, true);
+  assert.equal(current.recorded, true);
+});
+
+test("#32: removing the last OceanMail account restores Local Folders in every open pane", () => {
+  for (const initialValue of [undefined, "false"]) {
+    const current = profile(initialValue);
+    const first = { folderPane: {} };
+    const second = { folderPane: {} };
+    current.policy(first, 1);
+    current.policy(second, 1);
+    assert.equal(current.value, "true");
+    // The account was removed: its id is still requested, but it is gone.
+    assert.equal(current.noAccountLeft([first, second], 1, 0), true);
+    assert.equal(first.folderPane.hideLocalFolders, false);
+    assert.equal(second.folderPane.hideLocalFolders, false);
+    assert.equal(current.hasValue, initialValue !== undefined);
+    assert.equal(current.value, initialValue);
+    assert.equal(current.recorded, false);
+    // The 10 s timer keeps calling: nothing more to restore, and the
+    // per-window policy pass with no account changes nothing either.
+    assert.equal(current.noAccountLeft([first, second], 1, 0), false);
+    assert.equal(current.policy(first, 0), false);
+    assert.equal(current.value, initialValue);
+  }
+});
+
+test("#32: a user's own hidden Local Folders stays hidden after the last account is removed", () => {
+  for (const initialValue of ["true", ""]) {
+    const current = profile(initialValue);
+    const folderPane = { hideLocalFolders: true };
+    current.policy({ folderPane }, 1);
+    assert.equal(current.noAccountLeft([{ folderPane }], 1, 0), false);
+    assert.equal(current.value, initialValue);
+    assert.equal(folderPane.hideLocalFolders, true);
+  }
+});
+
+test("#32: an OceanMail account provisioned again hides Local Folders again", () => {
+  const current = profile("false");
+  current.policy({}, 1);
+  current.noAccountLeft([], 1, 0);
+  assert.equal(current.value, "false");
+  assert.equal(current.policy({}, 1), true);
+  assert.equal(current.value, "true");
+  assert.equal(current.recorded, true);
+});
+
+test("#32: syncFolders checks for a removed last account once per pass, with every pane window", () => {
+  const syncFolders = source.match(/async syncFolders\([^)]*\)\s*{[\s\S]*?\n        }/)?.[0];
+  assert.ok(syncFolders, "syncFolders not found");
+  assert.match(syncFolders, /restoreLocalFoldersWhenNoAccountLeft\(paneWindows, idSet\.size, accounts\.length\)/);
+  assert.match(syncFolders, /forEach3PaneDocument\(\(_doc, win\) => paneWindows\.push\(win\)\)/);
+  assert.ok(
+    syncFolders.indexOf("restoreLocalFoldersWhenNoAccountLeft(") < syncFolders.indexOf("processDocument("),
+    "the restore runs before the per-window pass"
+  );
 });

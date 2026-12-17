@@ -115,3 +115,9 @@ test("telemetry and data-reporting prefs are all false", () => {
     assert.equal(value, false, `${name} should be false`);
   }
 });
+
+test("desktop #25: the macOS system address book directory is marked removed", () => {
+  assert.equal(prefValue("ldap_2.servers.osx.position"), 0);
+  // Only the position: the directory's uri and dirType stay Mozilla's defaults.
+  assert.deepEqual(prefs.filter((p) => p.name.startsWith("ldap_2.")).map((p) => p.name), ["ldap_2.servers.osx.position"]);
+});

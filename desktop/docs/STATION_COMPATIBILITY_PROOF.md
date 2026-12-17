@@ -1,5 +1,7 @@
 # OceanMail Desktop ↔ OceanMail Station compatibility proof
 
+Status: **current**, with historical findings marked inline. Compatibility evidence for Desktop and Station behaviour.
+
 This is the Stage B record required by Tranche 2: proof that the OceanMail
 Desktop Thunderbird account works against the actual `oceanmail-station`
 lab, not just the self-contained Desktop mail lab (`start-mail-lab.sh`,

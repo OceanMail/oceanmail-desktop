@@ -63,7 +63,12 @@ Profiles: Linux `~/.local/share/oceanmail-desktop/profile`, Windows
   `Contents/Resources`: OceanMail's copy of Mozilla's `Thunderbird.app`
   (universal, from Mozilla's `.dmg`, checksum-pinned in
   `macos/thunderbird-mac.sha256`), `extension/`, `theme/`,
-  `oceanmail-user.js`, `oceanmail-app.ini` and `oceanmail.icns`.
+  `oceanmail-user.js`, `oceanmail-app.ini` and `oceanmail.icns`. CI checks
+  the pin against Mozilla's `SHA256SUMS` line and fails on a mismatch
+  (desktop #26).
+- The bundle's minimum macOS (`LSMinimumSystemVersion`) is copied from the
+  bundled `Thunderbird.app` at build time, never written by hand; the build
+  stops if Thunderbird's value is missing (desktop #26).
 - `install.sh` copies the bundle into `~/Applications` with `ditto`, so it
   is per user and Mozilla's updater can write it. Admin rights aren't
   needed.
@@ -78,6 +83,14 @@ Profiles: Linux `~/.local/share/oceanmail-desktop/profile`, Windows
   (CI reports it), though Mozilla's binaries themselves are unchanged. A
   copy that isn't quarantined starts. One downloaded through a browser is
   quarantined, and Gatekeeper may refuse it as damaged until it's signed.
+- Update path on macOS (desktop #23): `macos/updater-check.sh` runs in CI as
+  an evidence step (not a gate yet). On a throwaway copy of the package with
+  Mozilla's 153.8.0esr `Thunderbird.app` in place, it runs that copy's own
+  updater on Mozilla's signed 153.8.0esr → 153.9.0esr partial MAR, both
+  checked against Mozilla's checksums, and reports `update.status`, the
+  version before and after, and whether `distribution/` survived. The update
+  check over the network needs the OceanMail update server (Desktop #45) and
+  is not covered.
 - **Unsigned and not notarized.** Signing and notarization are deferred to
   their own issue. A development-preview tester can clear the quarantine on
   their own copy (`xattr -dr com.apple.quarantine "OceanMail Desktop"`
@@ -89,10 +102,14 @@ Profiles: Linux `~/.local/share/oceanmail-desktop/profile`, Windows
   `~/Library/OceanMail Desktop` (`Crash Reports/`, `Pending Pings/`), cache
   in `~/Library/Caches/OceanMail Desktop`; no `~/Library/Thunderbird`.
 - First CI run (macos-15): the window opens with the OceanMail theme, and
-  macOS asks for **Contacts** access, from Thunderbird's built-in macOS
-  address book. Not yet fixed. The headless run didn't show lab-account
-  provisioning in `prefs.js` within 75 s, though Linux does; the extension
-  and theme were active.
+  macOS asked for **Contacts** access, from Thunderbird's built-in macOS
+  address book (`ldap_2.servers.osx`). `oceanmail-user.js` now sets
+  `ldap_2.servers.osx.position` to 0, Thunderbird's own mark for that
+  directory being removed, so the profile never loads it (desktop #25). CI
+  checks that the bundled 153 ESR address book manager has that guard. The
+  first headless run didn't show lab-account provisioning in `prefs.js`
+  within 75 s, though Linux does; CI now waits up to 180 s and records when,
+  or whether, it appears.
 - Not checked yet: the update path on macOS (Mozilla's updater replacing
   files inside the nested bundle), and live pairing with a lab Station.
 

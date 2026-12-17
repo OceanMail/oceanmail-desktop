@@ -185,6 +185,13 @@ test("package CI fails, not warns, when stock Thunderbird's app-data folder appe
   const workflow = readFileSync(here("../../.github/workflows/desktop-packages.yml"), "utf8");
   assert.ok(!/::warning::stock Thunderbird directory/.test(workflow));
   assert.match(workflow, /for d in "\$HOME\/\.thunderbird" "\$HOME\/\.cache\/thunderbird"; do/);
+  // desktop #27: only the 153esr crash helper's log may appear in the
+  // crash-helper folders; any other file there fails the job.
+  assert.match(workflow, /for d in "\$HOME\/Library\/Thunderbird" "\$HOME\/Library\/Caches\/Thunderbird"; do/);
+  assert.match(workflow, /ch="\$HOME\/\.mozilla\/thunderbird"\n/);
+  assert.match(workflow, /ch="\$HOME\/Library\/Application Support\/Thunderbird"\n/);
+  assert.equal(workflow.split('! -path "$ch/Crash Reports/crash_helper_server*.log"').length - 1, 2);
+  assert.match(workflow, /-notlike "\$chDir\\Crash Reports\\crash_helper_server\*\.log"/);
   assert.match(workflow, /::error::stock Thunderbird directory \$d was created"[^\n]*\n\s*exit 1/);
   assert.match(workflow, /throw "stock Thunderbird directory %LOCALAPPDATA%\\Thunderbird was created"/);
   assert.match(workflow, /throw "stock Thunderbird directory %APPDATA%\\Thunderbird was created"/);

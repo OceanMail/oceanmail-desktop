@@ -42,7 +42,8 @@ function installBrowserMock({
   foldersByAccount = {},
   storage = {},
   accountCreated = true,
-  existingSpaceNames = []
+  existingSpaceNames = [],
+  createPrefix = ""
 } = {}) {
   const calls = {
     spacesQuery: 0,
@@ -108,7 +109,8 @@ function installBrowserMock({
         // Find which account this root belongs to, to make a second
         // ensureSavedFolders() pass correctly see it as already existing —
         // mirrors real Thunderbird behavior closely enough for this test.
-        const folder = { name, path: `/${name}` };
+        // createPrefix stands for a server namespace (#244): `/INBOX`.
+        const folder = { name, path: `${createPrefix}/${name}` };
         const account = existingAccounts.find((a) => a.rootFolder.id === rootFolderId);
         if (account) {
           if (!folders.has(account.id)) {
@@ -277,10 +279,10 @@ const SHIP_OWN_KEY = JSON.stringify([SHIP.id, "/OceanMail Saved"]);
 // Imports background.js with no accounts visible yet, so its own startup run
 // touches no folders, then makes the given accounts visible for the test's
 // explicit calls.
-async function savedMarkerFixture({ accounts = [SHIP], foldersByAccount = {}, storage = {} } = {}) {
+async function savedMarkerFixture({ accounts = [SHIP], foldersByAccount = {}, storage = {}, createPrefix = "" } = {}) {
   const existingAccounts = [];
   const seed = structuredClone(storage);
-  const mock = installBrowserMock({ existingAccounts, foldersByAccount });
+  const mock = installBrowserMock({ existingAccounts, foldersByAccount, createPrefix });
   const mod = await freshImport();
   await mod.initializeOceanMail();
   // The startup run recorded origins for the mock's provisioned accounts;
@@ -800,6 +802,47 @@ test("Saved marker: a pending path whose create failed is dropped and the folder
   assert.equal(results[0].recovered, undefined);
   assert.equal(calls.foldersCreate.length, 1);
   assert.deepEqual(storage.oceanmailSavedFolderPending, {});
+  assert.deepEqual(storage.oceanmailSavedFolderMarkers, { [SHIP_SAVED_KEY]: true });
+});
+
+// #244: the server puts the new folder below the root (`INBOX.` namespace).
+const SHIP_INBOX_KEY = JSON.stringify([SHIP.id, "/INBOX/Saved"]);
+
+test("Saved marker: a folder created below the root is recovered after a failed marker write", async () => {
+  const { mod, calls, storage } = await savedMarkerFixture({ accounts: [SHIP], createPrefix: "/INBOX" });
+  // Write 1 stores the path asked for, write 2 the path returned, write 3 the marker.
+  failStorageWrites(3);
+  const first = await mod.ensureSavedFolders([SHIP.id], { accountOrigins: { [SHIP.id]: "created" } });
+  assert.match(first[0].error, /storage write failed/);
+  assert.deepEqual(storage.oceanmailSavedFolderPending, { [SHIP.id]: { path: "/INBOX/Saved", returned: true } });
+  const second = await mod.ensureSavedFolders([SHIP.id], { accountOrigins: { [SHIP.id]: "created" } });
+  assert.deepEqual(calls.foldersCreate, [{ rootFolderId: "root-ship", name: "Saved" }], "one folder");
+  assert.equal(second[0].recovered, true);
+  assert.equal(second[0].path, "/INBOX/Saved");
+  assert.deepEqual(storage.oceanmailSavedFolderMarkers, { [SHIP_INBOX_KEY]: true });
+  assert.deepEqual(storage.oceanmailSavedFolderPending, {});
+});
+
+test("Saved marker: a folder created below the root is marked on the first start when writes pass", async () => {
+  const { mod, storage } = await savedMarkerFixture({ accounts: [SHIP], createPrefix: "/INBOX" });
+  const results = await mod.ensureSavedFolders([SHIP.id], { accountOrigins: { [SHIP.id]: "created" } });
+  assert.equal(results[0].path, "/INBOX/Saved");
+  assert.deepEqual(storage.oceanmailSavedFolderMarkers, { [SHIP_INBOX_KEY]: true });
+  assert.deepEqual(storage.oceanmailSavedFolderPending, {});
+});
+
+test("Saved marker: a pending path asked for at the root never adopts a user's nested Saved", async () => {
+  // The create failed, or its returned path was never written: only the
+  // root path is on record, and a user's own /Archive/Saved is not OceanMail's.
+  const { mod, calls, storage } = await savedMarkerFixture({
+    accounts: [SHIP],
+    foldersByAccount: { [SHIP.id]: [{ name: "Archive", path: "/Archive" }, { name: "Saved", path: "/Archive/Saved" }] },
+    storage: { oceanmailSavedFolderPending: { [SHIP.id]: { path: "/Archive/Saved" } } }
+  });
+  const results = await mod.ensureSavedFolders([SHIP.id], { accountOrigins: { [SHIP.id]: "created" } });
+  assert.equal(results[0].recovered, undefined);
+  assert.equal(results[0].path, "/Saved");
+  assert.equal(calls.foldersCreate.length, 1);
   assert.deepEqual(storage.oceanmailSavedFolderMarkers, { [SHIP_SAVED_KEY]: true });
 });
 

@@ -179,7 +179,13 @@ export async function ensureOceanMailSpaces() {
 //     still unmarked and marks that folder, so a retry never creates a
 //     second Saved beside it. A pending path whose folder does not exist
 //     (the create itself failed) is dropped. If the pending write fails,
-//     nothing is created on this start.
+//     nothing is created on this start. When the server puts the new
+//     folder below the root (a namespace prefix such as `INBOX.`), the
+//     path `folders.create()` returned is stored as pending, marked
+//     `returned`, before the marker write (#244), and the next start
+//     matches that exact path at any depth. A pending path not known to
+//     come from the create is matched only at the account root, so a
+//     user's own nested `Saved` is never adopted.
 //   - A pre-existing unmarked `/Saved` is never adopted. OceanMail creates
 //     its own folder named `OceanMail Saved` beside it (or `OceanMail Saved
 //     2`, and so on, if that name is also taken by an unmarked folder) and
@@ -206,9 +212,10 @@ export async function ensureOceanMailSpaces() {
 //     its marker is dropped and a new Saved is created on the next start.
 //   - If a create fails after its pending path was stored, and the user
 //     makes a folder at that same root path before the next start, that
-//     folder is taken as OceanMail's. A pending path is matched only at
-//     the account root, so a folder the server placed below it (a
-//     namespace prefix) is not recovered this way.
+//     folder is taken as OceanMail's.
+//   - If the server placed the folder below the root and both the write of
+//     its returned path and the marker write fail, only the root path is
+//     on record, so the next start creates a second Saved.
 export const SAVED_FOLDER_NAME = "Saved";
 export const OWN_SAVED_FOLDER_NAME = "OceanMail Saved";
 export const SAVED_MARKERS_KEY = "oceanmailSavedFolderMarkers";
@@ -390,12 +397,16 @@ async function ensureSavedFolderForAccount(account, origin, { markers, migrated,
   }
 
   // A create whose marker write failed on an earlier start (#222): the
-  // folder is OceanMail's, so mark it instead of creating another one.
-  const pendingPath = typeof pending[account.id]?.path === "string" ? pending[account.id].path : null;
+  // folder is OceanMail's, so mark it instead of creating another one. A
+  // path the create returned is matched at any depth (#244); the path
+  // asked for only at the root.
+  const pendingEntry = pending[account.id];
+  const pendingPath = typeof pendingEntry?.path === "string" ? pendingEntry.path : null;
   if (pendingPath) {
     delete pending[account.id];
     markChanged();
-    const unfinished = rootFolders.find((f) => f.path === pendingPath);
+    const candidates = pendingEntry.returned === true ? existingFolders : rootFolders;
+    const unfinished = candidates.find((f) => f.path === pendingPath);
     if (unfinished) {
       markers[savedMarkerKey(account.id, unfinished.path)] = true;
       migrated[account.id] = true;
@@ -431,6 +442,17 @@ async function ensureSavedFolderForAccount(account, origin, { markers, migrated,
   }
   const createdFolder = await browser.folders.create(account.rootFolder.id, name);
   const path = createdFolder && typeof createdFolder.path === "string" ? createdFolder.path : `/${name}`;
+  if (path !== `/${name}`) {
+    // Below the root (#244): record where it really is before the marker
+    // write, so a failed marker write still leaves its path on record. If
+    // this write fails too, the marker write below is tried all the same.
+    pending[account.id] = { path, returned: true };
+    try {
+      await writeState();
+    } catch (err) {
+      console.warn(`[OceanMail] could not record the Saved folder path for ${account.name}: ${err}`);
+    }
+  }
   markers[savedMarkerKey(account.id, path)] = true;
   delete pending[account.id];
   markChanged();

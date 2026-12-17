@@ -463,11 +463,10 @@ function restoreLocalFoldersVisibility(wins) {
  * least one OceanMail account (the explicit account list syncFolders gets).
  * With none, for example a stock profile that has the extension installed
  * but no OceanMail account, this pass changes nothing: the user's own
- * setting stands. It does not restore either. background.js also calls
- * syncFolders with an empty list before its accounts are known (the 10 s
- * timer can run before provisioning finishes), and restoring there would
- * flash Local Folders on and off. Giving back a value OceanMail changed is
- * left to onShutdown (disable, removal or reload).
+ * setting stands. It does not restore either: an empty count can also mean
+ * "accounts not known yet" (see restoreLocalFoldersWhenNoAccountLeft for
+ * the one case that does restore, and onShutdown for disable, removal or
+ * reload).
  *
  * @param {Window} win - the about:3pane window for the live update
  * @param {number} oceanmailAccountCount
@@ -478,6 +477,35 @@ function applyLocalFoldersPolicy(win, oceanmailAccountCount) {
     return false;
   }
   return ensureLocalFoldersHidden(win);
+}
+
+/**
+ * Desktop #32: tells "accounts not known yet" apart from "this profile has
+ * no OceanMail account left", once per syncFolders pass.
+ *
+ * - No ids requested: background.js has not provisioned its accounts yet
+ *   (the 10 s timer can run first, or provisioning failed). Nothing is
+ *   restored, so Local Folders does not flash on and off at startup.
+ * - Ids requested, and at least one of those accounts is still in the
+ *   profile: Local Folders stays hidden (applyLocalFoldersPolicy).
+ * - Ids requested, and none of them is in the profile any more: the user
+ *   removed the last OceanMail account. Give back the Local Folders value
+ *   OceanMail recorded, as onShutdown does, without waiting for a restart.
+ *   If the user had hidden Local Folders themselves, nothing was recorded
+ *   and nothing changes. If an OceanMail account comes back (the next
+ *   start provisions it again), applyLocalFoldersPolicy records and hides
+ *   again.
+ *
+ * @param {Window[]} wins - every about:3pane window, for the live update
+ * @param {number} requestedAccountCount - ids background.js passed in
+ * @param {number} oceanmailAccountCount - of those, accounts still present
+ * @returns {boolean} whether this pass restored Local Folders
+ */
+function restoreLocalFoldersWhenNoAccountLeft(wins, requestedAccountCount, oceanmailAccountCount) {
+  if (!(requestedAccountCount > 0) || oceanmailAccountCount > 0) {
+    return false;
+  }
+  return restoreLocalFoldersVisibility(wins);
 }
 
 /**
@@ -939,6 +967,15 @@ var oceanmailMailFolders = class extends ExtensionAPI {
 
           let rowsInserted = 0;
           const docErrors = [];
+          try {
+            const paneWindows = [];
+            if (idSet.size > 0 && accounts.length === 0) {
+              forEach3PaneDocument((_doc, win) => paneWindows.push(win));
+            }
+            restoreLocalFoldersWhenNoAccountLeft(paneWindows, idSet.size, accounts.length);
+          } catch (err) {
+            docErrors.push(String(err) + (err?.stack ? `\n${err.stack}` : ""));
+          }
           const { windowCount, tabCount } = forEach3PaneDocument((doc, win) => {
             try {
               rowsInserted += processDocument(doc, win, accounts, savedFolderNames, extensionBaseURL, MailServices, MailE10SUtils);

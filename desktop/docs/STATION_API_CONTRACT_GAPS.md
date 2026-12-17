@@ -1,5 +1,7 @@
 # Station API Contract Gaps
 
+Status: **current**, route sets read at Station `main` `a01f1f1` (desktop #20). Active tracker for the Station API capabilities and gaps Desktop runs into.
+
 This is an implementation-tracking note for OceanMail Desktop, not a product decision. It
 records which Station API capabilities the desktop client boundary
 (`extension/station/station-client.js`) needs but that `oceanmail-station` does not expose

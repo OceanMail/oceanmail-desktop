@@ -23,7 +23,7 @@
 	<key>CFBundleVersion</key>
 	<string>@BUNDLE_VERSION@</string>
 	<key>LSMinimumSystemVersion</key>
-	<string>10.15</string>
+	<string>@MIN_MACOS@</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 </dict>

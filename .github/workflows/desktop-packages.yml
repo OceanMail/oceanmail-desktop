@@ -58,7 +58,7 @@ jobs:
           test -w "$HOME/.local/lib/oceanmail-desktop/thunderbird"
           # #126: stock Thunderbird folders that already exist on the runner
           # are not counted; only ones the launches below create.
-          tb_before=$(ls -d "$HOME/.thunderbird" "$HOME/.cache/thunderbird" 2>/dev/null || true)
+          tb_before=$(ls -d "$HOME/.thunderbird" "$HOME/.cache/thunderbird" "$HOME/.mozilla/thunderbird" 2>/dev/null || true)
           timeout -k 15 90 "$HOME/.local/bin/oceanmail-desktop" --headless || test $? -eq 124
           node packaging/smoke-check.mjs "$HOME/.local/share/oceanmail-desktop/profile"
           # #126: the launcher passes -override oceanmail-app.ini, so Gecko's
@@ -89,6 +89,20 @@ jobs:
             fi
           done
           echo "PASS no ~/.thunderbird or ~/.cache/thunderbird created"
+          # Known gap (desktop #27): the 153esr crash helper starts before
+          # -override is read and always logs to
+          # ~/.mozilla/thunderbird/Crash Reports (MOZ_LEGACY_HOME; unlike
+          # later Gecko it ignores MOZ_APP_DATA). That one log is reported;
+          # any other file there fails.
+          ch="$HOME/.mozilla/thunderbird"
+          if [ -e "$ch" ] && ! printf '%s\n' "$tb_before" | grep -qxF "$ch"; then
+            other=$(find "$ch" -type f ! -path "$ch/Crash Reports/crash_helper_server*.log" | sed "s|^$HOME/|~/|")
+            if [ -n "$other" ]; then
+              echo "::error::Gecko wrote more than the crash-helper log to ~/.mozilla/thunderbird: $(printf '%s' "$other" | head -20 | tr '\n' ';')"
+              exit 1
+            fi
+            echo "::warning title=Linux crash-helper log outside OceanMail's folder (desktop #27)::$(find "$ch" -type f | sed "s|^$HOME/|~/|" | tr '\n' ';')"
+          fi
           for d in "$HOME/.oceanmail-desktop" "$HOME/.cache/oceanmail-desktop"; do
             echo "OceanMail Gecko folder $d:"
             if [ -e "$d" ]; then find "$d" | head -40; else echo "(not created)"; fi
@@ -207,7 +221,7 @@ jobs:
           codesign --verify --deep --strict "$RES/Thunderbird.app" && echo "INFO Thunderbird.app bundle seal still valid" || echo "INFO Thunderbird.app bundle seal broken by distribution/ (expected, see packaging/README.md)"
           # #126: stock Thunderbird folders that already exist on the runner
           # are not counted; only ones the launches below create.
-          tb_before=$(ls -d "$HOME/Library/Thunderbird" "$HOME/Library/Caches/Thunderbird" 2>/dev/null || true)
+          tb_before=$(ls -d "$HOME/Library/Thunderbird" "$HOME/Library/Caches/Thunderbird" "$HOME/Library/Application Support/Thunderbird" 2>/dev/null || true)
           om_profile="$HOME/Library/Application Support/OceanMail Desktop/Profile"
           "$APP/Contents/MacOS/oceanmail-desktop" --headless &
           sleep 75
@@ -250,10 +264,30 @@ jobs:
             fi
           done
           echo "PASS no ~/Library/Thunderbird or ~/Library/Caches/Thunderbird created"
+          # Known gap (desktop #27): the 153esr crash helper starts before
+          # -override is read and always logs to
+          # ~/Library/Application Support/Thunderbird/Crash Reports (unlike
+          # later Gecko it ignores MOZ_APP_DATA). That one log is reported;
+          # any other file there fails.
+          ch="$HOME/Library/Application Support/Thunderbird"
+          if [ -e "$ch" ] && ! printf '%s\n' "$tb_before" | grep -qxF "$ch"; then
+            other=$(find "$ch" -type f ! -path "$ch/Crash Reports/crash_helper_server*.log" | sed "s|^$HOME/|~/|")
+            if [ -n "$other" ]; then
+              echo "::error::Gecko wrote more than the crash-helper log to ~/Library/Application Support/Thunderbird: $(printf '%s' "$other" | head -20 | tr '\n' ';')"
+              exit 1
+            fi
+            echo "::warning title=macOS crash-helper log outside OceanMail's folder (desktop #27)::$(find "$ch" -type f | sed "s|^$HOME/|~/|" | tr '\n' ';')"
+          fi
           for d in "$HOME/Library/Application Support/OceanMail Desktop" "$HOME/Library/OceanMail Desktop" "$HOME/Library/Caches/OceanMail Desktop"; do
             echo "OceanMail Gecko folder $d:"
             if [ -e "$d" ]; then find "$d" -maxdepth 2 | head -40; else echo "(not created)"; fi
           done
+          # No marker check on macOS: Gecko writes no Glean database or other
+          # app data on macOS outside the mail profile (runs at c1f2c60,
+          # 167b25b), so there is nothing to require (desktop #27). Listed
+          # for review.
+          om_files=$(find "$HOME/Library/OceanMail Desktop" -type f 2>/dev/null | sed "s|^$HOME/|~/|" | sort)
+          echo "::notice title=macOS Gecko app data (desktop #27)::files: $(printf '%s' "$om_files" | head -20 | tr '\n' ';')"
           "$RES/uninstall.sh"
           test ! -e "$APP"
           test -d "$HOME/Library/Application Support/OceanMail Desktop/Profile"
@@ -411,6 +445,20 @@ jobs:
             throw "stock Thunderbird directory %LOCALAPPDATA%\Thunderbird was created"
           }
           Write-Output "PASS no %APPDATA%\Thunderbird or %LOCALAPPDATA%\Thunderbird created"
+          # Known gap (desktop #27): Gecko's crash helper starts before
+          # -override is read and always logs to
+          # %APPDATA%\Mozilla\Thunderbird\Crash Reports. That one log is
+          # reported; any other file there fails.
+          $chDir = "$env:APPDATA\Mozilla\Thunderbird"
+          if (Test-Path $chDir) {
+            $other = @(Get-ChildItem -Recurse -File $chDir | Where-Object { $_.FullName -notlike "$chDir\Crash Reports\crash_helper_server*.log" } | ForEach-Object { $_.FullName.Replace($env:USERPROFILE, '~') })
+            if ($other.Count -gt 0) {
+              Write-Output ("::error::Gecko wrote more than the crash-helper log to %APPDATA%\Mozilla\Thunderbird: " + (($other | Select-Object -First 20) -join ';'))
+              throw "Gecko wrote more than the crash-helper log to %APPDATA%\Mozilla\Thunderbird"
+            }
+            $list = (Get-ChildItem -Recurse -File $chDir | Select-Object -First 20 | ForEach-Object { $_.FullName.Replace($env:USERPROFILE, '~') }) -join ';'
+            Write-Output "::warning title=Windows crash-helper log outside OceanMail's folder (desktop #27)::$list"
+          }
           $omAppData = Join-Path $env:APPDATA "OceanMail\Desktop"
           Write-Output "OceanMail app-data folder %APPDATA%\OceanMail\Desktop:"
           if (Test-Path $omAppData) {

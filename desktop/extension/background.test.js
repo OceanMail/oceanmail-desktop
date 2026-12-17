@@ -1935,3 +1935,88 @@ test("refreshSentColumnStatus asks nothing before the accounts exist", async () 
   assert.equal(asked, false);
   await mod.initializeOceanMail();
 });
+
+// #237: the column's first read at start, on a pairing change, and only
+// the newest of two overlapping reads.
+async function settle(check, what) {
+  for (let i = 0; i < 100; i++) {
+    if (check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  assert.fail(`timed out waiting: ${what}`);
+}
+
+const shipClient = (messageId) => ({
+  accountSent: async (login) => sentRead(login, messageId)
+});
+
+test("Sent column (#237): the first Station read runs at start and reaches a folder sync", async () => {
+  const { calls } = installBrowserMock({ existingAccounts: [SHIP, BOB] });
+  // Hold startup until the test has chosen the client.
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const query = globalThis.browser.spaces.query;
+  globalThis.browser.spaces.query = async (...args) => { await gate; return query(...args); };
+  const mod = await freshImport();
+  mod.sentColumnDeps.getClient = async () => shipClient("start@ship.test");
+  release();
+  await mod.initializeOceanMail();
+  await settle(() => calls.syncSentStatus.some((s) => s?.ship), "a sync with the first read");
+  assert.deepEqual(calls.syncSentStatus.at(-1).ship, { "start@ship.test": "Left local queue — downstream unconfirmed" });
+});
+
+test("Sent column (#237): an unchanged read does not run an extra folder sync", async () => {
+  const { calls } = installBrowserMock({ existingAccounts: [SHIP, BOB] });
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+  await settle(() => calls.syncFolders.length >= 1, "startup sync");
+  const before = calls.syncFolders.length;
+  assert.deepEqual(await mod.refreshSentColumnAndSync({ getClient: async () => null }), {});
+  assert.equal(calls.syncFolders.length, before);
+});
+
+test("Sent column (#237): a pairing change in local storage reads the Station again at once", async () => {
+  const { calls } = installBrowserMock({ existingAccounts: [SHIP, BOB] });
+  const listeners = [];
+  globalThis.browser.storage.onChanged = { addListener: (fn) => listeners.push(fn) };
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+  assert.equal(listeners.length, 1);
+  let reads = 0;
+  mod.sentColumnDeps.getClient = async () => { reads += 1; return shipClient("paired@ship.test"); };
+  listeners[0]({ oceanmailWelcomeShown: { newValue: true } }, "local");
+  listeners[0]({ oceanmailStationPairing: { newValue: {} } }, "sync");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(reads, 0, "other keys and other areas are ignored");
+  listeners[0]({ oceanmailStationPairing: { newValue: {} } }, "local");
+  await settle(() => calls.syncSentStatus.at(-1)?.ship, "a sync after the pairing change");
+  assert.equal(reads, 1);
+  // Forgetting the pairing clears the column at once too.
+  mod.sentColumnDeps.getClient = async () => null;
+  listeners[0]({ oceanmailStationPairing: { oldValue: {} } }, "local");
+  await settle(() => Object.keys(calls.syncSentStatus.at(-1) || { x: 1 }).length === 0, "a sync with no status");
+});
+
+test("Sent column (#237): an older read that finishes last is dropped", async () => {
+  const { calls } = installBrowserMock({ existingAccounts: [SHIP, BOB] });
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+  let finishOld;
+  const oldClient = {
+    accountSent: (login) => new Promise((resolve) => { finishOld = () => resolve(sentRead(login, "old@ship.test")); })
+  };
+  const older = mod.refreshSentColumnStatus({ getClient: async () => oldClient });
+  await settle(() => typeof finishOld === "function", "the old read to start");
+  const newer = await mod.refreshSentColumnStatus({ getClient: async () => shipClient("new@ship.test") });
+  assert.ok(newer.ship["new@ship.test"]);
+  // The old read's remaining account reads finish now.
+  const finishAll = () => { if (finishOld) { const f = finishOld; finishOld = null; f(); } };
+  const timer = setInterval(finishAll, 0);
+  try {
+    assert.equal(await older, null);
+  } finally {
+    clearInterval(timer);
+  }
+  await mod.syncMailFolders();
+  assert.deepEqual(calls.syncSentStatus.at(-1), newer, "the newer read stands");
+});

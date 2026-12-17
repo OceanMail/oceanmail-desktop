@@ -83,6 +83,14 @@ Profiles: Linux `~/.local/share/oceanmail-desktop/profile`, Windows
   (CI reports it), though Mozilla's binaries themselves are unchanged. A
   copy that isn't quarantined starts. One downloaded through a browser is
   quarantined, and Gatekeeper may refuse it as damaged until it's signed.
+- Update path on macOS (desktop #23): `macos/updater-check.sh` runs in CI as
+  an evidence step (not a gate yet). On a throwaway copy of the package with
+  Mozilla's 153.8.0esr `Thunderbird.app` in place, it runs that copy's own
+  updater on Mozilla's signed 153.8.0esr → 153.9.0esr partial MAR, both
+  checked against Mozilla's checksums, and reports `update.status`, the
+  version before and after, and whether `distribution/` survived. The update
+  check over the network needs the OceanMail update server (Desktop #45) and
+  is not covered.
 - **Unsigned and not notarized.** Signing and notarization are deferred to
   their own issue. A development-preview tester can clear the quarantine on
   their own copy (`xattr -dr com.apple.quarantine "OceanMail Desktop"`

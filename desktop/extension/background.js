@@ -42,7 +42,7 @@ import { createNotifier } from "./space/lib/notice-policy.js";
 import { createPreferencesStore } from "./space/lib/preferences.js";
 import { createPairingService } from "./station/pairing-service.js";
 import { PAIRING_KEY } from "./station/device-store.js";
-import { sentColumnStatusForAccount } from "./station/sent-column.js";
+import { createCachedPairedClient, createSentColumnService } from "./station/sent-column-service.js";
 
 const OCEANMAIL_SPACES = [
   {
@@ -480,8 +480,6 @@ let currentOceanMailAccountIds = [];
 // Logins of those accounts, in the same order (#221): the Station keys an
 // account's Sent status by its SMTP AUTH login.
 let currentOceanMailLogins = [];
-// Login to Message-ID key to Sent-column text, from refreshSentColumnStatus().
-let currentSentColumnStatus = {};
 let currentSavedFolderNames = {};
 
 // local verification workstation live-defect correction (PR #7): a fresh/cold `dev-launch.sh`
@@ -719,7 +717,7 @@ let lastLoggedSyncResult = null;
 
 export function syncMailFolders() {
   return browser.oceanmailMailFolders
-    .syncFolders(currentOceanMailAccountIds, currentSavedFolderNames, currentSentColumnStatus)
+    .syncFolders(currentOceanMailAccountIds, currentSavedFolderNames, sentColumnService.current())
     .then((result) => {
       if (Array.isArray(result?.docErrors) && result.docErrors.length > 0) {
         lastLoggedSyncResult = null;
@@ -746,89 +744,42 @@ export function syncMailFolders() {
 const syncMailFoldersIntervalId = setInterval(syncMailFolders, 10_000);
 
 // Desktop #221: the native "OceanMail Status" Sent column. Once a minute,
-// read each OceanMail account's own Sent status from the paired Station
-// (GET /api/v1/accounts/{login}/sent, the same read as the Sent-details
-// page, #82) and hand the result to the next folder sync. An account whose
-// read fails, or every account when this profile has no usable pairing, gets
-// no entry, so its column says the status is unavailable: never an older
-// read or a guess. Only the stored pairing is used; nothing is asked of the
-// user from here.
-let sentColumnClient = null;
-let sentColumnClientKey = null;
-
-async function sentColumnPairedClient() {
+// at start and on a pairing change (#237), read each OceanMail account's own
+// Sent status from the paired Station and hand it to the folder sync. The
+// read itself is station/sent-column-service.js (#245). Only the stored
+// pairing is used; nothing is asked of the user from here.
+const sentColumnPairedClient = createCachedPairedClient(async () => {
   if (!browser.oceanmailStationTrust || !browser.permissions || typeof indexedDB === "undefined") {
     return null;
   }
-  const service = createPairingService({
+  return createPairingService({
     storage: browser.storage.local,
     idb: indexedDB,
     permissions: browser.permissions,
     trust: browser.oceanmailStationTrust,
     fetchImpl: (...args) => fetch(...args),
     subtle: crypto.subtle
-  });
-  const restored = await service.restore();
-  if (!restored?.client) {
-    sentColumnClient = null;
-    sentColumnClientKey = null;
-    return null;
-  }
-  // Keep one client per pairing, so its short-lived token is reused.
-  const key = JSON.stringify(restored.record);
-  if (key !== sentColumnClientKey) {
-    sentColumnClient = restored.client;
-    sentColumnClientKey = key;
-  }
-  return sentColumnClient;
-}
+  }).restore();
+});
 
-// Where refreshSentColumnStatus() gets its client by default; tests swap it.
+// Where the column's read gets its client by default; tests swap it.
 export const sentColumnDeps = { getClient: sentColumnPairedClient };
-let sentColumnGeneration = 0;
 
-// Two refreshes can overlap (start, the timer, a pairing change). Only the
-// newest one sets the status: an older one that finishes last is dropped
-// and returns null (#237).
-export async function refreshSentColumnStatus({ getClient = sentColumnDeps.getClient } = {}) {
-  const generation = ++sentColumnGeneration;
-  const next = {};
-  let client = null;
-  try {
-    client = currentOceanMailAccountIds.length > 0 ? await getClient() : null;
-  } catch {
-    client = null;
-  }
-  if (client && typeof client.accountSent === "function") {
-    for (const login of currentOceanMailLogins) {
-      try {
-        const status = sentColumnStatusForAccount(await client.accountSent(login), login);
-        if (status) next[login] = status;
-      } catch {
-        // Refused, unreachable or invalid: this account shows "unavailable".
-      }
-    }
-  }
-  if (generation !== sentColumnGeneration) return null;
-  currentSentColumnStatus = next;
-  return next;
+const sentColumnService = createSentColumnService({
+  getClient: () => sentColumnDeps.getClient(),
+  getLogins: () => currentOceanMailLogins,
+  hasAccounts: () => currentOceanMailAccountIds.length > 0,
+  onChange: () => syncMailFolders()
+});
+
+// One read (null when a newer one overtook it); kept for the tests.
+export function refreshSentColumnStatus(options) {
+  return sentColumnService.read(options);
 }
 
-// Refreshes, then runs a folder sync at once if the column's text changed,
-// so a new read shows without waiting for the 10 s sync.
-export async function refreshSentColumnAndSync(options) {
-  const before = JSON.stringify(currentSentColumnStatus);
-  let next;
-  try {
-    next = await refreshSentColumnStatus(options);
-  } catch {
-    currentSentColumnStatus = {};
-    next = {};
-  }
-  if (next && JSON.stringify(next) !== before) {
-    await syncMailFolders();
-  }
-  return next;
+// A read, then a folder sync at once if the column's text changed.
+export function refreshSentColumnAndSync(options) {
+  return sentColumnService.refresh(options);
 }
 
 const sentColumnIntervalId = setInterval(() => {

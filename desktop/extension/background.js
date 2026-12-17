@@ -41,6 +41,7 @@ import {
 import { createNotifier } from "./space/lib/notice-policy.js";
 import { createPreferencesStore } from "./space/lib/preferences.js";
 import { createPairingService } from "./station/pairing-service.js";
+import { PAIRING_KEY } from "./station/device-store.js";
 import { sentColumnStatusForAccount } from "./station/sent-column.js";
 
 const OCEANMAIL_SPACES = [
@@ -654,6 +655,9 @@ export function initializeOceanMail() {
     }
 
     syncMailFolders();
+    // The column's first Station read (#237), not awaited: a slow Station
+    // never holds up the folder tree.
+    refreshSentColumnAndSync().catch(() => {});
   })();
   return initializeOceanMailPromise;
 }
@@ -757,7 +761,15 @@ async function sentColumnPairedClient() {
   return sentColumnClient;
 }
 
-export async function refreshSentColumnStatus({ getClient = sentColumnPairedClient } = {}) {
+// Where refreshSentColumnStatus() gets its client by default; tests swap it.
+export const sentColumnDeps = { getClient: sentColumnPairedClient };
+let sentColumnGeneration = 0;
+
+// Two refreshes can overlap (start, the timer, a pairing change). Only the
+// newest one sets the status: an older one that finishes last is dropped
+// and returns null (#237).
+export async function refreshSentColumnStatus({ getClient = sentColumnDeps.getClient } = {}) {
+  const generation = ++sentColumnGeneration;
   const next = {};
   let client = null;
   try {
@@ -775,13 +787,39 @@ export async function refreshSentColumnStatus({ getClient = sentColumnPairedClie
       }
     }
   }
+  if (generation !== sentColumnGeneration) return null;
   currentSentColumnStatus = next;
   return next;
 }
 
+// Refreshes, then runs a folder sync at once if the column's text changed,
+// so a new read shows without waiting for the 10 s sync.
+export async function refreshSentColumnAndSync(options) {
+  const before = JSON.stringify(currentSentColumnStatus);
+  let next;
+  try {
+    next = await refreshSentColumnStatus(options);
+  } catch {
+    currentSentColumnStatus = {};
+    next = {};
+  }
+  if (next && JSON.stringify(next) !== before) {
+    await syncMailFolders();
+  }
+  return next;
+}
+
 const sentColumnIntervalId = setInterval(() => {
-  refreshSentColumnStatus().catch(() => { currentSentColumnStatus = {}; });
+  refreshSentColumnAndSync().catch(() => {});
 }, 60_000);
+
+// A pairing stored, replaced or forgotten (on the Station page) is read at
+// once, not on the next minute (#237).
+browser.storage?.onChanged?.addListener?.((changes, areaName) => {
+  if (areaName === "local" && changes && Object.hasOwn(changes, PAIRING_KEY)) {
+    refreshSentColumnAndSync().catch(() => {});
+  }
+});
 if (typeof sentColumnIntervalId?.unref === "function") {
   sentColumnIntervalId.unref();
 }

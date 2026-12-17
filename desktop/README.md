@@ -120,8 +120,16 @@ navigation (Decision 0007), and the real destinations still open from it.
 | Station: evidence trail | Placeholder (sample data) | Invented nine-step trails. Same condition. |
 | Station: waiting for approval | Placeholder (sample data) | Invented approval items and rules; every control is disabled. Same condition. |
 | Available | Placeholder (demo data) | Fixture rows for a sample account (`preview@example.test`). The Station has no Available/manifest API yet. The reorder and selection controls work on the fixture rows only. |
-| Sent status | Placeholder (demo data) | Fixture rows for the sample account. The Station cannot yet filter delivery evidence by account. |
+| Sent status | Placeholder here (demo data) | In the preview, fixture rows for the sample account. The real Sent page, opened for an OceanMail account, reads that account's own rows through this computer's pairing (`GET /api/v1/accounts/{account_id}/sent`, #82) and shows marked demo rows only when that read isn't possible (not paired, refused, no answer). |
+| Notifications | Preview only | The real Notifications page (`?page=settings`) saves to preferences on this computer. In the preview each visit gets a fresh in-memory store, so changes are not saved. |
 | Emergency draft | Real, local only | Builds a read-only draft on this computer. It does not send Emergency OMail; the separate ordinary-mail fallback opens native compose in Thunderbird only. |
+
+Outside the preview, the native "OceanMail Status" column in an OceanMail
+account's Sent folder is real (#221, #237). It matches each message by
+Message-ID to that account's own Station read through the pairing, at start,
+once a minute and right after a pairing change. A message the Station doesn't
+list reads "Not reported by the Station". With no usable read, every message
+reads "Status unavailable — no Station message correlation".
 
 Every screen shows its data source above the view (Sample data, Reads the
 paired Station, Local only, Static text). When the Station preview screens
@@ -173,14 +181,13 @@ links, so Tab, Shift+Tab and Enter work as usual.
 
 ### Known blockers
 
-- The Station link/radio, evidence trail and approval screens arrive with
-  PR #129; until it merges the preview shows them as not in this build.
-- The live Station page cannot yet show a current Station's nine-step
-  evidence trail or its OCP spool counts and warnings (#130, #132). The
-  preview's Station screens use sample data and are not affected.
-- The Station has no Available/manifest API and no account-scoped delivery
-  evidence (see `docs/STATION_API_CONTRACT_GAPS.md`), so Available and Sent
-  status stay on demo data.
+- The Station has no Available/manifest endpoint yet, only the merged
+  contract (see `docs/STATION_API_CONTRACT_GAPS.md`), so Available stays on
+  demo data.
+- The Station preview screens (link and radio, evidence trail, approvals)
+  use sample data by design. On request, the live Station page reads the
+  paired Station's link status, with OCP spool and warnings, and a
+  message's evidence trail by Message-ID (#130 and #132 are closed).
 - The preview has been checked in headless Chromium only. It still needs a
   pass in the pinned Thunderbird build, including focus behaviour inside a
   Thunderbird tab.

@@ -63,6 +63,7 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 
 ### Fixed
 
+- Sent status: the Sent-details page and the native Sent column ask the Station for up to 500 messages per account (`?limit=500`) instead of its default 50, and the page says so when the list is full and older messages may be left out (#262).
 - Offline values: when the Station refuses a read (401 or 403), the Space views forget every value they kept from it, so a later outage no longer shows values read before the refusal (#266).
 - Saved folder: when the IMAP server puts the new Saved below the account root (a personal namespace such as `INBOX.`), the path the server returned is recorded before the ownership marker is written, so a failed marker write is recovered on the next start instead of creating a second Saved (#244). A user's own nested `Saved` is never adopted.
 - Saved folder: a failed marker write no longer leads to a second Saved folder on the next start (#222). OceanMail now stores the path it is about to create before it creates the folder. If the marker write after the create fails, the next start marks that folder instead of creating `OceanMail Saved` (or another `Saved`) beside it. If storing the path fails, nothing is created on that start. A stored path whose folder doesn't exist is dropped.

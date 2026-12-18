@@ -18,6 +18,7 @@
 //   "other". onReasonChange is told only when an account's reason changes,
 //   with null once it reads again, so the log is not repeated every minute.
 
+import { ACCOUNT_SENT_MAX } from "./status-parse.js";
 import { sentColumnStatusForAccount } from "./sent-column.js";
 
 /**
@@ -68,7 +69,7 @@ export function createSentColumnService({ getClient, getLogins, hasAccounts, onC
     if (client && typeof client.accountSent === "function") {
       for (const login of logins) {
         try {
-          const status = sentColumnStatusForAccount(await client.accountSent(login), login);
+          const status = sentColumnStatusForAccount(await client.accountSent(login, { limit: ACCOUNT_SENT_MAX }), login);
           if (status) next[login] = status;
           else nextReasons[login] = "other_account";
         } catch (err) {

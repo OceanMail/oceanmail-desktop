@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createCachedPairedClient, createSentColumnService } from "./sent-column-service.js";
+import { ACCOUNT_SENT_MAX } from "./status-parse.js";
 
 // Desktop #245: the native Sent column's Station read, tested on its own.
 const read = (accountId, messageId, step = "left_postfix_queue") => ({
@@ -180,3 +181,17 @@ test("an overtaken read reports nothing, and a throwing reporter changes nothing
   });
   assert.deepEqual(await loud.read(), {});
 });
+
+test("#262: each account is read with the most messages one read returns, not the Station default 50", async () => {
+  const opts = [];
+  const client = {
+    async accountSent(login, o) {
+      opts.push(o);
+      return read(login, "<m@ship.test>");
+    }
+  };
+  const { svc } = service({ client });
+  await svc.refresh();
+  assert.deepEqual(opts, [{ limit: ACCOUNT_SENT_MAX }, { limit: ACCOUNT_SENT_MAX }]);
+});
+

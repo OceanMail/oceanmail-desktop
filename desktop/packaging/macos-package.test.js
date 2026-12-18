@@ -231,3 +231,16 @@ test("packaging CI retries Mozilla downloads in the gating checks", () => {
     assert.doesNotMatch(line, /\|/);
   }
 });
+
+// desktop #270: the unit-test workflow can be re-run on main by hand after a
+// macOS arm64 runner-capacity cancel, without job guards that would turn a
+// dispatched run's checks into "skipped".
+test("desktop CI can be dispatched by hand, with no skipped-check guard", () => {
+  const workflow = read("../../.github/workflows/oceanmail-desktop.yml");
+  const on = workflow.slice(workflow.indexOf("\non:"), workflow.indexOf("\npermissions:"));
+  assert.match(on, /^  push:\n    branches: \[main\]$/m);
+  assert.match(on, /^  pull_request:$/m);
+  assert.match(on, /^  workflow_dispatch:$/m);
+  assert.doesNotMatch(workflow, /^    if: .*workflow_dispatch/m);
+  assert.match(workflow, /group: oceanmail-desktop-\$\{\{ github\.event_name \}\}-/);
+});

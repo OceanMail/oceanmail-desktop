@@ -8,6 +8,11 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Re-run main after a runner-capacity cancel (macOS arm64 "not acquired
+  # by Runner", desktop #270). Meant for main. No job-level `if:` guard: a
+  # skipped check could stand in for a real one on a PR head. A dispatch has
+  # its own concurrency group, so it never cancels the pull_request run.
+  workflow_dispatch:
 
 permissions:
   contents: read

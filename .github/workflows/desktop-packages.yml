@@ -427,6 +427,26 @@ jobs:
           Start-Sleep -Seconds 3
           node desktop/packaging/smoke-check.mjs (Join-Path $env:LOCALAPPDATA "OceanMail\Desktop\Profile")
           if ($LASTEXITCODE -ne 0) { throw "smoke check failed" }
+          # desktop #240 (#223 on Windows): messenger.js opens the System
+          # Integration dialog while the Windows Search first run isn't done,
+          # whatever mail.shell.checkDefaultClient says. Check the profile
+          # took mail.winsearch.firstRunDone and that this build still keys
+          # the dialog on it. tar reads omni.ja as a zip; its layout warning
+          # is ignored and the extracted file is checked instead.
+          $omProfile = Join-Path $env:LOCALAPPDATA "OceanMail\Desktop\Profile"
+          if (-not (Select-String -Quiet -SimpleMatch 'user_pref("mail.winsearch.firstRunDone", true);' (Join-Path $omProfile "user.js"))) { throw "user.js lacks mail.winsearch.firstRunDone (desktop #240)" }
+          $omni = Join-Path $env:RUNNER_TEMP "tb-omni"
+          New-Item -ItemType Directory -Force $omni | Out-Null
+          tar -xf "$inst\thunderbird\omni.ja" -C $omni 2>$null
+          $global:LASTEXITCODE = 0
+          $msgr = Get-ChildItem -Recurse -File $omni -Filter messenger.js | Where-Object { $_.FullName -like "*\content\messenger\messenger.js" } | Select-Object -First 1
+          if (-not $msgr) { throw "messenger.js not found in omni.ja (desktop #240)" }
+          if (-not (Select-String -Quiet -SimpleMatch 'SearchIntegration.firstRunDone' $msgr.FullName)) {
+            Write-Output "::error::System Integration dialog no longer keyed on SearchIntegration.firstRunDone in $($msgr.FullName) (desktop #240)"
+            throw "messenger.js no longer keys the dialog on SearchIntegration.firstRunDone"
+          }
+          $wsearch = (Get-Service WSearch -ErrorAction SilentlyContinue).Status
+          Write-Output "::notice title=System Integration dialog (desktop #240)::user.js has mail.winsearch.firstRunDone; messenger.js keys the dialog on SearchIntegration.firstRunDone; Windows Search service: $(if ($wsearch) { $wsearch } else { 'not installed' })"
           # Screenshot of a real window for visual review.
           Start-Process -FilePath "$inst\OceanMail.exe"
           Start-Sleep -Seconds 45

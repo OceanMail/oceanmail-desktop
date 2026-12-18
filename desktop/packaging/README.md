@@ -202,6 +202,12 @@ Tests: `packaging/make-update-xml.test.js`, against
   registry value and the shortcut property only. Not yet checked by eye on
   Windows: that the window groups with the shortcuts, and which icon the
   grouped taskbar button shows.
+- No System Integration ("Set as Default") dialog on Windows either
+  (desktop #240): `windows-smoke` checks that the profile's `user.js` has
+  `mail.winsearch.firstRunDone` and that the bundled `messenger.js` still
+  keys the dialog on `SearchIntegration.firstRunDone`, and it notes whether
+  the runner's Windows Search service is running. The CI screenshot at
+  `2350c7b` shows the OceanMail window with no dialog.
 - New profiles start with the OceanMail theme: the extension enables it
   once through `management.setEnabled` (Thunderbird installs a sideloaded
   theme disabled, and `extensions.activeThemeID` did not change that in

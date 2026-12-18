@@ -1411,7 +1411,8 @@ test("manifest asks for the notifications permission Emergency needs", async () 
 
 test("both OceanMail profiles turn off Thunderbird's new-mail alert and sound", async () => {
   const { readFile } = await import("node:fs/promises");
-  for (const file of ["../packaging/common/oceanmail-user.js", "../scripts/dev-launch.sh"]) {
+  // dev-launch.sh copies this same file (#255, pinned in oceanmail-user.test.js).
+  for (const file of ["../packaging/common/oceanmail-user.js"]) {
     const prefs = await readFile(new URL(file, import.meta.url), "utf8");
     assert.match(prefs, /user_pref\("mail\.biff\.show_alert", false\);/, file);
     assert.match(prefs, /user_pref\("mail\.biff\.play_sound", false\);/, file);

@@ -39,13 +39,6 @@ function parseUserPrefs(text) {
   return prefs;
 }
 
-// The prefs dev-launch.sh writes: the body of its user.js heredoc.
-function devLaunchPrefsText() {
-  const match = /cat > "\$PROFILE_DIR\/user\.js" <<'PREFS'\n([\s\S]*?)\nPREFS\n/.exec(DEV_LAUNCH_SOURCE);
-  assert.ok(match, "dev-launch.sh should write user.js from a <<'PREFS' heredoc");
-  return match[1];
-}
-
 const prefs = parseUserPrefs(PREFS_SOURCE);
 const prefValue = (name) => prefs.find((p) => p.name === name)?.value;
 
@@ -87,18 +80,16 @@ test("the parser reads booleans, integers and strings", () => {
   );
 });
 
-test("the first five prefs match the ones dev-launch.sh writes", () => {
-  const devPrefs = parseUserPrefs(devLaunchPrefsText());
-  assert.ok(devPrefs.length >= 5, "dev-launch.sh should write at least five prefs");
-  const firstFive = (list) => list.slice(0, 5).map(({ name, value }) => [name, value]);
-  assert.deepEqual(firstFive(prefs), firstFive(devPrefs));
-  assert.deepEqual(firstFive(prefs), [
-    ["mail.accounthub.enabled", false],
-    ["mail.provider.suppress_dialog_on_startup", true],
-    ["mail.chat.enabled", false],
-    ["xpinstall.signatures.required", false],
-    ["extensions.autoDisableScopes", 0]
-  ]);
+test("desktop #255: dev-launch.sh and station-trust-live.py use this file, with no pref list of their own", () => {
+  assert.match(DEV_LAUNCH_SOURCE, /^cp "\$DESKTOP_DIR\/packaging\/common\/oceanmail-user\.js" "\$PROFILE_DIR\/user\.js"$/m);
+  assert.doesNotMatch(DEV_LAUNCH_SOURCE, /user_pref\(/, "dev-launch.sh writes no pref of its own");
+  const live = readFileSync(new URL("../../scripts/station-trust-live.py", import.meta.url), "utf8");
+  assert.match(live, /USER_PREFS = \(HERE\.parent \/ "packaging" \/ "common" \/ "oceanmail-user\.js"\)\.read_text\(\)/);
+  assert.deepEqual(
+    [...live.matchAll(/user_pref\("([^"]+)"/g)].map((m) => m[1]),
+    ["marionette.port"],
+    "station-trust-live.py adds only its Marionette port"
+  );
 });
 
 test("telemetry and data-reporting prefs are all false", () => {

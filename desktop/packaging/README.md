@@ -199,9 +199,13 @@ Tests: `packaging/make-update-xml.test.js`, against
   desktop shortcuts, so the running window should group with them (#126).
   The value is keyed by OceanMail's install path, so a stock Thunderbird
   keeps its own ID; uninstall removes only that value. CI checks the
-  registry value and the shortcut property only. Not yet checked by eye on
-  Windows: that the window groups with the shortcuts, and which icon the
-  grouped taskbar button shows.
+  registry value, the shortcut property and, during the windowed launch,
+  each visible window's own `System.AppUserModel.ID` (desktop #259): a
+  window ID other than `OceanMail.Desktop` fails, and so does no window
+  carrying `OceanMail.Desktop` (a process-level ID alone cannot be read
+  from another process, so CI does not accept it). The `windows-smoke`
+  notice lists each window's ID and relaunch icon. Not yet checked by eye:
+  which icon the grouped taskbar button shows.
 - No System Integration ("Set as Default") dialog on Windows either
   (desktop #240): `windows-smoke` checks that the profile's `user.js` has
   `mail.winsearch.firstRunDone` and that the bundled `messenger.js` still
@@ -223,10 +227,11 @@ Tests: `packaging/make-update-xml.test.js`, against
   `Version` are unchanged and no Mozilla file is edited (ADR-018). CI fails if
   a stock Thunderbird folder appears (`~/.thunderbird`, `~/.cache/thunderbird`,
   `%APPDATA%\Thunderbird`, `%LOCALAPPDATA%\Thunderbird`) and lists the
-  OceanMail ones. On Windows it also requires Gecko's `Crash Reports` and
-  `Pending Pings` folders under `%APPDATA%\OceanMail\Desktop`. The Glean
-  database there is noted but not required, because the forced stop in CI
-  can come before Glean writes it (desktop #252). Gecko's local (cache) folder moves with it, to
+  OceanMail ones. On Linux and Windows it also requires Gecko's `Crash Reports` and
+  `Pending Pings` folders under `~/.oceanmail-desktop` or
+  `%APPDATA%\OceanMail\Desktop`. The Glean database there is noted but not
+  required, because the stop in CI can come before Glean writes it
+  (desktop #252, #256). Gecko's local (cache) folder moves with it, to
   `~/.cache/oceanmail-desktop` or `%LOCALAPPDATA%\OceanMail\Desktop`. On
   Windows that folder is also the parent of the mail profile `Profile`; a
   Gecko `Profiles` folder beside it would hold no mail, but don't confuse the

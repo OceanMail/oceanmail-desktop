@@ -24,6 +24,7 @@ from marionette_driver.marionette import Marionette
 
 HERE = Path(__file__).resolve().parent
 SOURCE = (HERE.parent / "extension" / "experiment" / "station-trust.js").read_text()
+USER_PREFS = (HERE.parent / "packaging" / "common" / "oceanmail-user.js").read_text()
 
 
 def free_port():
@@ -138,11 +139,9 @@ def main():
         fp = code["ca_sha256"]
         profile = root / "profile"
         profile.mkdir()
+        # The packaged prefs (desktop #255), plus this run's Marionette port.
         (profile / "user.js").write_text(
-            f'user_pref("marionette.port", {mn_port});\n'
-            'user_pref("mail.accounthub.enabled", false);\n'
-            'user_pref("mail.provider.suppress_dialog_on_startup", true);\n'
-            'user_pref("mail.shell.checkDefaultClient", false);\n')
+            USER_PREFS + f'user_pref("marionette.port", {mn_port});\n')
         tb = subprocess.Popen([tb_bin, "--headless", "--marionette", "-remote-allow-system-access", "-no-remote", "-profile", str(profile)],
                               env={**os.environ, "MOZ_CRASHREPORTER_DISABLE": "1"},
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

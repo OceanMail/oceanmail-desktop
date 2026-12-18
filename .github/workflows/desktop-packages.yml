@@ -108,17 +108,25 @@ jobs:
             if [ -e "$d" ]; then find "$d" | head -40; else echo "(not created)"; fi
           done
           # The check above also passes if Gecko wrote nowhere at all, so the
-          # relocation is shown by the marker Gecko writes in its user
-          # app-data folder even with the crash reporter off: the Glean
-          # crash-ping database (desktop #27; seen in CI at 281f77c).
+          # relocation is shown by the folders Gecko creates in its user
+          # app-data folder even with the crash reporter off: `Crash Reports`
+          # and `Pending Pings` (desktop #27). Neither the launcher nor
+          # install.sh creates anything under ~/.oceanmail-desktop. The Glean
+          # database (Crash Reports/glean/db/data.safe.bin) is noted when
+          # present but not required: the stop above can come before Glean
+          # writes it, as it did once on Windows (desktop #252, #256).
           om_files=$(find "$HOME/.oceanmail-desktop" -type f 2>/dev/null | sed "s|^$HOME/|~/|" | sort)
           echo "::notice title=Linux Gecko app data (desktop #27)::$(printf '%s' "$om_files" | head -20 | tr '\n' ' ')"
-          marker="$HOME/.oceanmail-desktop/Crash Reports/glean/db/data.safe.bin"
-          if [ ! -f "$marker" ]; then
-            echo "::error::Gecko's marker ~/.oceanmail-desktop/Crash Reports/glean/db/data.safe.bin is missing, so the app-data relocation is not shown (desktop #27)"
+          missing=""
+          for d in "Crash Reports" "Pending Pings"; do
+            [ -d "$HOME/.oceanmail-desktop/$d" ] || missing="$missing${missing:+, }$d"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Gecko's folders missing under ~/.oceanmail-desktop: $missing, so the app-data relocation is not shown (desktop #27)"
             exit 1
           fi
-          echo "PASS Gecko wrote its app data under ~/.oceanmail-desktop (Crash Reports/glean/db/data.safe.bin)"
+          if [ -f "$HOME/.oceanmail-desktop/Crash Reports/glean/db/data.safe.bin" ]; then glean=present; else glean="not flushed yet"; fi
+          echo "PASS Gecko wrote its app data under ~/.oceanmail-desktop (Crash Reports, Pending Pings; Glean database $glean)"
           "$HOME/.local/lib/oceanmail-desktop/uninstall.sh"
           test ! -e "$HOME/.local/lib/oceanmail-desktop"
           test -d "$HOME/.local/share/oceanmail-desktop/profile"
@@ -456,6 +464,87 @@ jobs:
           # Screenshot of a real window for visual review.
           Start-Process -FilePath "$inst\OceanMail.exe"
           Start-Sleep -Seconds 45
+          # Running window's taskbar identity (desktop #259, #126): read
+          # System.AppUserModel.ID and the relaunch icon from each visible
+          # Thunderbird top-level window's property store. A window ID other
+          # than OceanMail.Desktop fails, and so does no window carrying
+          # OceanMail.Desktop: a process-level ID alone cannot be read from
+          # another process, so CI does not accept it as evidence.
+          Add-Type -TypeDefinition @'
+          using System;
+          using System.Collections.Generic;
+          using System.Runtime.InteropServices;
+          using System.Text;
+          public static class OmAumid {
+            [StructLayout(LayoutKind.Sequential, Pack = 4)] public struct PROPERTYKEY { public Guid fmtid; public uint pid; }
+            [StructLayout(LayoutKind.Explicit, Size = 24)] public struct PROPVARIANT { [FieldOffset(0)] public ushort vt; [FieldOffset(8)] public IntPtr p; }
+            [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+            public interface IPropertyStore {
+              [PreserveSig] int GetCount(out uint c);
+              [PreserveSig] int GetAt(uint i, out PROPERTYKEY k);
+              [PreserveSig] int GetValue(ref PROPERTYKEY k, out PROPVARIANT v);
+              [PreserveSig] int SetValue(ref PROPERTYKEY k, ref PROPVARIANT v);
+              [PreserveSig] int Commit();
+            }
+            public delegate bool EnumProc(IntPtr h, IntPtr l);
+            [DllImport("shell32.dll")] static extern int SHGetPropertyStoreForWindow(IntPtr h, ref Guid riid, out IPropertyStore ps);
+            [DllImport("ole32.dll")] static extern int PropVariantClear(ref PROPVARIANT v);
+            [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
+            [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+            [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder sb, int n);
+            static string Read(IPropertyStore ps, uint pid) {
+              var k = new PROPERTYKEY { fmtid = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), pid = pid };
+              PROPVARIANT v;
+              if (ps.GetValue(ref k, out v) != 0) return "";
+              string s = (v.vt == 31 && v.p != IntPtr.Zero) ? Marshal.PtrToStringUni(v.p) : "";
+              PropVariantClear(ref v);
+              return s;
+            }
+            // One row per visible window: title, AppUserModel.ID (pid 5), RelaunchIconResource (pid 3).
+            public static List<string[]> Windows(int[] pids) {
+              var want = new HashSet<uint>();
+              foreach (var p in pids) want.Add((uint)p);
+              var rows = new List<string[]>();
+              EnumProc cb = (h, l) => {
+                uint pid;
+                GetWindowThreadProcessId(h, out pid);
+                if (!want.Contains(pid) || !IsWindowVisible(h)) return true;
+                var sb = new StringBuilder(256);
+                GetWindowText(h, sb, 256);
+                var iid = new Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99");
+                IPropertyStore ps;
+                string id = "", icon = "";
+                if (SHGetPropertyStoreForWindow(h, ref iid, out ps) == 0 && ps != null) {
+                  id = Read(ps, 5);
+                  icon = Read(ps, 3);
+                  Marshal.ReleaseComObject(ps);
+                }
+                rows.Add(new[] { sb.ToString(), id, icon });
+                return true;
+              };
+              EnumWindows(cb, IntPtr.Zero);
+              GC.KeepAlive(cb);
+              return rows;
+            }
+          }
+          '@
+          $tbPids = @(Get-Process thunderbird -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+          if ($tbPids.Count -eq 0) { throw "no thunderbird process running for the window AppUserModelID check (desktop #259)" }
+          $wins = @([OmAumid]::Windows([int[]]$tbPids))
+          if ($wins.Count -eq 0) { throw "no visible Thunderbird window for the window AppUserModelID check (desktop #259)" }
+          $found = ($wins | ForEach-Object { "'$($_[0])' id='$($_[1])' icon='$($_[2])'" }) -join '; '
+          $wrong = @($wins | Where-Object { $_[1] -and $_[1] -ne "OceanMail.Desktop" })
+          if ($wrong.Count -gt 0) {
+            Write-Output "::error::Thunderbird window AppUserModelID is not OceanMail.Desktop: $found"
+            throw "Thunderbird window has AppUserModelID other than OceanMail.Desktop (desktop #259)"
+          }
+          $own = @($wins | Where-Object { $_[1] -eq "OceanMail.Desktop" })
+          if ($own.Count -eq 0) {
+            Write-Output "::error::no visible Thunderbird window sets its own System.AppUserModel.ID, so grouping would rest on the process's explicit ID, which another process cannot read and CI does not accept; decide whether that fallback is acceptable before relaxing this check (desktop #259): $found"
+            throw "no Thunderbird window carries AppUserModelID OceanMail.Desktop (desktop #259)"
+          }
+          Write-Output "::notice title=Window AppUserModelID (desktop #259)::checked the window's own System.AppUserModel.ID: OceanMail.Desktop on $($own.Count) of $($wins.Count) visible window(s); $found"
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
           $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height

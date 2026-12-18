@@ -869,21 +869,29 @@ async function composeSizeEstimate(tabId, details) {
   });
 }
 
-// Last icon/title/badge set per compose tab, so the periodic refresh below
-// only calls the toolbar API when something changed.
+// Last icon/title/badge the toolbar API accepted per compose tab, so the
+// periodic refresh below only calls it when something changed. Each value is
+// recorded only after its call succeeds (#264): a failed call, and the calls
+// after it, are made again on the next refresh.
 const composeActionState = new Map();
 
 async function setComposeAction(tabId, next) {
-  const last = composeActionState.get(tabId) || {};
-  composeActionState.set(tabId, next);
-  if (last.icon !== next.icon) {
+  const shown = { ...(composeActionState.get(tabId) || {}) };
+  const record = (key) => {
+    shown[key] = next[key];
+    composeActionState.set(tabId, { ...shown });
+  };
+  if (shown.icon !== next.icon) {
     await browser.composeAction.setIcon({ tabId, path: next.icon });
+    record("icon");
   }
-  if (last.title !== next.title) {
+  if (shown.title !== next.title) {
     await browser.composeAction.setTitle({ tabId, title: next.title });
+    record("title");
   }
-  if (last.badge !== next.badge && browser.composeAction.setBadgeText) {
+  if (shown.badge !== next.badge && browser.composeAction.setBadgeText) {
     await browser.composeAction.setBadgeText({ tabId, text: next.badge });
+    record("badge");
   }
 }
 
@@ -928,16 +936,22 @@ async function refreshComposeAction(tabId) {
   if (!isCurrent()) {
     return;
   }
-  await queueComposeAction(tabId, () => {
-    if (!isCurrent()) {
-      return undefined;
-    }
-    return setComposeAction(tabId, {
-      icon: IMPORTANT_ICON[isImportant ? "on" : "off"],
-      title: estimate ? `${importantTitle}\n${formatComposeEstimate(estimate)}` : importantTitle,
-      badge: estimate ? formatEstimateBadge(estimate.totalBytes) : ""
+  try {
+    await queueComposeAction(tabId, () => {
+      if (!isCurrent()) {
+        return undefined;
+      }
+      return setComposeAction(tabId, {
+        icon: IMPORTANT_ICON[isImportant ? "on" : "off"],
+        title: estimate ? `${importantTitle}\n${formatComposeEstimate(estimate)}` : importantTitle,
+        badge: estimate ? formatEstimateBadge(estimate.totalBytes) : ""
+      });
     });
-  });
+  } catch (err) {
+    // What failed was not recorded as shown, so the next refresh (2 s timer
+    // or compose event) tries it again (#264).
+    console.error("[OceanMail] compose toolbar update failed; it is retried on the next refresh:", err);
+  }
 }
 
 // Thunderbird has no "body changed" event, so open compose windows are

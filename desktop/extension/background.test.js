@@ -1073,6 +1073,25 @@ test("#264: a failed title update is retried on the next refresh, and the badge 
   assert.deepEqual([state.icons.length, state.titles.length, state.badges.length], counts);
 });
 
+test("#263: an HTML compose counts its HTML part, and more markup with the same text raises the badge", async () => {
+  const state = installEstimateMock({ identityAccountId: "acct-ship@station.test", body: "Hello" });
+  state.details.isPlainText = false;
+  state.details.body = "<p>Hello</p>";
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+  const badge = async () => {
+    await state.listeners.stateChanged({ id: 7 });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return Number(state.badges.at(-1).text.slice(1, -1));
+  };
+  const before = await badge();
+  state.details.body = "<p><b>Hello</b></p>";
+  assert.equal(await badge() - before, 7, "the plain text is the same; only the markup grew");
+  // Switched to plain text: the HTML part is no longer counted.
+  state.details.isPlainText = true;
+  assert.ok(await badge() < before);
+});
+
 test("Compose estimate: another account's compose gets no badge and the plain Important title", async () => {
   const state = installEstimateMock({ identityAccountId: "acct-gmail", body: "Hello" });
   const mod = await freshImport();

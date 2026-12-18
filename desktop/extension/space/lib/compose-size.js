@@ -35,6 +35,13 @@ export const NOMINAL_RATE_BYTES_PER_SECOND = 120;
 /** Allowance for headers the mail client adds that the composer cannot see. */
 export const FIXED_HEADER_BYTES = 320;
 
+/**
+ * Allowance for the multipart/alternative wrapper an HTML message adds: the
+ * boundary lines and the Content-Type / Content-Transfer-Encoding headers of
+ * the plain-text and HTML parts (#263).
+ */
+export const HTML_ALTERNATIVE_OVERHEAD_BYTES = 200;
+
 /** Allowance per attachment for its MIME part headers (boundary, type, disposition). */
 export const ATTACHMENT_PART_OVERHEAD_BYTES = 160;
 
@@ -130,7 +137,9 @@ function headerLineBytes(name, value) {
  * @property {string|string[]|object[]} [to]
  * @property {string|string[]|object[]} [cc]
  * @property {string} [subject]
- * @property {string} [body] - plain-text body; OMail bodies are text only
+ * @property {string} [body] - plain-text body (or the plain-text part of an HTML message)
+ * @property {string} [htmlBody] - HTML source of an HTML message, sent next to
+ *   the plain-text part (multipart/alternative); empty for a plain-text message
  * @property {{name?: string, size: number}[]} [attachments]
  */
 
@@ -138,6 +147,7 @@ function headerLineBytes(name, value) {
  * @typedef {object} ComposeSizeEstimate
  * @property {number} bodyBytes - UTF-8 bytes of the body alone
  * @property {number} bodyCharacters - characters typed in the body, for comparison only
+ * @property {number} htmlBytes - UTF-8 bytes of the HTML part plus its multipart allowance; 0 for plain text
  * @property {number} headerBytes
  * @property {number} attachmentBytes - base64-encoded attachment parts
  * @property {number} totalBytes - the estimated encoded message size
@@ -158,6 +168,8 @@ function headerLineBytes(name, value) {
 export function estimateComposeSize(input, { rateBytesPerSecond = NOMINAL_RATE_BYTES_PER_SECOND } = {}) {
   const body = input.body || "";
   const bodyBytes = encodedBodyBytes(body);
+  const html = input.htmlBody || "";
+  const htmlBytes = html ? encodedBodyBytes(html) + HTML_ALTERNATIVE_OVERHEAD_BYTES : 0;
   const headerBytes =
     FIXED_HEADER_BYTES +
     headerLineBytes("From", input.from) +
@@ -172,10 +184,11 @@ export function estimateComposeSize(input, { rateBytesPerSecond = NOMINAL_RATE_B
       encodedHeaderValueBytes(attachment.name) +
       base64EncodedBytes(attachment.size);
   }
-  const totalBytes = headerBytes + bodyBytes + attachmentBytes;
+  const totalBytes = headerBytes + bodyBytes + htmlBytes + attachmentBytes;
   return {
     bodyBytes,
     bodyCharacters: [...body].length,
+    htmlBytes,
     headerBytes,
     attachmentBytes,
     totalBytes,

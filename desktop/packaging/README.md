@@ -201,12 +201,11 @@ Tests: `packaging/make-update-xml.test.js`, against
   keeps its own ID; uninstall removes only that value. CI checks the
   registry value, the shortcut property and, during the windowed launch,
   each visible window's own `System.AppUserModel.ID` (desktop #259): a
-  window ID other than `OceanMail.Desktop` fails. When the windows set no
-  ID of their own, grouping uses the process's explicit ID, which Gecko
-  takes from the TaskBarIDs value and which another process cannot read;
-  the `windows-smoke` notice says which case was found and the window's
-  relaunch icon, if any. Not yet checked by eye: which icon the grouped
-  taskbar button shows.
+  window ID other than `OceanMail.Desktop` fails, and so does no window
+  carrying `OceanMail.Desktop` (a process-level ID alone cannot be read
+  from another process, so CI does not accept it). The `windows-smoke`
+  notice lists each window's ID and relaunch icon. Not yet checked by eye:
+  which icon the grouped taskbar button shows.
 - No System Integration ("Set as Default") dialog on Windows either
   (desktop #240): `windows-smoke` checks that the profile's `user.js` has
   `mail.winsearch.firstRunDone` and that the bundled `messenger.js` still

@@ -461,10 +461,9 @@ jobs:
           # Running window's taskbar identity (desktop #259, #126): read
           # System.AppUserModel.ID and the relaunch icon from each visible
           # Thunderbird top-level window's property store. A window ID other
-          # than OceanMail.Desktop fails. Gecko normally sets the ID only for
-          # the process (SetCurrentProcessExplicitAppUserModelID from the
-          # TaskBarIDs value checked above); another process cannot read that,
-          # so windows without their own ID are reported, not failed.
+          # than OceanMail.Desktop fails, and so does no window carrying
+          # OceanMail.Desktop: a process-level ID alone cannot be read from
+          # another process, so CI does not accept it as evidence.
           Add-Type -TypeDefinition @'
           using System;
           using System.Collections.Generic;
@@ -535,11 +534,11 @@ jobs:
             throw "Thunderbird window has AppUserModelID other than OceanMail.Desktop (desktop #259)"
           }
           $own = @($wins | Where-Object { $_[1] -eq "OceanMail.Desktop" })
-          if ($own.Count -gt 0) {
-            Write-Output "::notice title=Window AppUserModelID (desktop #259)::checked the window's own System.AppUserModel.ID: OceanMail.Desktop on $($own.Count) of $($wins.Count) visible window(s); $found"
-          } else {
-            Write-Output "::notice title=Window AppUserModelID (desktop #259)::no visible window sets its own System.AppUserModel.ID, so the taskbar groups by the process's explicit ID, which Gecko takes from the TaskBarIDs value (OceanMail.Desktop, checked above) and which another process cannot read; $found"
+          if ($own.Count -eq 0) {
+            Write-Output "::error::no visible Thunderbird window sets its own System.AppUserModel.ID, so grouping would rest on the process's explicit ID, which another process cannot read and CI does not accept; decide whether that fallback is acceptable before relaxing this check (desktop #259): $found"
+            throw "no Thunderbird window carries AppUserModelID OceanMail.Desktop (desktop #259)"
           }
+          Write-Output "::notice title=Window AppUserModelID (desktop #259)::checked the window's own System.AppUserModel.ID: OceanMail.Desktop on $($own.Count) of $($wins.Count) visible window(s); $found"
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
           $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height

@@ -1,7 +1,7 @@
 // DT-17: last-known Station data with its read time.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readWithLastKnown, forgetLastKnown, formatAsOf, lastKnownNote, isUnreachable } from "./last-known.js";
+import { readWithLastKnown, forgetLastKnown, formatAsOf, lastKnownNote, isUnreachable, isRefusal } from "./last-known.js";
 
 function codeError(code) {
   return Object.assign(new Error(`Station pairing: ${code}`), { code });
@@ -71,4 +71,29 @@ test("the note is a read time, never a claim of live state", () => {
   const note = lastKnownNote(READ_AT, READ_AT + 120);
   assert.equal(note, "The Station did not answer. Showing the last values read, as of 14:05; they are not current.");
   assert.doesNotMatch(note, /connected|online|contact/i);
+});
+
+test("a refusal forgets every value read through that client, so a later outage recalls none (#266)", async () => {
+  for (const code of ["unauthorized", "forbidden"]) {
+    const client = {};
+    await readWithLastKnown(client, "link", async () => ({ n: 1 }));
+    await readWithLastKnown(client, "attempts", async () => ({ n: 2 }));
+    const refused = await readWithLastKnown(client, "link", async () => { throw codeError(code); });
+    assert.equal(refused.value, null, `code ${code}`);
+    for (const name of ["link", "attempts"]) {
+      const offline = await readWithLastKnown(client, name, async () => { throw codeError("connection_failed"); });
+      assert.equal(offline.value, null, `${name} after ${code}`);
+      assert.equal(offline.readAtUnix, null);
+    }
+    await readWithLastKnown(client, "link", async () => ({ n: 3 }));
+    const again = await readWithLastKnown(client, "link", async () => { throw codeError("connection_failed"); });
+    assert.deepEqual(again.value, { n: 3 }, "a read after the refusal is remembered again");
+  }
+});
+
+test("isRefusal is only 401/403 from the device client", () => {
+  assert.equal(isRefusal(codeError("unauthorized")), true);
+  assert.equal(isRefusal(codeError("forbidden")), true);
+  for (const code of ["connection_failed", "unavailable", "invalid_response"]) assert.equal(isRefusal(codeError(code)), false);
+  assert.equal(isRefusal(null), false);
 });

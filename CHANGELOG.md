@@ -63,6 +63,7 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 
 ### Fixed
 
+- Compose size estimate: an HTML message now counts its HTML part (UTF-8, CRLF) plus a multipart/alternative allowance next to the plain-text part, so more markup with the same text raises the estimate (#263).
 - Compose toolbar: a failed title, icon or badge update is no longer recorded as shown, so the next refresh sets it again instead of leaving a stale tooltip and no size badge; the failure is logged instead of escaping the compose event (#264).
 - Sent status: the Sent-details page and the native Sent column ask the Station for up to 500 messages per account (`?limit=500`) instead of its default 50, and the page says so when the list is full and older messages may be left out (#262).
 - Offline values: when the Station refuses a read (401 or 403), the Space views forget every value they kept from it, so a later outage no longer shows values read before the refusal (#266).

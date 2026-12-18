@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   ATTACHMENT_PART_OVERHEAD_BYTES,
   FIXED_HEADER_BYTES,
+  HTML_ALTERNATIVE_OVERHEAD_BYTES,
   NOMINAL_RATE_BYTES_PER_SECOND,
   base64EncodedBytes,
   encodedBodyBytes,
@@ -100,3 +101,21 @@ test("badge text is short and always approximate", () => {
   assert.equal(formatEstimateBadge(38_400), "≈38K");
   assert.equal(formatEstimateBadge(1_400_000), "≈1.4M");
 });
+
+test("#263: an HTML message counts its HTML part; growing markup grows the estimate", () => {
+  const body = "Hello";
+  const plain = estimateComposeSize({ body });
+  assert.equal(plain.htmlBytes, 0);
+  const html = "<p>Hello</p>";
+  const small = estimateComposeSize({ body, htmlBody: html });
+  assert.equal(small.htmlBytes, encodedBodyBytes(html) + HTML_ALTERNATIVE_OVERHEAD_BYTES);
+  assert.equal(small.totalBytes, plain.totalBytes + small.htmlBytes);
+  // Same plain text, more markup: the estimate grows by the markup's bytes.
+  const styled = '<p style="color:#123456"><b>Hello</b></p>';
+  const big = estimateComposeSize({ body, htmlBody: styled });
+  assert.equal(big.totalBytes - small.totalBytes, utf8ByteLength(styled) - utf8ByteLength(html));
+  assert.equal(big.bodyBytes, small.bodyBytes);
+  // HTML text is UTF-8 with CRLF line breaks, like the plain part.
+  assert.equal(estimateComposeSize({ body, htmlBody: "<p>⛵</p>\n" }).htmlBytes, 3 + 3 + 4 + 2 + HTML_ALTERNATIVE_OVERHEAD_BYTES);
+});
+

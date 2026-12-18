@@ -12,6 +12,9 @@
 // "connection_failed", which covers timeouts). A Station that answers with a
 // refusal (401, 403) or an error, or a response that fails validation, is a
 // new answer, not silence, so the view shows that answer and no older values.
+// A refusal also forgets every value read through that client, so a later
+// outage cannot bring back values the Station has since refused (desktop
+// #266).
 //
 // The values live in memory for the life of the page, keyed by the paired
 // device client. A new pairing is a new client, so values read from another
@@ -30,6 +33,10 @@ function cacheFor(client) {
 
 export function isUnreachable(error) {
   return Boolean(error) && error.code === "connection_failed";
+}
+
+export function isRefusal(error) {
+  return Boolean(error) && (error.code === "unauthorized" || error.code === "forbidden");
 }
 
 /**
@@ -53,6 +60,10 @@ export async function readWithLastKnown(client, name, read, { nowUnix = () => Ma
     cache.set(name, { value, readAtUnix });
     return { value, readAtUnix, live: true, error: null };
   } catch (error) {
+    if (isRefusal(error)) {
+      cache.clear();
+      return { value: null, readAtUnix: null, live: false, error };
+    }
     const last = isUnreachable(error) ? cache.get(name) : undefined;
     if (last) return { value: last.value, readAtUnix: last.readAtUnix, live: false, error };
     return { value: null, readAtUnix: null, live: false, error };

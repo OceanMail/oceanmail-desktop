@@ -198,13 +198,18 @@ export function parseOutboundQueueSummary(value) {
 // the Station has no recorder for (NO_RECORDER), is rejected rather than
 // shown; a missing step stays null, never inferred.
 const TRAIL_STEP_SET = new Set(TRAIL_STEPS);
+// The most messages one per-account Sent read can ask for (Station clamps
+// ?limit= to this). Without ?limit= the Station sends its default 50, newest
+// first, so every Desktop reader asks for this many explicitly (#262).
+export const ACCOUNT_SENT_MAX = 500;
+
 export function parseAccountSent(value, accountId) {
   if (!isObj(value) || value.source !== "station-sqlite-evidence") fail();
   if (typeof accountId !== "string" || value.account_id !== accountId) fail();
   return Object.freeze({
     account_id: value.account_id,
     binding_source: str(value.binding_source, 128),
-    messages: Object.freeze(arr(value.messages, 500).map((m) => {
+    messages: Object.freeze(arr(value.messages, ACCOUNT_SENT_MAX).map((m) => {
       if (!isObj(m)) fail();
       const step = m.strongest_recorded_step;
       if (step !== null && step !== undefined && (!TRAIL_STEP_SET.has(step) || NO_RECORDER.has(step))) fail();

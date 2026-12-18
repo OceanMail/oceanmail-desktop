@@ -19,7 +19,7 @@
 // only validate what the Station returns.
 
 import {
-  parseAccountSent, parseAttempts, parseEvidenceTrail, parseLinkSummary, parseOutboundQueueSummary
+  ACCOUNT_SENT_MAX, parseAccountSent, parseAttempts, parseEvidenceTrail, parseLinkSummary, parseOutboundQueueSummary
 } from "./status-parse.js";
 
 const CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -314,7 +314,7 @@ export function createDeviceClient({ origin, stationId, deviceId, privateKey,
     // account is rejected. 403 when this device has no such grant.
     accountSent: (accountId, { limit } = {}) => {
       if (!validAccountId(accountId)) return Promise.reject(failure("invalid_argument"));
-      if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1 || limit > 500)) {
+      if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1 || limit > ACCOUNT_SENT_MAX)) {
         return Promise.reject(failure("invalid_argument"));
       }
       const suffix = limit === undefined ? "" : `?limit=${limit}`;

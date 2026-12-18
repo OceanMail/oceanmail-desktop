@@ -4,6 +4,7 @@ import { mountSentStatusView } from "./sent-status-view.js";
 import { getSentStatusFixturesForAccount } from "../fixtures/sent-status-fixtures.js";
 import { formatTimestamp } from "../lib/freshness.js";
 import { mapStationHistoryEntryToRow } from "../models/sent-status-model.js";
+import { ACCOUNT_SENT_MAX } from "../../station/status-parse.js";
 
 // Minimal DOM test double (same approach as available-view.test.js). It
 // verifies control state and the truthful/account-privacy guarantees this view
@@ -969,3 +970,38 @@ test("#82: the empty state says the Station lists only mail sent with a login", 
   await mountSentStatusView(container, SHIP_L, { getClient: stationClient({ ship: sentResponse("ship", []) }) });
   assert.match(allText(container), /records a message only when the account logs in to send \(SMTP AUTH\)/);
 });
+
+test("#262: the view asks the Station for the most messages one read returns, not its default 50", async () => {
+  installFetchTripwire();
+  const container = new Element("main");
+  const opts = [];
+  const getClient = async () => ({
+    accountSent: async (accountId, o) => {
+      opts.push(o);
+      return sentResponse(accountId, [sentMessage("A1")]);
+    }
+  });
+  await mountSentStatusView(container, SHIP_L, { getClient });
+  assert.deepEqual(opts, [{ limit: ACCOUNT_SENT_MAX }]);
+  assert.doesNotMatch(allText(container), /Older messages not shown/);
+});
+
+test("#262: a full list says older messages may be left out; one short of full does not", async () => {
+  installFetchTripwire();
+  for (const [count, shown] of [[ACCOUNT_SENT_MAX, true], [ACCOUNT_SENT_MAX - 1, false]]) {
+    const container = new Element("main");
+    const messages = Array.from({ length: count }, (_, i) => sentMessage(`M${i}`));
+    const getClient = stationClient({ [SHIP_L.login]: sentResponse(SHIP_L.login, messages) });
+    await mountSentStatusView(container, SHIP_L, { getClient });
+    const text = allText(container);
+    if (shown) {
+      assert.match(text, /Older messages not shown/);
+      assert.match(text, new RegExp(`newest ${ACCOUNT_SENT_MAX} messages`));
+      assert.match(text, /may hold older ones/);
+    } else {
+      assert.doesNotMatch(text, /Older messages not shown/, `count ${count}`);
+    }
+    assert.equal(subjects(container).length, count);
+  }
+});
+

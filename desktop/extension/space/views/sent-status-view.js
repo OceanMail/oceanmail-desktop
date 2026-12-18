@@ -73,6 +73,7 @@ import {
   combineSentStatusRows, mapAccountSentMessageToRow, sentStateLabel, sortForDisplay, validNextActions
 } from "../models/sent-status-model.js";
 import { trailStepLabel } from "./link-status-format.js";
+import { ACCOUNT_SENT_MAX } from "../../station/status-parse.js";
 import { getSentStatusFixturesForAccount } from "../fixtures/sent-status-fixtures.js";
 import { normalizeImportance } from "../lib/importance.js";
 import { formatBytes, formatTimestamp } from "../lib/freshness.js";
@@ -149,7 +150,7 @@ export async function mountSentStatusView(container, account, { getClient } = {}
 
   let sent;
   try {
-    sent = await client.accountSent(login);
+    sent = await client.accountSent(login, { limit: ACCOUNT_SENT_MAX });
   } catch (err) {
     if (!current()) return;
     renderDemo(container, account, READ_PROBLEM[err?.code] ? err.code : "error");
@@ -188,7 +189,18 @@ function renderStation(container, account, sent) {
   notice.appendChild(el("span", "", " Only messages the Station recorded as sent from this account: " +
     "it learns that when this account logs in to send. Mail the Station did not see sent that way is not listed. " +
     "Each row shows the furthest step the Station recorded for it, and nothing further is assumed."));
-  const { tbody } = writeFrame(container, account, [notice]);
+  const notices = [notice];
+  // #262: the Station lists the newest messages first, up to the limit
+  // asked for. A full list means older ones may be left out: say so.
+  if (sent.messages.length >= ACCOUNT_SENT_MAX) {
+    const more = el("div", "notice notice-warning");
+    more.setAttribute("role", "note");
+    more.appendChild(el("span", "badge badge-warning", "Older messages not shown"));
+    more.appendChild(el("span", "", ` Showing the newest ${sent.messages.length} messages the Station lists for this ` +
+      "account, the most one read returns. The Station may hold older ones; they are not shown here."));
+    notices.push(more);
+  }
+  const { tbody } = writeFrame(container, account, notices);
   fillRows(tbody, rows, "The Station has no sent messages recorded for this account. It records a message only " +
     "when the account logs in to send (SMTP AUTH); mail sent without logging in, as the development lab " +
     "accounts do, is never listed.");

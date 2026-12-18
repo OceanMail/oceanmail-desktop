@@ -223,10 +223,11 @@ Tests: `packaging/make-update-xml.test.js`, against
   `Version` are unchanged and no Mozilla file is edited (ADR-018). CI fails if
   a stock Thunderbird folder appears (`~/.thunderbird`, `~/.cache/thunderbird`,
   `%APPDATA%\Thunderbird`, `%LOCALAPPDATA%\Thunderbird`) and lists the
-  OceanMail ones. On Windows it also requires Gecko's `Crash Reports` and
-  `Pending Pings` folders under `%APPDATA%\OceanMail\Desktop`. The Glean
-  database there is noted but not required, because the forced stop in CI
-  can come before Glean writes it (desktop #252). Gecko's local (cache) folder moves with it, to
+  OceanMail ones. On Linux and Windows it also requires Gecko's `Crash Reports` and
+  `Pending Pings` folders under `~/.oceanmail-desktop` or
+  `%APPDATA%\OceanMail\Desktop`. The Glean database there is noted but not
+  required, because the stop in CI can come before Glean writes it
+  (desktop #252, #256). Gecko's local (cache) folder moves with it, to
   `~/.cache/oceanmail-desktop` or `%LOCALAPPDATA%\OceanMail\Desktop`. On
   Windows that folder is also the parent of the mail profile `Profile`; a
   Gecko `Profiles` folder beside it would hold no mail, but don't confuse the

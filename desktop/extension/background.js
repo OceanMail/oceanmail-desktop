@@ -769,7 +769,16 @@ const sentColumnService = createSentColumnService({
   getClient: () => sentColumnDeps.getClient(),
   getLogins: () => currentOceanMailLogins,
   hasAccounts: () => currentOceanMailAccountIds.length > 0,
-  onChange: () => syncMailFolders()
+  onChange: () => syncMailFolders(),
+  // #250: why an account's column says "unavailable", once per change.
+  // Login and reason code only: no token, address or Message-ID.
+  onReasonChange: (login, reason, previous) => {
+    if (reason) {
+      console.warn(`[OceanMail] Sent column: no Station status for ${login}: ${reason}`);
+    } else if (previous) {
+      console.info(`[OceanMail] Sent column: Station status for ${login} again (was ${previous})`);
+    }
+  }
 });
 
 // One read (null when a newer one overtook it); kept for the tests.

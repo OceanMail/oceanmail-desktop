@@ -261,31 +261,42 @@ function ocpRecord(r, step) {
   });
 }
 
+// The most records of one trail step that Desktop reads (#265). The Station
+// can list more; the rest of that step is left out and the step is marked
+// records_truncated, so one busy step never hides the other steps.
+export const TRAIL_STEP_RECORD_MAX = 1000;
+
 function trailStep(s, expectedStep) {
   if (!isObj(s) || s.step !== expectedStep) fail();
   const step = s.step;
   const recorded = bool(s.recorded);
-  const records = arr(s.records, 1000);
+  if (!Array.isArray(s.records)) fail();
+  const totalRecords = s.records.length;
+  const truncated = totalRecords > TRAIL_STEP_RECORD_MAX;
+  const records = truncated ? s.records.slice(0, TRAIL_STEP_RECORD_MAX) : s.records;
   const first = optInt(s.first_observed_at_unix);
   const recorderExists = bool(s.recorder_exists);
   // A recorded step has a time; an empty step has none. A step without a
   // recorder is never recorded and carries no records.
   if (recorded !== (first !== null)) fail();
-  if (NO_RECORDER.has(step) && (recorded || recorderExists || records.length)) fail();
+  if (NO_RECORDER.has(step) && (recorded || recorderExists || totalRecords)) fail();
   let ocp = Object.freeze([]);
   let reappeared = 0;
   if (OCP_STEPS.has(step)) {
     // Recorded only by a record that fills the step. An empty OCP step may
     // still list records, but only ones that name a different Message-ID.
+    // When truncated, the filling record may be among those left out, so
+    // only the checks the records read can decide are made.
     ocp = Object.freeze(records.map((r) => ocpRecord(r, step)));
-    if (recorded !== ocp.some((r) => r.fills)) fail();
+    const fills = ocp.some((r) => r.fills);
+    if (truncated ? (!recorded && fills) : recorded !== fills) fail();
     if (!recorded && ocp.some((r) => !r.message_id_conflict)) fail();
   } else {
-    if (recorded !== records.length > 0) fail();
+    if (recorded !== totalRecords > 0) fail();
     if (step === "left_postfix_queue") {
       // A 'reappeared' row alone is not a departure.
       const events = records.map((r) => (isObj(r) && QUEUE_EVENTS.has(r.event_type) ? r.event_type : fail()));
-      if (recorded && !events.includes("left_postfix_queue")) fail();
+      if (recorded && !truncated && !events.includes("left_postfix_queue")) fail();
       reappeared = events.filter((e) => e === "reappeared").length;
     }
   }
@@ -293,7 +304,8 @@ function trailStep(s, expectedStep) {
     step,
     recorded,
     first_observed_at_unix: first,
-    record_count: records.length,
+    record_count: totalRecords,
+    records_truncated: truncated,
     recorder_exists: recorderExists,
     recorder_table_present: bool(s.recorder_table_present),
     ocp_records: ocp,

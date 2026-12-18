@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { formatEvidenceTrail, formatLinkStatus } from "./link-status-format.js";
-import { parseEvidenceTrail, parseLinkSummary } from "../../station/status-parse.js";
+import { parseEvidenceTrail, parseLinkSummary, TRAIL_STEP_RECORD_MAX } from "../../station/status-parse.js";
 import { linkFixture, spoolOnlyTrailFixture, stepRecord, trailFixture } from "../fixtures/station-status-fixtures.js";
 
 test("evidence text marks only recorded steps", () => {
@@ -78,3 +78,12 @@ test("link text says when spool counts or warnings are missing or empty", () => 
   off.transport_recorder_present = false; off.remote_systems = []; off.ocp_spool = null;
   assert.match(formatLinkStatus(parseLinkSummary(off), 1000), /No OCP spool state directory is readable/);
 });
+
+test("#265: a truncated step says its counts are partial", () => {
+  const t = trailFixture({ accepted_into_station_postfix: 20 });
+  t.steps[2].records = Array.from({ length: TRAIL_STEP_RECORD_MAX + 2 }, (_, i) => stepRecord("accepted_into_station_postfix", 20 + i));
+  const text = formatEvidenceTrail(parseEvidenceTrail(t), 5000);
+  assert.match(text, new RegExp(`only the first ${TRAIL_STEP_RECORD_MAX} of ${TRAIL_STEP_RECORD_MAX + 2} records read, so the counts here are partial`));
+  assert.equal((text.match(/counts here are partial/g) || []).length, 1);
+});
+

@@ -33,7 +33,7 @@ import {
   sampleApprovalEvidence,
   sampleApprovalRules
 } from "../fixtures/station-preview-fixtures.js";
-import { parseEvidenceTrail } from "../../station/status-parse.js";
+import { parseEvidenceTrail, TRAIL_STEP_RECORD_MAX } from "../../station/status-parse.js";
 import { trailStepLabel } from "./link-status-format.js";
 import { buildStationOverview } from "../models/station-overview-model.js";
 import { directionNode } from "../lib/transfer-direction.js";
@@ -279,6 +279,10 @@ function renderTrail(container, trail, nowUnix) {
     else badge = el("span", "badge badge-neutral", "No record");
     head.appendChild(badge);
     item.appendChild(head);
+    if (step.records_truncated) {
+      item.appendChild(el("p", "gap-note", `Partial: the Station listed ${step.record_count} records for this step; ` +
+        `only the first ${TRAIL_STEP_RECORD_MAX} were read.`));
+    }
     item.appendChild(el("p", "trail-step-text", `Proves: ${step.proves}`));
     item.appendChild(el("p", "trail-step-text", `Does not prove: ${step.does_not_prove}`));
     list.appendChild(item);

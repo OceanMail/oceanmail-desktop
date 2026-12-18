@@ -5,6 +5,8 @@
 
 // One label per evidence step, shared by every Desktop view of the trail
 // (this plain-text renderer and the Station preview screens).
+import { TRAIL_STEP_RECORD_MAX } from "../../station/status-parse.js";
+
 export const TRAIL_STEP_LABELS = Object.freeze({
   ocp_custody_given: "Taken in from another station",
   handed_to_postfix: "Handed to this Station's mail server",
@@ -34,6 +36,9 @@ function stepNotes(step) {
   const conflicts = step.ocp_records.filter((r) => r.message_id_conflict).length;
   if (conflicts) notes.push(`${plural(conflicts, "record")} with this fingerprint name a different Message-ID`);
   if (step.reappeared_count) notes.push(`reappeared in the queue ${plural(step.reappeared_count, "time")}`);
+  if (step.records_truncated) {
+    notes.push(`only the first ${TRAIL_STEP_RECORD_MAX} of ${step.record_count} records read, so the counts here are partial`);
+  }
   return notes.length ? ` [${notes.join("; ")}]` : "";
 }
 

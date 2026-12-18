@@ -102,3 +102,81 @@ test("the cached client is kept while the stored pairing is the same", async () 
   record = null;
   assert.equal(await getClient(), null, "a forgotten pairing gives no client");
 });
+
+// #250: why an account got no status, reported once per change.
+function reasonService(getClient, logins = ["ship", "bob"]) {
+  const events = [];
+  const svc = createSentColumnService({
+    getClient,
+    getLogins: () => logins,
+    hasAccounts: () => true,
+    onReasonChange: (login, reason, previous) => events.push([login, reason, previous])
+  });
+  return { svc, events };
+}
+const coded = (code, message = "x") => Object.assign(new Error(message), { code });
+
+test("each failure kind gives its reason code per login", async () => {
+  let behaviour = {};
+  const client = {
+    async accountSent(login) {
+      const b = behaviour[login];
+      if (b instanceof Error) throw b;
+      return b;
+    }
+  };
+  const { svc, events } = reasonService(async () => client, ["a", "b", "c", "d", "e"]);
+  behaviour = {
+    a: coded("forbidden"),
+    b: coded("unauthorized"),
+    c: coded("connection_failed"),
+    d: read("someone-else", "m@x.test"),
+    e: new Error("Station said: token abc123 at https://10.0.0.1 for <m@x.test>")
+  };
+  await svc.read();
+  assert.deepEqual(svc.reasons(), {
+    a: "forbidden", b: "unauthorized", c: "connection_failed", d: "other_account", e: "other"
+  });
+  assert.equal(events.length, 5);
+  const { svc: none } = reasonService(async () => null);
+  await none.read();
+  assert.deepEqual(none.reasons(), { ship: "no_client", bob: "no_client" });
+});
+
+test("an unchanged reason is not reported again, and recovery is reported once", async () => {
+  let fail = true;
+  const client = {
+    accountSent: async (login) => {
+      if (fail) throw coded("forbidden");
+      return read(login, "m@x.test");
+    }
+  };
+  const { svc, events } = reasonService(async () => client, ["ship"]);
+  await svc.read();
+  await svc.read();
+  assert.deepEqual(events, [["ship", "forbidden", null]]);
+  fail = false;
+  await svc.read();
+  await svc.read();
+  assert.deepEqual(events, [["ship", "forbidden", null], ["ship", null, "forbidden"]]);
+  assert.deepEqual(svc.reasons(), {});
+});
+
+test("an overtaken read reports nothing, and a throwing reporter changes nothing", async () => {
+  let finishOld;
+  const slow = { accountSent: () => new Promise((_, reject) => { finishOld = () => reject(coded("unavailable")); }) };
+  const { svc, events } = reasonService(async () => slow, ["ship"]);
+  const older = svc.read();
+  while (!finishOld) await new Promise((resolve) => setTimeout(resolve, 0));
+  await svc.read({ getClient: async () => ({ accountSent: async (l) => read(l, "m@x.test") }) });
+  finishOld();
+  assert.equal(await older, null);
+  assert.deepEqual(events, []);
+  const loud = createSentColumnService({
+    getClient: async () => null,
+    getLogins: () => ["ship"],
+    hasAccounts: () => true,
+    onReasonChange: () => { throw new Error("log broke"); }
+  });
+  assert.deepEqual(await loud.read(), {});
+});

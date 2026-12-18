@@ -12,6 +12,11 @@
 // - Refreshes can overlap (start, the timer, a pairing change). Only the
 //   newest one sets the status; an older one that finishes last is dropped.
 // - onChange runs only when the column's text changed.
+// - Why an account got no entry is kept per login (#250): "no_client",
+//   "other_account", or the device client's failure code ("forbidden",
+//   "unauthorized", "connection_failed", "invalid_response", ...), else
+//   "other". onReasonChange is told only when an account's reason changes,
+//   with null once it reads again, so the log is not repeated every minute.
 
 import { sentColumnStatusForAccount } from "./sent-column.js";
 
@@ -21,10 +26,28 @@ import { sentColumnStatusForAccount } from "./sent-column.js";
  * @param {() => string[]} deps.getLogins - OceanMail account logins
  * @param {() => boolean} deps.hasAccounts - false until the accounts exist
  * @param {(status: object) => unknown} [deps.onChange]
+ * @param {(login: string, reason: string|null, previous: string|null) => void} [deps.onReasonChange]
  */
-export function createSentColumnService({ getClient, getLogins, hasAccounts, onChange }) {
+export function createSentColumnService({ getClient, getLogins, hasAccounts, onChange, onReasonChange }) {
   let current = {};
   let generation = 0;
+  let reasons = {};
+
+  function commitReasons(next) {
+    const logins = new Set([...Object.keys(reasons), ...Object.keys(next)]);
+    for (const login of logins) {
+      const before = reasons[login] ?? null;
+      const after = next[login] ?? null;
+      if (before !== after && onReasonChange) {
+        try {
+          onReasonChange(login, after, before);
+        } catch {
+          // A logging failure never changes what the column shows.
+        }
+      }
+    }
+    reasons = next;
+  }
 
   /**
    * One read. Returns login to Message-ID key to text, or null when a newer
@@ -34,24 +57,31 @@ export function createSentColumnService({ getClient, getLogins, hasAccounts, onC
   async function read({ getClient: getter = getClient } = {}) {
     const mine = ++generation;
     const next = {};
+    const nextReasons = {};
     let client = null;
     try {
       client = hasAccounts() ? await getter() : null;
     } catch {
       client = null;
     }
+    const logins = hasAccounts() ? getLogins() : [];
     if (client && typeof client.accountSent === "function") {
-      for (const login of getLogins()) {
+      for (const login of logins) {
         try {
           const status = sentColumnStatusForAccount(await client.accountSent(login), login);
           if (status) next[login] = status;
-        } catch {
+          else nextReasons[login] = "other_account";
+        } catch (err) {
           // Refused, unreachable or invalid: this account shows "unavailable".
+          nextReasons[login] = failureReason(err);
         }
       }
+    } else {
+      for (const login of logins) nextReasons[login] = "no_client";
     }
     if (mine !== generation) return null;
     current = next;
+    commitReasons(nextReasons);
     return next;
   }
 
@@ -71,7 +101,13 @@ export function createSentColumnService({ getClient, getLogins, hasAccounts, onC
     return next;
   }
 
-  return { read, refresh, current: () => current };
+  return { read, refresh, current: () => current, reasons: () => ({ ...reasons }) };
+}
+
+/** A device-client failure code, or "other": never the error's message. */
+export function failureReason(err) {
+  const code = err && typeof err.code === "string" ? err.code : "";
+  return /^[a-z][a-z_]{0,40}$/.test(code) ? code : "other";
 }
 
 /**

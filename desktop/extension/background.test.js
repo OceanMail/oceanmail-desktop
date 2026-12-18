@@ -2093,3 +2093,38 @@ test("Sent column (#237): an older read that finishes last is dropped", async ()
   await mod.syncMailFolders();
   assert.deepEqual(calls.syncSentStatus.at(-1), newer, "the newer read stands");
 });
+
+// #250: the background's log line for the Sent column carries the login
+// and the reason code only.
+test("Sent column (#250): a failed read is logged once with login and code, and recovery once", async () => {
+  installBrowserMock({ existingAccounts: [SHIP, BOB] });
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const warns = [];
+  const infos = [];
+  const { warn, info } = console;
+  console.warn = (...args) => warns.push(args.join(" "));
+  console.info = (...args) => infos.push(args.join(" "));
+  try {
+    const secretish = Object.assign(new Error("token abc123 at https://10.0.0.1 <m@x.test>"), { code: "forbidden" });
+    const failing = { accountSent: async () => { throw secretish; } };
+    await mod.refreshSentColumnStatus({ getClient: async () => failing });
+    await mod.refreshSentColumnStatus({ getClient: async () => failing });
+    // The start read (no pairing here) may log "no_client" first; only the
+    // forbidden lines are this test's.
+    assert.deepEqual(warns.filter((line) => !line.endsWith(": no_client")), [
+      "[OceanMail] Sent column: no Station status for ship: forbidden",
+      "[OceanMail] Sent column: no Station status for bob: forbidden"
+    ]);
+    for (const line of warns) assert.doesNotMatch(line, /abc123|10\.0\.0\.1|m@x\.test/);
+    await mod.refreshSentColumnStatus({ getClient: async () => shipClient("m@ship.test") });
+    assert.deepEqual(infos, [
+      "[OceanMail] Sent column: Station status for ship again (was forbidden)",
+      "[OceanMail] Sent column: Station status for bob again (was forbidden)"
+    ]);
+  } finally {
+    console.warn = warn;
+    console.info = info;
+  }
+});

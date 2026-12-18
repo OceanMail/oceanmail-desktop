@@ -8,6 +8,7 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 
 ### Added
 
+- Sent column: when the Station read gives an account no status, the background log says why, once per change: `[OceanMail] Sent column: no Station status for <login>: <reason>`, where the reason is `no_client` (not paired), `other_account`, or the device client's failure code such as `forbidden`, `unauthorized` or `connection_failed`. A line says when the account reads again (#250). The line has the login and the code only: no token, Station address or Message-ID.
 - Sent column: the Station read runs as soon as the accounts are ready and again right after a pairing is stored, replaced or forgotten, not only once a minute (#237). A read that changes the column updates the folder view at once. When two reads overlap, only the newer one counts.
 - macOS development-preview package (#125). `packaging/build-macos.sh` (runs on macOS) builds `OceanMail-Desktop-<v>-macos.zip`. The zip holds a per-user `OceanMail Desktop.app` with OceanMail's own copy of the pinned Thunderbird `153.9.0esr`, taken from Mozilla's checksum-pinned `.dmg`. It also holds the extension, the theme, the launcher and `oceanmail-app.ini` (`[App] Profile=OceanMail Desktop`), plus `install.sh` (into `~/Applications`) and `uninstall.sh [--purge]`. Package CI has a `macos` job (macos-15) that does the following:
   - builds the package, installs it and launches it headless;

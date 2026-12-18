@@ -199,9 +199,13 @@ Tests: `packaging/make-update-xml.test.js`, against
   desktop shortcuts, so the running window should group with them (#126).
   The value is keyed by OceanMail's install path, so a stock Thunderbird
   keeps its own ID; uninstall removes only that value. CI checks the
-  registry value and the shortcut property only. Not yet checked by eye on
-  Windows: that the window groups with the shortcuts, and which icon the
-  grouped taskbar button shows.
+  registry value, the shortcut property and, during the windowed launch,
+  each visible window's own `System.AppUserModel.ID` (desktop #259): a
+  window ID other than `OceanMail.Desktop` fails, and so does no window
+  carrying `OceanMail.Desktop` (a process-level ID alone cannot be read
+  from another process, so CI does not accept it). The `windows-smoke`
+  notice lists each window's ID and relaunch icon. Not yet checked by eye:
+  which icon the grouped taskbar button shows.
 - No System Integration ("Set as Default") dialog on Windows either
   (desktop #240): `windows-smoke` checks that the profile's `user.js` has
   `mail.winsearch.firstRunDone` and that the bundled `messenger.js` still

@@ -651,7 +651,9 @@ function unwireSelectListener(doc) {
  *
  * - no entry for the account (not paired, read refused, unreachable or
  *   invalid): "Status unavailable — no Station message correlation";
- * - entry, but this Message-ID is not in it: "Not reported by the Station";
+ * - entry, but this Message-ID is not in it: the entry's "" key when set
+ *   (the account's read was full, so an older message was not checked,
+ *   #269), else "Not reported by the Station";
  * - otherwise the entry's text, which is the Sent-details view's wording.
  *
  * Status is never derived from the message's subject or any other content
@@ -690,7 +692,11 @@ function sentStatusText(msgHdr, accountsByServerKey, sentStatusByLogin) {
     id = id.slice(1, -1).trim();
   }
   const text = id && !/[\s<>]/.test(id) && Object.hasOwn(byId, id) ? byId[id] : null;
-  return typeof text === "string" && text ? text : "Not reported by the Station";
+  if (typeof text === "string" && text) {
+    return text;
+  }
+  const unlisted = Object.hasOwn(byId, "") ? byId[""] : null;
+  return typeof unlisted === "string" && unlisted ? unlisted : "Not reported by the Station";
 }
 
 /**

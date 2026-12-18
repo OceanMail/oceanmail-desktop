@@ -17,6 +17,7 @@
 // sentColumnStatusForAccount() and the experiment only looks keys up.
 
 import { mapAccountSentMessageToRow, sentStateLabel } from "../space/models/sent-status-model.js";
+import { ACCOUNT_SENT_MAX } from "./status-parse.js";
 
 // Shown when there is no usable Station read for the account: not paired,
 // refused (401/403), unreachable, or a response that failed validation.
@@ -24,6 +25,15 @@ export const SENT_COLUMN_UNAVAILABLE = "Status unavailable — no Station messag
 // Shown when the account's read worked but lists no message with this
 // Message-ID. Different from "unavailable": the Station answered.
 export const SENT_COLUMN_NOT_REPORTED = "Not reported by the Station";
+
+// Shown instead of "not reported" when the account's read came back full
+// (ACCOUNT_SENT_MAX messages, newest first): a message missing from it may
+// just be older than the list, so it was not checked (#269).
+export const SENT_COLUMN_NOT_CHECKED = `Not checked — older than the Station's newest ${ACCOUNT_SENT_MAX}`;
+
+// Key of the text for a message the list leaves out. It is never a
+// Message-ID key: messageIdKey() returns null, never "", for an empty id.
+export const SENT_COLUMN_UNLISTED_KEY = "";
 
 /**
  * A Message-ID as a lookup key: surrounding whitespace and one pair of angle
@@ -47,7 +57,9 @@ export function messageIdKey(value) {
  * @returns {Object<string, string>|null} Message-ID key to column text, or
  *   null when the read is not this account's (nothing is shown from it).
  *   A Message-ID listed twice with different wording is left out, so an
- *   ambiguous row never picks one.
+ *   ambiguous row never picks one. When the read is full, the map also has
+ *   SENT_COLUMN_UNLISTED_KEY with SENT_COLUMN_NOT_CHECKED for every message
+ *   it does not list (#269).
  */
 export function sentColumnStatusForAccount(sent, login) {
   if (!sent || typeof login !== "string" || !login || sent.account_id !== login) return null;
@@ -61,6 +73,7 @@ export function sentColumnStatusForAccount(sent, login) {
     byId[key] = text;
   }
   for (const key of conflicting) delete byId[key];
+  if ((sent.messages || []).length >= ACCOUNT_SENT_MAX) byId[SENT_COLUMN_UNLISTED_KEY] = SENT_COLUMN_NOT_CHECKED;
   return byId;
 }
 
@@ -75,5 +88,7 @@ export function sentColumnStatusForAccount(sent, login) {
 export function sentColumnText(accountStatus, messageId) {
   if (!accountStatus || typeof accountStatus !== "object") return SENT_COLUMN_UNAVAILABLE;
   const key = messageIdKey(messageId);
-  return (key && Object.hasOwn(accountStatus, key) && accountStatus[key]) || SENT_COLUMN_NOT_REPORTED;
+  return (key && Object.hasOwn(accountStatus, key) && accountStatus[key]) ||
+    (Object.hasOwn(accountStatus, SENT_COLUMN_UNLISTED_KEY) && accountStatus[SENT_COLUMN_UNLISTED_KEY]) ||
+    SENT_COLUMN_NOT_REPORTED;
 }

@@ -78,3 +78,26 @@ test("sentColumnText: no read is unavailable, a missing id is not reported", () 
   assert.equal(sentColumnText(status, ""), SENT_COLUMN_NOT_REPORTED);
   assert.equal(sentColumnText({}, "toString"), SENT_COLUMN_NOT_REPORTED, "only own keys match");
 });
+
+test("#269: a full read marks unlisted messages not checked; a shorter read does not", async () => {
+  const { ACCOUNT_SENT_MAX } = await import("./status-parse.js");
+  const mod = await import("./sent-column.js");
+  const read = (count) => ({
+    account_id: "ship",
+    messages: Array.from({ length: count }, (_, i) => ({
+      observation_id: `o${i}`, message_id: `<m${i}@ship.test>`,
+      strongest_recorded_step: "left_postfix_queue", currently_present_in_postfix: false
+    }))
+  });
+  const full = mod.sentColumnStatusForAccount(read(ACCOUNT_SENT_MAX), "ship");
+  assert.equal(full[mod.SENT_COLUMN_UNLISTED_KEY], mod.SENT_COLUMN_NOT_CHECKED);
+  assert.equal(mod.sentColumnText(full, "<old@ship.test>"), mod.SENT_COLUMN_NOT_CHECKED);
+  assert.equal(mod.sentColumnText(full, "m1@ship.test"), full["m1@ship.test"]);
+  assert.match(mod.SENT_COLUMN_NOT_CHECKED, new RegExp(`newest ${ACCOUNT_SENT_MAX}$`));
+  const short = mod.sentColumnStatusForAccount(read(ACCOUNT_SENT_MAX - 1), "ship");
+  assert.equal(Object.hasOwn(short, mod.SENT_COLUMN_UNLISTED_KEY), false);
+  assert.equal(mod.sentColumnText(short, "<old@ship.test>"), mod.SENT_COLUMN_NOT_REPORTED);
+  assert.equal(mod.messageIdKey(""), null, "no Message-ID can use the unlisted key");
+  assert.equal(mod.messageIdKey("<>"), null);
+});
+

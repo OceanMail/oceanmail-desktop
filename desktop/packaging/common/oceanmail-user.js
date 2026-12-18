@@ -1,14 +1,18 @@
 // OceanMail Desktop profile preferences.
 //
 // Copied into the OceanMail profile as user.js by the packaged launcher on
-// every start (desktop/packaging/linux/oceanmail-desktop,
-// desktop/packaging/windows/launcher.c). Profile-scoped only: it never
-// touches a separately installed stock Thunderbird or its profiles
-// (Decision 0005). The first five match desktop/scripts/dev-launch.sh and
-// were confirmed against the pinned 140.14.0esr build (see
-// docs/THUNDERBIRD_BASELINE.md).
+// every start (packaging/linux/oceanmail-desktop, packaging/windows/
+// launcher.c, packaging/macos/oceanmail-desktop), and by the dev tooling
+// (scripts/dev-launch.sh, scripts/station-trust-live.py), so a dev run gets
+// exactly the packaged prefs (desktop #255). Profile-scoped only:
+// it never touches a separately installed stock Thunderbird or its profiles
+// (Decision 0005). The first three were confirmed in the pinned 140.14.0esr
+// build's omni.ja, not assumed (see docs/THUNDERBIRD_BASELINE.md).
 user_pref("mail.accounthub.enabled", false);
 user_pref("mail.provider.suppress_dialog_on_startup", true);
+// Hides the native Chat space and its preferences pane (Decision 0007
+// cleanup). No pref hides Tasks without Calendar; see
+// docs/MAIL_MODEL_CORRECTION.md.
 user_pref("mail.chat.enabled", false);
 // Loads the unsigned, OceanMail-shipped extension through the profile's
 // extension proxy file.

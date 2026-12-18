@@ -1624,7 +1624,7 @@ function buildAccount(doc, foldersByUri, key, email) {
     [folders.inbox, folders.sent].find((f) => f.getFlag(flag)) || null;
   const account = {
     key,
-    incomingServer: { key: serverKey, prettyName: email, rootFolder: folders.root },
+    incomingServer: { key: serverKey, username: key, prettyName: email, rootFolder: folders.root },
     defaultIdentity: { email, fullName: key }
   };
   return { account, serverRow, folders };
@@ -1662,7 +1662,7 @@ function loadMailFoldersExperiment() {
   folderTree.appendChild(gmail.serverRow);
   folderTree.appendChild(ship.serverRow);
 
-  const columns = { added: [], removed: [], refreshed: [] };
+  const columns = { added: [], removed: [], refreshed: [], defs: {} };
   const xul = new Map();
   const paneWindow = { folderPane: { hideLocalFolders: false } };
   const MailServices = {
@@ -1678,7 +1678,7 @@ function loadMailFoldersExperiment() {
     "resource:///modules/MailServices.sys.mjs": { MailServices },
     "resource:///modules/MailE10SUtils.sys.mjs": { MailE10SUtils: { loadURI() {} } },
     "chrome://messenger/content/ThreadPaneColumns.mjs": { ThreadPaneColumns: {
-      addCustomColumn: (id) => columns.added.push(id),
+      addCustomColumn: (id, def) => { columns.added.push(id); columns.defs[id] = def; },
       refreshCustomColumn: (id) => columns.refreshed.push(id),
       removeCustomColumn: (id) => columns.removed.push(id)
     } }
@@ -1803,6 +1803,36 @@ test("Experiment onShutdown (disable, reload, uninstall) removes every listener 
   assert.equal(liveListeners(reload.doc).filter((l) => l.node === reload.folderTree).length, 1, "one select listener after a reload");
   assert.equal(reload.doc.querySelectorAll("[data-oceanmail-pseudo]").length, 1, "one Available row after a reload");
   assert.deepEqual(reload.columns.added, ["oceanmailStatus", "oceanmailStatus"], "column registered again after a reload");
+});
+
+// #247 (from #13): the native Sent column reads only the map it was given,
+// only for the given accounts, and nothing survives a shutdown.
+test("Experiment Sent column: only the given account's own status, and nothing after shutdown", async () => {
+  const { api, experiment, ship, gmail, columns } = loadMailFoldersExperiment();
+  const header = (account, messageId) => ({
+    messageId,
+    folder: Object.assign(Object.create(account.folders.sent), { server: { key: account.account.incomingServer.key } })
+  });
+  const status = {
+    ship: { "m1@ship.test": "Queued at Station" },
+    // Status listed under a login that is not an OceanMail account here.
+    someone: { "m2@gmail.example": "Left local queue — downstream unconfirmed" }
+  };
+  await api.syncFolders([ship.account.key], {}, status);
+  const text = (h) => columns.defs.oceanmailStatus.textCallback(h);
+  assert.equal(text(header(ship, "<m1@ship.test>")), "Queued at Station");
+  assert.equal(text(header(ship, "m2@gmail.example")), "Not reported by the Station", "another login's rows are never used");
+  assert.equal(text(header(gmail, "m2@gmail.example")), "", "an unrelated account's Sent stays blank");
+  // A later sync without a status map drops the old one: no older read is kept.
+  await api.syncFolders([ship.account.key], {});
+  assert.equal(text(header(ship, "m1@ship.test")), "Status unavailable — no Station message correlation");
+
+  await api.syncFolders([ship.account.key], {}, status);
+  const heldCallback = columns.defs.oceanmailStatus.textCallback;
+  experiment.onShutdown(false); // disable, reload or uninstall
+  assert.deepEqual(columns.removed, ["oceanmailStatus"]);
+  // A callback Thunderbird still holds after disable/reload/uninstall shows nothing.
+  assert.equal(heldCallback(header(ship, "m1@ship.test")), "");
 });
 
 test("Experiment onShutdown on application quit leaves the UI alone (Thunderbird is closing anyway)", async () => {

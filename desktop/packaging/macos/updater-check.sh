@@ -25,6 +25,10 @@ REL="https://ftp.mozilla.org/pub/thunderbird/releases"
 MAR_NAME="thunderbird-$FROM-$TO.partial.mar"
 
 W="$(mktemp -d /tmp/om-update.XXXXXX)"
+# Mozilla downloads retry transient failures (timeouts, 408/429/5xx, refused
+# connections) but not a 404 (desktop #238). Checksum files go to a file, not
+# a pipe, so a retried transfer starts the file over.
+fetch() { curl -fsSL --retry 3 --retry-delay 5 --retry-connrefused "$@"; }
 COPY="$W/OceanMail Desktop.app"
 TB="$COPY/Contents/Resources/Thunderbird.app"
 DIST="$TB/Contents/Resources/distribution"
@@ -33,8 +37,9 @@ ditto "$APP" "$COPY"
 ditto "$DIST" "$W/distribution.before"
 
 # Mozilla's older Thunderbird.app, checked against its release's SHA256SUMS.
-curl -fsSL -o "$W/old.dmg" "$REL/$FROM/mac/en-US/Thunderbird%20$FROM.dmg"
-want="$(curl -fsSL "$REL/$FROM/SHA256SUMS" | grep -E "^[0-9a-f]{64} +mac/en-US/Thunderbird ${FROM//./\\.}\.dmg$" | awk '{print $1}' || true)"
+fetch -o "$W/old.dmg" "$REL/$FROM/mac/en-US/Thunderbird%20$FROM.dmg"
+fetch -o "$W/SHA256SUMS" "$REL/$FROM/SHA256SUMS"
+want="$(grep -E "^[0-9a-f]{64} +mac/en-US/Thunderbird ${FROM//./\\.}\.dmg$" "$W/SHA256SUMS" | awk '{print $1}' || true)"
 got="$(shasum -a 256 "$W/old.dmg" | awk '{print $1}')"
 if [ -z "$want" ] || [ "$want" != "$got" ]; then
   echo "::error::Thunderbird $FROM dmg sha256 $got does not match Mozilla's SHA256SUMS (${want:-no line})"; exit 1
@@ -51,8 +56,9 @@ before="$(version)"
 echo "Before: Thunderbird $before in $TB"
 
 # Mozilla's signed partial MAR, checked against the target release's SHA512SUMS.
-curl -fsSL -o "$W/partial.mar" "$REL/$TO/update/mac/en-US/$MAR_NAME"
-want="$(curl -fsSL "$REL/$TO/SHA512SUMS" | grep -E "^[0-9a-f]{128} +update/mac/en-US/${MAR_NAME//./\\.}$" | awk '{print $1}' || true)"
+fetch -o "$W/partial.mar" "$REL/$TO/update/mac/en-US/$MAR_NAME"
+fetch -o "$W/SHA512SUMS" "$REL/$TO/SHA512SUMS"
+want="$(grep -E "^[0-9a-f]{128} +update/mac/en-US/${MAR_NAME//./\\.}$" "$W/SHA512SUMS" | awk '{print $1}' || true)"
 got="$(shasum -a 512 "$W/partial.mar" | awk '{print $1}')"
 if [ -z "$want" ] || [ "$want" != "$got" ]; then
   echo "::error::$MAR_NAME sha512 does not match Mozilla's SHA512SUMS (${want:-no line})"; exit 1

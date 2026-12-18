@@ -211,3 +211,23 @@ test("macOS updater check touches only a temp copy and checks Mozilla's checksum
   assert.doesNotMatch(own, /continue-on-error/);
   assert.match(step, /packaging\/macos\/updater-check\.sh "\/tmp\/om-upd\/OceanMail Desktop\/OceanMail Desktop\.app"/);
 });
+
+// desktop #238: the gating checks retry Mozilla's server on transient
+// failures (timeouts, 408/429/5xx, refused connections) but not on a 404,
+// and download checksum files to a file so a retry starts the file over.
+test("packaging CI retries Mozilla downloads in the gating checks", () => {
+  const RETRY = "--retry 3 --retry-delay 5 --retry-connrefused";
+  const code = read("./macos/updater-check.sh").replace(/^\s*#.*$/gm, "");
+  assert.ok(code.includes(`fetch() { curl -fsSL ${RETRY} "$@"; }`));
+  assert.equal((code.match(/\bcurl\b/g) || []).length, 1, "every download goes through fetch()");
+  assert.equal((code.match(/^fetch -o /gm) || []).length, 4);
+  assert.doesNotMatch(code, /--retry-all-errors/, "a 404 still fails at once");
+  assert.doesNotMatch(code, /\|\s*grep/, "no download is piped into grep");
+  const workflow = read("../../.github/workflows/desktop-packages.yml");
+  const sums = workflow.split("\n").filter((l) => l.includes("ftp.mozilla.org/pub/thunderbird/releases/153.9.0esr/SHA256SUMS"));
+  assert.equal(sums.length, 2, "the macOS pin step and the Windows checksum step");
+  for (const line of sums) {
+    assert.ok(line.includes(`curl -fsSL ${RETRY} -o "$RUNNER_TEMP/SHA256SUMS"`), line);
+    assert.doesNotMatch(line, /\|/);
+  }
+});

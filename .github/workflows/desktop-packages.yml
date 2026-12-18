@@ -497,17 +497,23 @@ jobs:
             Get-ChildItem -Recurse $omAppData | Select-Object -First 40 | ForEach-Object { $_.FullName }
           } else { Write-Output "(not created)" }
           # The checks above also pass if Gecko wrote nowhere at all, so the
-          # relocation is shown by the marker Gecko writes in its roaming
-          # app-data folder: the Glean crash-ping database (desktop #27; seen
-          # in CI at 281f77c). %LOCALAPPDATA% is not evidence: the launcher
+          # relocation is shown by the folders Gecko creates in its roaming
+          # app-data folder: `Crash Reports` and `Pending Pings` (desktop
+          # #27). Neither the launcher nor the installer creates anything
+          # under %APPDATA%. The Glean database (Crash Reports\glean\db\
+          # data.safe.bin) is noted when present but not required: the forced
+          # stop above can come before Glean flushes it (desktop #252, seen
+          # on #249 at 3015578). %LOCALAPPDATA% is not evidence: the launcher
           # keeps the mail profile there.
           $omFiles = @(if (Test-Path $omAppData) { Get-ChildItem -Recurse -File $omAppData | ForEach-Object { $_.FullName.Substring($omAppData.Length + 1) } | Sort-Object })
           Write-Output ("::notice title=Windows Gecko app data (desktop #27)::" + (($omFiles | Select-Object -First 20) -join ' '))
-          if (-not (Test-Path -PathType Leaf (Join-Path $omAppData "Crash Reports\glean\db\data.safe.bin"))) {
-            Write-Output "::error::Gecko's marker %APPDATA%\OceanMail\Desktop\Crash Reports\glean\db\data.safe.bin is missing, so the app-data relocation is not shown (desktop #27)"
-            throw "Gecko app-data marker missing under %APPDATA%\OceanMail\Desktop"
+          $missing = @(foreach ($d in @("Crash Reports", "Pending Pings")) { if (-not (Test-Path -PathType Container (Join-Path $omAppData $d))) { $d } })
+          if ($missing.Count -gt 0) {
+            Write-Output ("::error::Gecko's folders missing under %APPDATA%\OceanMail\Desktop: " + ($missing -join ', ') + ", so the app-data relocation is not shown (desktop #27)")
+            throw "Gecko app-data folders missing under %APPDATA%\OceanMail\Desktop"
           }
-          Write-Output "PASS Gecko wrote its app data under %APPDATA%\OceanMail\Desktop (Crash Reports\glean\db\data.safe.bin)"
+          $glean = Test-Path -PathType Leaf (Join-Path $omAppData "Crash Reports\glean\db\data.safe.bin")
+          Write-Output ("PASS Gecko wrote its app data under %APPDATA%\OceanMail\Desktop (Crash Reports, Pending Pings; Glean database " + $(if ($glean) { "present" } else { "not flushed yet" }) + ")")
           Write-Output "OceanMail local folder %LOCALAPPDATA%\OceanMail\Desktop (Profile is the mail profile):"
           Get-ChildItem (Join-Path $env:LOCALAPPDATA "OceanMail\Desktop") | ForEach-Object { $_.FullName }
           Start-Process -FilePath "$inst\Uninstall OceanMail Desktop.exe" -ArgumentList "/S" -Wait

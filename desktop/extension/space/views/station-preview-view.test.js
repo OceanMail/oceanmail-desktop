@@ -10,8 +10,8 @@ import {
   itemStateText,
   stepLabel
 } from "./station-preview-view.js";
-import { parseEvidenceTrail } from "../../station/status-parse.js";
-import { trailFixture, spoolOnlyTrailFixture } from "../fixtures/station-status-fixtures.js";
+import { parseEvidenceTrail, TRAIL_STEP_RECORD_MAX } from "../../station/status-parse.js";
+import { stepRecord, trailFixture, spoolOnlyTrailFixture } from "../fixtures/station-status-fixtures.js";
 import { TRAIL_STEP_LABELS } from "./link-status-format.js";
 import {
   STATION_TRAIL_STEPS,
@@ -246,6 +246,18 @@ test("evidence screen takes trails validated by parseEvidenceTrail, including sp
   assert.match(t, /In the Station mail queue now\nNot recorded/);
   assert.match(t, /Only the Station's OCP link records matched/);
   assert.equal(all(root).filter((n) => n.tag === "li").length, STATION_OCP_STEPS.length);
+});
+
+test("#265: evidence screen marks a truncated step as partial and still lists every step", () => {
+  const raw = trailFixture({ accepted_into_station_postfix: 100, left_postfix_queue: 200 });
+  raw.steps[2].records = Array.from({ length: TRAIL_STEP_RECORD_MAX + 3 }, (_, i) => stepRecord("accepted_into_station_postfix", 100 + i));
+  const trail = parseEvidenceTrail(raw);
+  const data = { ...sampleData(), trails: [trail] };
+  const root = withDom((r) => mountEvidenceScreen(r, { data, selected: trail.message_id }));
+  const t = text(root);
+  assert.equal((t.match(/Partial: the Station listed/g) || []).length, 1);
+  assert.match(t, new RegExp(`listed ${TRAIL_STEP_RECORD_MAX + 3} records for this step; only the first ${TRAIL_STEP_RECORD_MAX} were read`));
+  assert.equal(all(root).filter((n) => n.tag === "li").length, STATION_TRAIL_STEPS.length);
 });
 
 test("evidence screen uses the same step labels as the text renderer", () => {

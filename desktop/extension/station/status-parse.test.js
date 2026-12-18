@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseAttempts, parseEvidenceTrail, parseLinkSummary, parseOutboundQueueSummary } from "./status-parse.js";
+import { parseAttempts, parseEvidenceTrail, parseLinkSummary, parseOutboundQueueSummary, TRAIL_STEP_RECORD_MAX } from "./status-parse.js";
 import { rawQueueSummary } from "../space/fixtures/link-status-bar-fixtures.js";
 import { linkFixture, spoolOnlyTrailFixture, stepRecord, trailFixture } from "../space/fixtures/station-status-fixtures.js";
 
@@ -234,3 +234,58 @@ test("outbound queue summary: rejects other sources, unknown with a count, and b
   bad({ oldest_item_queued_at_unix: 5, oldest_item_age_seconds: 1 }, 0); // oldest item in an empty queue
   assert.throws(() => parseOutboundQueueSummary(null), { code: "invalid_response" });
 });
+
+// #265: one step with more records than Desktop reads keeps the rest of the trail.
+const many = (step, n, extra = {}) => Array.from({ length: n }, (_, i) => stepRecord(step, 100 + i, extra));
+
+test("#265: a step over the record cap is truncated and marked; the other steps stay", () => {
+  const t = trailFixture({ ocp_custody_given: 10, accepted_into_station_postfix: 20, left_postfix_queue: 30 });
+  t.steps[0].records = many("ocp_custody_given", TRAIL_STEP_RECORD_MAX + 5);
+  const trail = parseEvidenceTrail(t);
+  const big = at(trail, "ocp_custody_given");
+  assert.equal(big.records_truncated, true);
+  assert.equal(big.record_count, TRAIL_STEP_RECORD_MAX + 5);
+  assert.equal(big.ocp_records.length, TRAIL_STEP_RECORD_MAX);
+  assert.equal(big.recorded, true);
+  assert.equal(at(trail, "accepted_into_station_postfix").recorded, true);
+  assert.equal(at(trail, "left_postfix_queue").recorded, true);
+  assert.equal(at(trail, "accepted_into_station_postfix").records_truncated, false);
+  assert.equal(trail.strongest_recorded_step, "left_postfix_queue");
+});
+
+test("#265: at the cap nothing is truncated; one over is", () => {
+  for (const [n, cut] of [[TRAIL_STEP_RECORD_MAX, false], [TRAIL_STEP_RECORD_MAX + 1, true]]) {
+    const t = trailFixture({ accepted_into_station_postfix: 20 });
+    t.steps[2].records = many("accepted_into_station_postfix", n);
+    const step = at(parseEvidenceTrail(t), "accepted_into_station_postfix");
+    assert.equal(step.records_truncated, cut, `n ${n}`);
+    assert.equal(step.record_count, n);
+  }
+});
+
+test("#265: a truncated step's filling record may be past the cap; read records are still checked", () => {
+  // Recorded, but the first 1,000 custody records are refusals: the stored one was left out.
+  let t = trailFixture({ ocp_custody_given: 10 });
+  t.steps[0].records = [...many("ocp_custody_given", TRAIL_STEP_RECORD_MAX, { status: 1 }), stepRecord("ocp_custody_given", 10)];
+  assert.equal(at(parseEvidenceTrail(t), "ocp_custody_given").recorded, true);
+  // Not truncated, same refusals only: still rejected.
+  t = trailFixture({ ocp_custody_given: 10 });
+  t.steps[0].records = many("ocp_custody_given", 3, { status: 1 });
+  rejects(t);
+  // Unrecorded but a read record fills it: still rejected when truncated.
+  t = trailFixture({ accepted_into_station_postfix: 20 });
+  t.steps[0].records = many("ocp_custody_given", TRAIL_STEP_RECORD_MAX + 1);
+  rejects(t);
+  // A bad record inside the cap still rejects the trail.
+  t = trailFixture({ ocp_custody_given: 10 });
+  t.steps[0].records = many("ocp_custody_given", TRAIL_STEP_RECORD_MAX + 1);
+  t.steps[0].records[3].joined_by = "subject";
+  rejects(t);
+  // left_postfix_queue: the departure row may be past the cap.
+  t = trailFixture({ left_postfix_queue: 20 });
+  t.steps[3].records = [...many("left_postfix_queue", TRAIL_STEP_RECORD_MAX, { event_type: "reappeared" }), stepRecord("left_postfix_queue", 20)];
+  assert.equal(at(parseEvidenceTrail(t), "left_postfix_queue").records_truncated, true);
+  // records not a list still rejects.
+  t = trailFixture({}); t.steps[2].records = "x"; rejects(t);
+});
+

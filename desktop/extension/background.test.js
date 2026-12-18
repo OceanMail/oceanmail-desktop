@@ -1034,6 +1034,45 @@ test("Compose estimate: an OceanMail account's compose shows an approximate byte
   assert.equal(Number(state.badges.at(-1).text.slice(1, -1)) - before, 6);
 });
 
+test("#264: a failed title update is retried on the next refresh, and the badge it skipped is set then", async () => {
+  const state = installEstimateMock({ identityAccountId: "acct-ship@station.test", body: "Hello" });
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+  const setTitle = globalThis.browser.composeAction.setTitle;
+  let failNext = true;
+  globalThis.browser.composeAction.setTitle = async (arg) => {
+    if (failNext) {
+      failNext = false;
+      throw new Error("injected title failure");
+    }
+    return setTitle(arg);
+  };
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    await state.listeners.stateChanged({ id: 7 });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  } finally {
+    console.error = quiet;
+  }
+  assert.equal(state.titles.length, 0, "the injected failure set no title");
+  assert.equal(state.badges.length, 0, "the badge after the failed title was skipped");
+  const icons = state.icons.length;
+
+  // Same compose state: the next refresh retries the title and sets the badge.
+  await state.listeners.stateChanged({ id: 7 });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.match(state.titles.at(-1).title, /^Mark Important\nSize estimate/);
+  assert.match(state.badges.at(-1).text, /^≈\d+B$/);
+  assert.equal(state.icons.length, icons, "the icon that was set is not set again");
+
+  // Nothing changed after that: no more toolbar calls.
+  const counts = [state.icons.length, state.titles.length, state.badges.length];
+  await state.listeners.stateChanged({ id: 7 });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual([state.icons.length, state.titles.length, state.badges.length], counts);
+});
+
 test("Compose estimate: another account's compose gets no badge and the plain Important title", async () => {
   const state = installEstimateMock({ identityAccountId: "acct-gmail", body: "Hello" });
   const mod = await freshImport();

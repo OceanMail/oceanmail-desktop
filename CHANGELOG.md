@@ -63,6 +63,7 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 
 ### Fixed
 
+- Sent column: when an account's Station list is full (500 messages), a Sent message it leaves out reads "Not checked — the Station lists only its newest 500 messages" instead of "Not reported by the Station" (#269).
 - Compose size estimate: an HTML message now counts its HTML part (UTF-8, CRLF) plus a multipart/alternative allowance next to the plain-text part, so more markup with the same text raises the estimate (#263).
 - Evidence trail: a step with more than 1,000 records no longer makes Desktop reject the whole trail. Desktop reads the first 1,000 of that step, marks the step as partial in the Station page and the evidence screen, and keeps the other steps (#265).
 - Compose toolbar: a failed title, icon or badge update is no longer recorded as shown, so the next refresh sets it again instead of leaving a stale tooltip and no size badge; the failure is logged instead of escaping the compose event (#264).

@@ -205,7 +205,10 @@ Tests: `packaging/make-update-xml.test.js`, against
   carrying `OceanMail.Desktop` (a process-level ID alone cannot be read
   from another process, so CI does not accept it). The `windows-smoke`
   notice lists each window's ID and relaunch icon. Not yet checked by eye:
-  which icon the grouped taskbar button shows.
+  which icon the grouped taskbar button shows. `windows-smoke` saves a
+  full-resolution crop of the taskbar, taken while OceanMail runs, as
+  `oceanmail-taskbar.png` in the `screenshot-windows` artifact for that
+  check (desktop #274).
 - No System Integration ("Set as Default") dialog on Windows either
   (desktop #240): `windows-smoke` checks that the profile's `user.js` has
   `mail.winsearch.firstRunDone` and that the bundled `messenger.js` still

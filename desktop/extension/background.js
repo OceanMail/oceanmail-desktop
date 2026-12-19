@@ -865,6 +865,8 @@ async function composeSizeEstimate(tabId, details) {
     cc: details.cc,
     subject: details.subject,
     body: details.plainTextBody ?? "",
+    // An HTML message also carries its HTML part (#263).
+    htmlBody: details.isPlainText === false ? details.body ?? "" : "",
     attachments: attachments.map((attachment) => ({ name: attachment.name, size: attachment.size || 0 }))
   });
 }

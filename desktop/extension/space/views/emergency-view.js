@@ -137,6 +137,9 @@ export function mountEmergencyView(container) {
     draftText.style.width = "100%";
     draftText.style.minHeight = "10em";
     draftText.readOnly = true;
+    // Named for screen readers (#275); the hint above says what it is for.
+    draftText.setAttribute("aria-label", "Emergency message draft (local only, not sent)");
+    draftText.setAttribute("aria-describedby", hint.id);
     draftText.hidden = !template;
     if (template) draftText.value = draftBody(template);
 

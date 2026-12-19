@@ -550,6 +550,22 @@ jobs:
           $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
           [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
           $bmp.Save("$env:RUNNER_TEMP\oceanmail-windows.png")
+          # Taskbar crop at full resolution (desktop #274, #126): the strip of
+          # the screen outside the work area, taken while OceanMail runs, so
+          # the grouped button's icon can be checked by eye. CI does not judge
+          # the icon.
+          $work = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+          $bar = $null
+          if ($work.Bottom -lt $bounds.Bottom) { $bar = New-Object System.Drawing.Rectangle $bounds.Left, $work.Bottom, $bounds.Width, ($bounds.Bottom - $work.Bottom) }
+          elseif ($work.Top -gt $bounds.Top) { $bar = New-Object System.Drawing.Rectangle $bounds.Left, $bounds.Top, $bounds.Width, ($work.Top - $bounds.Top) }
+          elseif ($work.Left -gt $bounds.Left) { $bar = New-Object System.Drawing.Rectangle $bounds.Left, $bounds.Top, ($work.Left - $bounds.Left), $bounds.Height }
+          elseif ($work.Right -lt $bounds.Right) { $bar = New-Object System.Drawing.Rectangle $work.Right, $bounds.Top, ($bounds.Right - $work.Right), $bounds.Height }
+          if ($bar) {
+            $bmp.Clone($bar, $bmp.PixelFormat).Save("$env:RUNNER_TEMP\oceanmail-taskbar.png")
+            Write-Output "::notice title=Windows taskbar crop (desktop #274)::oceanmail-taskbar.png ($($bar.Width)x$($bar.Height) at $($bar.X),$($bar.Y)) in the screenshot-windows artifact; the grouped button's icon is checked by eye, not by CI"
+          } else {
+            Write-Output "::warning title=Windows taskbar crop (desktop #274)::the work area covers the whole screen ($($work.Width)x$($work.Height)), so no taskbar is visible to crop"
+          }
           $small = New-Object System.Drawing.Bitmap $bmp, 960, ([int](960 * $bounds.Height / $bounds.Width))
           $ms = New-Object System.IO.MemoryStream
           $small.Save($ms, [System.Drawing.Imaging.ImageFormat]::Jpeg)
@@ -627,5 +643,6 @@ jobs:
           name: screenshot-windows
           path: |
             ${{ runner.temp }}/oceanmail-windows.png
+            ${{ runner.temp }}/oceanmail-taskbar.png
             ${{ runner.temp }}/oceanmail-installer.png
           if-no-files-found: warn

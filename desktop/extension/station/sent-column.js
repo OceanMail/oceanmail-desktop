@@ -27,9 +27,10 @@ export const SENT_COLUMN_UNAVAILABLE = "Status unavailable — no Station messag
 export const SENT_COLUMN_NOT_REPORTED = "Not reported by the Station";
 
 // Shown instead of "not reported" when the account's read came back full
-// (ACCOUNT_SENT_MAX messages, newest first): a message missing from it may
-// just be older than the list, so it was not checked (#269).
-export const SENT_COLUMN_NOT_CHECKED = `Not checked — older than the Station's newest ${ACCOUNT_SENT_MAX}`;
+// (ACCOUNT_SENT_MAX messages, newest first): the list may be incomplete, so
+// a message missing from it was not checked (#269). It says nothing about
+// why the message is missing (older, sent since the read, or never bound).
+export const SENT_COLUMN_NOT_CHECKED = `Not checked — the Station lists only its newest ${ACCOUNT_SENT_MAX} messages`;
 
 // Key of the text for a message the list leaves out. It is never a
 // Message-ID key: messageIdKey() returns null, never "", for an empty id.

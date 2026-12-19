@@ -652,8 +652,8 @@ function unwireSelectListener(doc) {
  * - no entry for the account (not paired, read refused, unreachable or
  *   invalid): "Status unavailable — no Station message correlation";
  * - entry, but this Message-ID is not in it: the entry's "" key when set
- *   (the account's read was full, so an older message was not checked,
- *   #269), else "Not reported by the Station";
+ *   (the account's read was full and may be incomplete, so the message was
+ *   not checked, #269), else "Not reported by the Station";
  * - otherwise the entry's text, which is the Sent-details view's wording.
  *
  * Status is never derived from the message's subject or any other content

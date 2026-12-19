@@ -93,7 +93,7 @@ test("#269: a full read marks unlisted messages not checked; a shorter read does
   assert.equal(full[mod.SENT_COLUMN_UNLISTED_KEY], mod.SENT_COLUMN_NOT_CHECKED);
   assert.equal(mod.sentColumnText(full, "<old@ship.test>"), mod.SENT_COLUMN_NOT_CHECKED);
   assert.equal(mod.sentColumnText(full, "m1@ship.test"), full["m1@ship.test"]);
-  assert.match(mod.SENT_COLUMN_NOT_CHECKED, new RegExp(`newest ${ACCOUNT_SENT_MAX}$`));
+  assert.match(mod.SENT_COLUMN_NOT_CHECKED, new RegExp(`lists only its newest ${ACCOUNT_SENT_MAX} messages$`));
   const short = mod.sentColumnStatusForAccount(read(ACCOUNT_SENT_MAX - 1), "ship");
   assert.equal(Object.hasOwn(short, mod.SENT_COLUMN_UNLISTED_KEY), false);
   assert.equal(mod.sentColumnText(short, "<old@ship.test>"), mod.SENT_COLUMN_NOT_REPORTED);

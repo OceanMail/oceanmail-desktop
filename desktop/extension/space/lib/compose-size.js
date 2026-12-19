@@ -138,14 +138,17 @@ function headerLineBytes(name, value) {
  * @property {string|string[]|object[]} [cc]
  * @property {string} [subject]
  * @property {string} [body] - plain-text body (or the plain-text part of an HTML message)
- * @property {string} [htmlBody] - HTML source of an HTML message, sent next to
- *   the plain-text part (multipart/alternative); empty for a plain-text message
+ * @property {string} [htmlBody] - HTML source of an HTML message; empty for a plain-text message
+ * @property {string} [deliveryFormat] - Thunderbird's delivery format for an HTML
+ *   message (#278): "plaintext" sends only the plain-text part, "html" only the
+ *   HTML part, and "both", "auto" or none counts both (multipart/alternative),
+ *   since "auto" decides at send time and counting both errs high
  * @property {{name?: string, size: number}[]} [attachments]
  */
 
 /**
  * @typedef {object} ComposeSizeEstimate
- * @property {number} bodyBytes - UTF-8 bytes of the body alone
+ * @property {number} bodyBytes - UTF-8 bytes of the plain-text part; 0 when only HTML is sent
  * @property {number} bodyCharacters - characters typed in the body, for comparison only
  * @property {number} htmlBytes - UTF-8 bytes of the HTML part plus its multipart allowance; 0 for plain text
  * @property {number} headerBytes
@@ -167,9 +170,14 @@ function headerLineBytes(name, value) {
  */
 export function estimateComposeSize(input, { rateBytesPerSecond = NOMINAL_RATE_BYTES_PER_SECOND } = {}) {
   const body = input.body || "";
-  const bodyBytes = encodedBodyBytes(body);
   const html = input.htmlBody || "";
-  const htmlBytes = html ? encodedBodyBytes(html) + HTML_ALTERNATIVE_OVERHEAD_BYTES : 0;
+  const format = input.deliveryFormat;
+  const sendsHtml = Boolean(html) && format !== "plaintext";
+  const sendsPlain = !html || format !== "html";
+  const bodyBytes = sendsPlain ? encodedBodyBytes(body) : 0;
+  const htmlBytes = sendsHtml
+    ? encodedBodyBytes(html) + (sendsPlain ? HTML_ALTERNATIVE_OVERHEAD_BYTES : 0)
+    : 0;
   const headerBytes =
     FIXED_HEADER_BYTES +
     headerLineBytes("From", input.from) +

@@ -1092,6 +1092,26 @@ test("#263: an HTML compose counts its HTML part, and more markup with the same 
   assert.ok(await badge() < before);
 });
 
+test("#278: changing the delivery format of an HTML compose changes the badge", async () => {
+  const state = installEstimateMock({ identityAccountId: "acct-ship@station.test", body: "Hello" });
+  state.details.isPlainText = false;
+  state.details.body = "<p>Hello</p>";
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+  const badge = async (format) => {
+    state.details.deliveryFormat = format;
+    await state.listeners.stateChanged({ id: 7 });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return Number(state.badges.at(-1).text.slice(1, -1));
+  };
+  const both = await badge("both");
+  assert.equal(await badge("auto"), both);
+  const plain = await badge("plaintext");
+  const html = await badge("html");
+  assert.ok(plain < both && html < both, `plaintext ${plain}, html ${html}, both ${both}`);
+  assert.equal(html - plain, "<p>Hello</p>".length - "Hello".length);
+});
+
 test("Compose estimate: another account's compose gets no badge and the plain Important title", async () => {
   const state = installEstimateMock({ identityAccountId: "acct-gmail", body: "Hello" });
   const mod = await freshImport();

@@ -64,6 +64,7 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 ### Fixed
 
 - Emergency: the local draft text box now has an accessible name and points to its hint, so a screen reader no longer announces an unnamed text area (#275).
+- Compose size estimate: an HTML message follows Thunderbird's delivery format. "Plain text only" counts only the plain-text part, "HTML only" only the HTML part, and "both" or "auto" both parts as before (#278).
 - Sent column: when an account's Station list is full (500 messages), a Sent message it leaves out reads "Not checked — the Station lists only its newest 500 messages" instead of "Not reported by the Station" (#269).
 - Compose size estimate: an HTML message now counts its HTML part (UTF-8, CRLF) plus a multipart/alternative allowance next to the plain-text part, so more markup with the same text raises the estimate (#263).
 - Evidence trail: a step with more than 1,000 records no longer makes Desktop reject the whole trail. Desktop reads the first 1,000 of that step, marks the step as partial in the Station page and the evidence screen, and keeps the other steps (#265).

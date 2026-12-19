@@ -119,3 +119,22 @@ test("#263: an HTML message counts its HTML part; growing markup grows the estim
   assert.equal(estimateComposeSize({ body, htmlBody: "<p>⛵</p>\n" }).htmlBytes, 3 + 3 + 4 + 2 + HTML_ALTERNATIVE_OVERHEAD_BYTES);
 });
 
+test("#278: the delivery format decides which parts of an HTML message count", () => {
+  const body = "Hello there";
+  const html = "<p>Hello <b>there</b></p>";
+  const plainOnly = estimateComposeSize({ body });
+  const both = estimateComposeSize({ body, htmlBody: html });
+  for (const format of ["both", "auto", undefined]) {
+    assert.deepEqual(estimateComposeSize({ body, htmlBody: html, deliveryFormat: format }), both, `format ${format}`);
+  }
+  const asPlain = estimateComposeSize({ body, htmlBody: html, deliveryFormat: "plaintext" });
+  assert.equal(asPlain.htmlBytes, 0);
+  assert.equal(asPlain.totalBytes, plainOnly.totalBytes);
+  const asHtml = estimateComposeSize({ body, htmlBody: html, deliveryFormat: "html" });
+  assert.equal(asHtml.bodyBytes, 0);
+  assert.equal(asHtml.htmlBytes, encodedBodyBytes(html), "no multipart/alternative allowance for one part");
+  assert.equal(asHtml.totalBytes, plainOnly.headerBytes + encodedBodyBytes(html));
+  // A plain-text message ignores the format.
+  assert.deepEqual(estimateComposeSize({ body, deliveryFormat: "html" }), plainOnly);
+});
+

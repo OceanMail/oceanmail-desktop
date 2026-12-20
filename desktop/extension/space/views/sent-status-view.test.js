@@ -5,15 +5,17 @@ import { getSentStatusFixturesForAccount } from "../fixtures/sent-status-fixture
 import { formatTimestamp } from "../lib/freshness.js";
 import { mapStationHistoryEntryToRow } from "../models/sent-status-model.js";
 import { ACCOUNT_SENT_MAX } from "../../station/status-parse.js";
+import { descendants, elementRefusingMarkup, installDocument, textParts } from "./test-support/fake-dom.js";
 
 // Minimal DOM test double (same approach as available-view.test.js). It
 // verifies control state and the truthful/account-privacy guarantees this view
 // was explicitly corrected to make in PR #7 review (see sent-status-view.js's
 // header) — NOT Thunderbird layout, focus, screenshots or live product QA.
 //
-// The stub has no `innerHTML` at all (#113): the view builds every node with
-// createElement and textContent, so a markup-bearing account name or row
-// string can be checked to stay text without a real HTML parser.
+// It uses the shared fake DOM (test-support/fake-dom.js, #288), where writing
+// innerHTML throws (#113): the view builds every node with createElement and
+// textContent, so a markup-bearing account name or row string can be checked
+// to stay text.
 const originalDocument = globalThis.document;
 const originalFetch = globalThis.fetch;
 afterEach(() => {
@@ -21,39 +23,17 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
-class Element {
-  constructor(tag) {
-    this.tag = tag;
-    this.children = [];
-    this.style = {};
-    this.attributes = {};
-    this.listeners = {};
-    this.textContent = "";
-  }
-  appendChild(child) {
-    this.children.push(child);
-    return child;
-  }
-  replaceChildren(...children) {
-    this.children = children;
-  }
-  setAttribute(key, value) {
-    this.attributes[key] = value;
-  }
-  addEventListener(name, fn) {
-    this.listeners[name] = fn;
-  }
-  // Only "#id" selectors, matched against ids set with setAttribute.
-  querySelector(selector) {
-    return descendants(this).find((node) => "#" + node.attributes?.id === selector);
-  }
-}
-function descendants(element) {
-  return (element.children ?? []).flatMap((child) => [child, ...descendants(child)]);
-}
-// Text a reader would get: every node's own text, in document order.
+const Element = elementRefusingMarkup("the Sent status view must not write innerHTML (#113)");
+
+// Text a reader would get: every text node, in document order.
 function allText(element) {
-  return descendants(element).map((node) => node.textContent).join(" ");
+  return textParts(element).join(" ");
+}
+
+// A Subject cell's own subject text: its first text node. A demo row's cell
+// goes on with " " and a "demo data" badge.
+function subjectOf(cell) {
+  return cell?.firstChild?.textContent;
 }
 
 // Fail loudly if the view ever performs ANY network I/O. The whole point of the
@@ -62,10 +42,7 @@ function allText(element) {
 // per-account filter and would leak every other user's traffic metadata).
 function installFetchTripwire() {
   const calls = [];
-  globalThis.document = {
-    createElement: (tag) => new Element(tag),
-    createTextNode: (text) => ({ tag: "#text", textContent: text, children: [] })
-  };
+  installDocument(Element);
   globalThis.fetch = async (...args) => {
     calls.push(args);
     throw new Error(`sent-status view must not perform network I/O; attempted fetch(${args[0]})`);
@@ -193,7 +170,7 @@ for (const [email, expectedRows] of Object.entries(EXPECTED_STATE_BADGES)) {
     assert.equal(rows.length, expectedRows.length, "rendered rows must match the expected fixture rows");
 
     for (const [subject, expectedBadge] of expectedRows) {
-      const matches = rows.filter((row) => row.children[subjectColumn]?.textContent === subject);
+      const matches = rows.filter((row) => subjectOf(row.children[subjectColumn]) === subject);
       assert.equal(matches.length, 1, `expected exactly one row with subject "${subject}"`);
 
       const stateCell = matches[0].children[stateColumn];
@@ -290,7 +267,7 @@ async function renderedRows(email) {
   const rows = container.querySelector("#sent-status-tbody").children;
   // The Subject cell's own text is the subject; the Demo badge is a child.
   const bySubject = (subject) => {
-    const matches = rows.filter((row) => row.children[columns.subject]?.textContent === subject);
+    const matches = rows.filter((row) => subjectOf(row.children[columns.subject]) === subject);
     assert.equal(matches.length, 1, `expected exactly one row with subject "${subject}"`);
     return matches[0];
   };
@@ -475,7 +452,7 @@ function subjects(container) {
   const subjectColumn = columnIndex(container, "Subject");
   return container
     .querySelector("#sent-status-tbody")
-    .children.map((row) => row.children[subjectColumn]?.textContent);
+    .children.map((row) => subjectOf(row.children[subjectColumn]));
 }
 
 test("#99: switching account A to B renders only B's rows", async () => {
@@ -595,10 +572,7 @@ const OTHER_ACCOUNT_TEXT = /stranger|Stranger|obs-other|lab-receipt/;
 // view that read it would get rows to show. Every read is recorded.
 function installAnsweringStation() {
   const reads = [];
-  globalThis.document = {
-    createElement: (tag) => new Element(tag),
-    createTextNode: (text) => ({ tag: "#text", textContent: text, children: [] })
-  };
+  installDocument(Element);
   globalThis.fetch = async (...args) => {
     reads.push(["fetch", String(args[0])]);
     return {

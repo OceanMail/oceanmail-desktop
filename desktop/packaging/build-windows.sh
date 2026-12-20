@@ -57,7 +57,7 @@ mkdir -p "$STAGE/thunderbird/distribution"
 cp "$PKG_DIR/common/policies.json" "$STAGE/thunderbird/distribution/policies.json"
 
 mkdir -p "$STAGE/extension"
-(cd "$DESKTOP_DIR/extension" && find . -type f ! -name '*.test.js' -exec cp --parents {} "$STAGE/extension/" \;)
+(cd "$DESKTOP_DIR/extension" && find . -type f ! -name '*.test.js' ! -path '*/test-support/*' -exec cp --parents {} "$STAGE/extension/" \;)
 cp -r "$PKG_DIR/theme" "$STAGE/theme"
 cp "$PKG_DIR/common/oceanmail-user.js" "$STAGE/"
 cp "$PKG_DIR/windows/oceanmail-app.ini" "$STAGE/"

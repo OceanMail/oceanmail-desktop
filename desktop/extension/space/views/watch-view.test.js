@@ -1,6 +1,7 @@
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { mountWatchView, errorKind, WATCH_ATTEMPT_LIMIT } from "./watch-view.js";
+import { descendants, elementRefusingMarkup, installDocument, textParts } from "./test-support/fake-dom.js";
 
 // Watch reads the Station only through the paired device client (Desktop
 // #81). Any global fetch is a loopback read and fails the test.
@@ -13,39 +14,19 @@ afterEach(() => {
   globalThis.document = originalDocument;
 });
 
-// A minimal DOM: the view builds nodes with createElement, createTextNode,
-// textContent, setAttribute, appendChild and replaceChildren only (#105).
-// Nothing here parses markup, so a view that wrote innerHTML would show no
-// text and fail.
-class Element {
-  constructor(tag) {
-    this.tag = tag;
-    this.className = "";
-    this.textContent = "";
-    this.children = [];
-    this.attributes = {};
-  }
-  get firstChild() { return this.children[0] ?? null; }
-  appendChild(child) { this.children.push(child); return child; }
-  replaceChildren(...children) { this.children = children; }
-  setAttribute(key, value) { this.attributes[key] = String(value); }
-}
+// The shared fake DOM (test-support/fake-dom.js, #288): the view builds
+// nodes with createElement, createTextNode, textContent, setAttribute,
+// appendChild and replaceChildren only (#105), and writing innerHTML throws.
+const Element = elementRefusingMarkup("the Watch view must not write innerHTML (#105)");
 
 function mountPoint() {
-  globalThis.document = {
-    createElement: (tag) => new Element(tag),
-    createTextNode: (text) => ({ nodeType: 3, textContent: String(text) })
-  };
+  installDocument(Element);
   return new Element("section");
 }
 
-function descendants(node) {
-  return (node.children ?? []).flatMap((child) => [child, ...descendants(child)]);
-}
-
-// Text a reader would get: every node's own text, in document order.
+// Text a reader would get: every text node, in document order.
 function allText(node) {
-  return descendants(node).map((child) => child.textContent).join("\n");
+  return textParts(node).join("\n");
 }
 
 function stateOf(container) {
@@ -128,12 +109,12 @@ function codeError(code) {
 test("a render already superseded before it starts writes nothing at all", async () => {
   forbidFetch();
   const container = mountPoint();
-  const current = { nodeType: 3, textContent: "already showing a completed, current render" };
+  const current = document.createTextNode("already showing a completed, current render");
   container.replaceChildren(current);
 
   await mountWatchView(container, () => false, { statusClient: fakeClient() });
 
-  assert.deepEqual(container.children, [current]);
+  assert.deepEqual(container.childNodes, [current]);
 });
 
 test("a render that becomes stale only after its Station reads resolve still shows its own loading state, never stale final content", async () => {
@@ -495,7 +476,8 @@ test("#105: the tiles are in order, each a label then its values", async () => {
   const labels = view.children.map((tile) => {
     assert.equal(tile.className, "watch-tile");
     assert.equal(tile.children[0].className, "watch-tile-label");
-    return tile.children[0].textContent;
+    // The label's own text; a demo tile's label goes on with a "Demo" badge.
+    return tile.children[0].firstChild.textContent;
   });
   assert.deepEqual(labels, [
     "Station",

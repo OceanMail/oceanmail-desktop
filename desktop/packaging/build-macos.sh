@@ -71,7 +71,7 @@ cp "$PKG_DIR/common/policies.json" "$TB_RES/distribution/policies.json"
 python3 "$PKG_DIR/common/distribution.py" "$TB_RES" "$VERSION"
 
 mkdir -p "$RES/extension"
-(cd "$DESKTOP_DIR/extension" && find . -type f ! -name '*.test.js' | while IFS= read -r f; do
+(cd "$DESKTOP_DIR/extension" && find . -type f ! -name '*.test.js' ! -path '*/test-support/*' | while IFS= read -r f; do
     mkdir -p "$RES/extension/$(dirname "$f")"; cp "$f" "$RES/extension/$f"; done)
 cp -R "$PKG_DIR/theme" "$RES/theme"
 cp "$PKG_DIR/common/oceanmail-user.js" "$RES/"

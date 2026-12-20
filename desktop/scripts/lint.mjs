@@ -23,8 +23,9 @@
 // (innerHTML) or other warnings cannot slip in silently. When warnings are
 // removed, run `npm run lint -- --update-baseline` to lower the baseline.
 //
-// Unit-test files (*.test.js) live beside the code under extension/ but are
-// test-only; they are excluded from addon linting.
+// Unit-test files (*.test.js) and their helpers in test-support/ folders live
+// beside the code under extension/ but are test-only; they are excluded from
+// addon linting and from the packages.
 
 import { execFile } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
@@ -47,7 +48,7 @@ try {
   // Windows `npx` is a .cmd shim that execFile cannot start without a shell.
   ({ stdout } = await execFileAsync(
     process.execPath,
-    [WEB_EXT_BIN, "lint", "--source-dir=extension", "--ignore-files=**/*.test.js", "--output=json"],
+    [WEB_EXT_BIN, "lint", "--source-dir=extension", "--ignore-files=**/*.test.js", "--ignore-files=**/test-support/**", "--output=json"],
     { cwd: new URL("..", import.meta.url), maxBuffer: 10 * 1024 * 1024 }
   ));
 } catch (err) {

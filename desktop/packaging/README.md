@@ -97,7 +97,10 @@ Profiles: Linux `~/.local/share/oceanmail-desktop/profile`, Windows
   before `./install.sh`). The package never does this itself.
 - The Dock and menu bar show Thunderbird's name and icon while it runs,
   because the running process is Mozilla's `Thunderbird.app`. The launcher
-  bundle's icon and name apply only in Finder and Launchpad.
+  bundle's icon and name apply only in Finder and Launchpad. The `macos`
+  CI job saves a full-resolution crop of the Dock, taken while OceanMail
+  runs, as `oceanmail-dock.png` in the `screenshot-macos` artifact, so the
+  icon can be checked by eye (desktop #286).
 - Gecko's folders, as observed in CI (macos-15): app data in
   `~/Library/OceanMail Desktop` (`Crash Reports/`, `Pending Pings/`), cache
   in `~/Library/Caches/OceanMail Desktop`; no `~/Library/Thunderbird`.

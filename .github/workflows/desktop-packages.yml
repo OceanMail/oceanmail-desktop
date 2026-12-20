@@ -41,7 +41,7 @@ jobs:
       # nothing here comes from it (desktop #6).
       - run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
-          sudo apt-get update && sudo apt-get install -y librsvg2-bin xvfb imagemagick
+          sudo apt-get update && sudo apt-get install -y librsvg2-bin xvfb imagemagick x11-utils
       - run: packaging/build-linux.sh
         env:
           OCEANMAIL_BUILD: ${{ github.run_number }}
@@ -65,7 +65,32 @@ jobs:
           # own app-data folder is ~/.oceanmail-desktop.
           test -f "$HOME/.local/lib/oceanmail-desktop/oceanmail-app.ini"
           # Screenshot of a real (virtual-display) window for visual review.
-          xvfb-run -a -s "-screen 0 1440x900x24" sh -c '"$HOME/.local/bin/oceanmail-desktop" & sleep 40; import -window root /tmp/oceanmail-linux.png; pkill -f "[o]ceanmail-desktop/thunderbird/" || true' || true
+          # During the same launch, every top-level window's WM_CLASS is
+          # recorded (desktop #291); it is checked below.
+          cat > /tmp/om-wm-class.sh <<'WMEOF'
+          for w in $(xwininfo -root -children | awk '/^ +0x/ {print $1}'); do
+            c=$(xprop -id "$w" WM_CLASS 2>/dev/null | sed -n 's/^WM_CLASS(STRING) = //p')
+            [ -n "$c" ] || continue
+            m=$(xwininfo -id "$w" | awk '/Map State:/ {print $3}')
+            echo "$w $m $c"
+          done
+          WMEOF
+          rm -f /tmp/oceanmail-wm-class.txt
+          xvfb-run -a -s "-screen 0 1440x900x24" sh -c '"$HOME/.local/bin/oceanmail-desktop" & sleep 40; import -window root /tmp/oceanmail-linux.png; sh /tmp/om-wm-class.sh > /tmp/oceanmail-wm-class.txt; pkill -f "[o]ceanmail-desktop/thunderbird/" || true' || true
+          # #291: docks and taskbars group the running window by its WM_CLASS
+          # res_class, which must be OceanMail (the launcher's --class) and
+          # match StartupWMClass in the installed .desktop file.
+          want=$(sed -n 's/^StartupWMClass=//p' "$HOME/.local/share/applications/oceanmail-desktop.desktop")
+          found=$(cat /tmp/oceanmail-wm-class.txt 2>/dev/null || true)
+          echo "::notice title=Linux window class (desktop #291)::StartupWMClass=${want:-missing}; windows (id, map state, instance, class): $(printf '%s' "${found:-none}" | tr '\n' ';')"
+          if [ "$want" != "OceanMail" ]; then
+            echo "::error title=Linux window class (desktop #291)::StartupWMClass in the installed .desktop file is '${want}', not 'OceanMail'"
+            exit 1
+          fi
+          if ! printf '%s\n' "$found" | grep -q ", \"${want}\"\$"; then
+            echo "::error title=Linux window class (desktop #291)::no Thunderbird window has WM_CLASS class '${want}', so docks cannot group it with the OceanMail entry"
+            exit 1
+          fi
           if [ -f /tmp/oceanmail-linux.png ]; then
             echo "SCREENSHOT-BASE64-BEGIN"; convert /tmp/oceanmail-linux.png -resize 960x -quality 70 jpg:- | base64 -w0; echo; echo "SCREENSHOT-BASE64-END"
           fi

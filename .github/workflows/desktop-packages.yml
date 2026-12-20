@@ -271,27 +271,43 @@ jobs:
           "$APP/Contents/MacOS/oceanmail-desktop" &
           sleep 45
           screencapture -x /tmp/oceanmail-macos.png || true
-          # Dock crop at full resolution (desktop #286, #125), from the same
-          # capture taken while OceanMail runs, so the running app's Dock icon
-          # can be checked by eye. CI does not judge the icon. The Dock's
-          # side comes from its own defaults (bottom when unset); the strip
-          # is 12% of the screen on that side.
+          # Dock crop at full resolution (desktop #286, #125), taken while
+          # OceanMail runs, so the running app's Dock icon can be checked by
+          # eye. CI does not judge the icon. The Dock's side comes from its
+          # own defaults (bottom when unset); the strip is 12% of the screen
+          # on that side. `screencapture -R` takes the strip directly (the
+          # sips crop in #290 returned the whole screen on macos-15), and the
+          # result's size is checked before it is reported.
           if [ -f /tmp/oceanmail-macos.png ]; then
             dock_side=$(defaults read com.apple.dock orientation 2>/dev/null || echo bottom)
             dock_hide=$(defaults read com.apple.dock autohide 2>/dev/null || echo 0)
             px_w=$(sips -g pixelWidth /tmp/oceanmail-macos.png | awk '/pixelWidth/ {print $2}')
             px_h=$(sips -g pixelHeight /tmp/oceanmail-macos.png | awk '/pixelHeight/ {print $2}')
+            # -R takes points: the capture's pixel width over the main
+            # display's width in points gives the scale (1 or 2).
+            pt_w=$(osascript -l JavaScript -e 'ObjC.import("AppKit"); $.NSScreen.mainScreen.frame.size.width' 2>/dev/null || echo "$px_w")
+            pt_w=${pt_w%.*}; [ -n "$pt_w" ] && [ "$pt_w" -gt 0 ] || pt_w=$px_w
+            scale=$(( (px_w + pt_w / 2) / pt_w )); [ "$scale" -ge 1 ] || scale=1
+            pw=$((px_w / scale)); ph=$((px_h / scale))
             case "$dock_side" in
-              left) crop_h=$px_h; crop_w=$((px_w * 12 / 100)); off_y=0; off_x=0 ;;
-              right) crop_h=$px_h; crop_w=$((px_w * 12 / 100)); off_y=0; off_x=$((px_w - crop_w)) ;;
-              *) crop_h=$((px_h * 12 / 100)); crop_w=$px_w; off_y=$((px_h - crop_h)); off_x=0 ;;
+              left) crop="0,0,$((pw * 12 / 100)),$ph" ;;
+              right) crop="$((pw - pw * 12 / 100)),0,$((pw * 12 / 100)),$ph" ;;
+              *) crop="0,$((ph - ph * 12 / 100)),$pw,$((ph * 12 / 100))" ;;
             esac
+            rm -f /tmp/oceanmail-dock.png
             if [ "$dock_hide" = "1" ]; then
               echo "::warning title=macOS Dock crop (desktop #286)::the Dock is set to hide, so no Dock is visible to crop"
-            elif sips --cropToHeightWidth "$crop_h" "$crop_w" --cropOffset "$off_y" "$off_x" /tmp/oceanmail-macos.png --out /tmp/oceanmail-dock.png > /dev/null 2>&1 && [ -s /tmp/oceanmail-dock.png ]; then
-              echo "::notice title=macOS Dock crop (desktop #286)::oceanmail-dock.png (${crop_w}x${crop_h} at ${off_x},${off_y}, Dock on the ${dock_side}) in the screenshot-macos artifact; the running app's icon is checked by eye, not by CI"
+            elif screencapture -x -R"$crop" /tmp/oceanmail-dock.png 2>/dev/null && [ -s /tmp/oceanmail-dock.png ]; then
+              dw=$(sips -g pixelWidth /tmp/oceanmail-dock.png | awk '/pixelWidth/ {print $2}')
+              dh=$(sips -g pixelHeight /tmp/oceanmail-dock.png | awk '/pixelHeight/ {print $2}')
+              if [ "$dw" -lt "$px_w" ] || [ "$dh" -lt "$px_h" ]; then
+                echo "::notice title=macOS Dock crop (desktop #286)::oceanmail-dock.png (${dw}x${dh} px of the ${px_w}x${px_h} screen, region $crop pt, Dock on the ${dock_side}) in the screenshot-macos artifact; the running app's icon is checked by eye, not by CI"
+              else
+                rm -f /tmp/oceanmail-dock.png
+                echo "::warning title=macOS Dock crop (desktop #286)::screencapture -R $crop returned the whole ${dw}x${dh} screen, so no crop was saved"
+              fi
             else
-              echo "::warning title=macOS Dock crop (desktop #286)::could not crop the Dock from the ${px_w}x${px_h} capture"
+              echo "::warning title=macOS Dock crop (desktop #286)::could not capture the Dock region $crop"
             fi
           fi
           pkill -f "[O]ceanMail Desktop.app/Contents/Resources/Thunderbird.app" || true

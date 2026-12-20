@@ -64,6 +64,7 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 
 ### Fixed
 
+- macOS CI: the Dock crop is taken with `screencapture -R` and its size is checked, so `oceanmail-dock.png` is the Dock strip rather than the whole screen, and a failed crop is reported as a warning (#286).
 - Sent column: a message the Station lists more than once with different states reads "Station records disagree — see Sent status" instead of "Not reported by the Station". A Message-ID such as `toString` is no longer mistaken for a duplicate (#280).
 - Emergency: the local draft text box now has an accessible name and points to its hint, so a screen reader no longer announces an unnamed text area (#275).
 - Compose size estimate: an HTML message follows Thunderbird's delivery format. "Plain text only" counts only the plain-text part, "HTML only" only the HTML part, and "both" or "auto" both parts as before (#278).

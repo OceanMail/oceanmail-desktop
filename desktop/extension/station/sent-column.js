@@ -32,6 +32,12 @@ export const SENT_COLUMN_NOT_REPORTED = "Not reported by the Station";
 // why the message is missing (older, sent since the read, or never bound).
 export const SENT_COLUMN_NOT_CHECKED = `Not checked — the Station lists only its newest ${ACCOUNT_SENT_MAX} messages`;
 
+// Shown when the account's read lists this Message-ID more than once with
+// different states (#280). The Station did report it, so it is neither "not
+// reported" nor "not checked"; no one state is picked. The Sent status page
+// shows every row.
+export const SENT_COLUMN_CONFLICTING = "Station records disagree — see Sent status";
+
 // Key of the text for a message the list leaves out. It is never a
 // Message-ID key: messageIdKey() returns null, never "", for an empty id.
 export const SENT_COLUMN_UNLISTED_KEY = "";
@@ -57,8 +63,8 @@ export function messageIdKey(value) {
  * @param {string} login - the account login the read was made for
  * @returns {Object<string, string>|null} Message-ID key to column text, or
  *   null when the read is not this account's (nothing is shown from it).
- *   A Message-ID listed twice with different wording is left out, so an
- *   ambiguous row never picks one. When the read is full, the map also has
+ *   A Message-ID listed twice with different wording reads
+ *   SENT_COLUMN_CONFLICTING, so an ambiguous row never picks one (#280). When the read is full, the map also has
  *   SENT_COLUMN_UNLISTED_KEY with SENT_COLUMN_NOT_CHECKED for every message
  *   it does not list (#269).
  */
@@ -70,10 +76,10 @@ export function sentColumnStatusForAccount(sent, login) {
     const key = messageIdKey(message?.message_id);
     if (!key) continue;
     const text = sentStateLabel(mapAccountSentMessageToRow(message).state);
-    if (key in byId && byId[key] !== text) conflicting.add(key);
+    if (Object.hasOwn(byId, key) && byId[key] !== text) conflicting.add(key);
     byId[key] = text;
   }
-  for (const key of conflicting) delete byId[key];
+  for (const key of conflicting) byId[key] = SENT_COLUMN_CONFLICTING;
   if ((sent.messages || []).length >= ACCOUNT_SENT_MAX) byId[SENT_COLUMN_UNLISTED_KEY] = SENT_COLUMN_NOT_CHECKED;
   return byId;
 }

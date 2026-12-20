@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  SENT_COLUMN_CONFLICTING,
+  SENT_COLUMN_NOT_CHECKED,
   SENT_COLUMN_NOT_REPORTED,
   SENT_COLUMN_UNAVAILABLE,
   messageIdKey,
@@ -54,7 +56,7 @@ test("a read for another account is not used", () => {
   assert.equal(sentColumnStatusForAccount(null, "ship"), null);
 });
 
-test("rows without a usable Message-ID are skipped; an id listed with two states is left out", () => {
+test("rows without a usable Message-ID are skipped; an id listed with two states says the records disagree", () => {
   const status = sentColumnStatusForAccount({
     account_id: "ship",
     messages: [
@@ -66,7 +68,19 @@ test("rows without a usable Message-ID are skipped; an id listed with two states
       row("same@ship.test", { present: true, id: "obs-2" })
     ]
   }, "ship");
-  assert.deepEqual(status, { "same@ship.test": "Queued at Station" });
+  assert.deepEqual(status, { "same@ship.test": "Queued at Station", "dup@ship.test": SENT_COLUMN_CONFLICTING });
+  assert.equal(sentColumnText(status, "<dup@ship.test>"), SENT_COLUMN_CONFLICTING);
+});
+
+test("#280: a conflicting id says the records disagree in a full list too; an id named like an Object method is an ordinary id", async () => {
+  const { ACCOUNT_SENT_MAX } = await import("./status-parse.js");
+  const messages = Array.from({ length: ACCOUNT_SENT_MAX - 2 }, (_, i) => row(`m${i}@ship.test`));
+  messages.push(row("dup@ship.test", { present: true }), row("dup@ship.test", { step: "left_postfix_queue" }));
+  const full = sentColumnStatusForAccount({ account_id: "ship", messages }, "ship");
+  assert.equal(sentColumnText(full, "dup@ship.test"), SENT_COLUMN_CONFLICTING);
+  assert.equal(sentColumnText(full, "older@ship.test"), SENT_COLUMN_NOT_CHECKED);
+  const odd = sentColumnStatusForAccount({ account_id: "ship", messages: [row("toString", { present: true })] }, "ship");
+  assert.deepEqual(odd, { toString: "Queued at Station" });
 });
 
 test("sentColumnText: no read is unavailable, a missing id is not reported", () => {

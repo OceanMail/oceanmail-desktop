@@ -12,49 +12,63 @@ import { Implemented, requestLoopbackPermission } from "../../station/station-cl
 import { formatEvidenceTrail, formatLinkStatus } from "./link-status-format.js";
 import { readWithLastKnown, lastKnownNote } from "../lib/last-known.js";
 
+// The page's fixed structure, built from DOM nodes with text set as text
+// (#284), like the other Space views (#68, #113): no markup is parsed, so
+// nothing put on this page later can become HTML. Ids, labels and order are
+// the ones the handlers below and the tests look up.
+function stationPageNodes() {
+  const el = (tag, attrs = {}, ...children) => {
+    const node = document.createElement(tag);
+    for (const [name, value] of Object.entries(attrs)) {
+      if (name === "class") node.className = value;
+      else node.setAttribute(name, value);
+    }
+    for (const child of children) {
+      node.appendChild(typeof child === "string" ? document.createTextNode(child) : child);
+    }
+    return node;
+  };
+  const result = (id) => el("pre", { id, class: "station-result" }, "Not checked yet.");
+  const button = (id, text) => el("button", { id, class: "btn", type: "button" }, text);
+  const textInput = (label, id, value) => {
+    const input = el("input", { id, type: "text", value });
+    input.value = value;
+    return el("label", {}, `${label} `, input);
+  };
+  return [
+    el("h2", {}, "Radio link"),
+    el("p", { class: "page-lead" }, "What the Station's radio link is doing and its recent connection attempts, as the Station reports them."),
+    el("div", { class: "station-check" }, button("station-link-btn", "Refresh link status")),
+    result("station-link-result"),
+    el("h2", {}, "Message evidence (operators, whole vessel)"),
+    el("p", { class: "page-lead" }, "For a Station operator: what the Station recorded about one message, found by its Message-ID."),
+    el("div", { class: "station-check" },
+      textInput("Message-ID", "station-evidence-mid", ""),
+      button("station-evidence-btn", "Show evidence trail")),
+    result("station-evidence-result"),
+    el("details", { class: "dev-details" },
+      el("summary", {}, "Development: check a Station on this computer"),
+      el("p", { class: "page-lead" },
+        "Calls the health route of an ",
+        el("code", {}, "oceanmail-station"),
+        " running on this computer's loopback address, without pairing. Health is the only route a Station answers " +
+        "without a credential; for anything more, pair this computer above. For development and lab use."),
+      el("div", { class: "station-check" },
+        textInput("Station base URL", "station-base-url", "http://127.0.0.1:8080"),
+        button("station-check-btn", "Check Station connection")),
+      result("station-result"))
+  ];
+}
+
 // `statusClient` is an authenticated Station client exposing link() and
 // messageEvidenceByMessageId(), or a function returning the current one (or
 // null). It comes from ADR-013 device pairing (station/pairing-service.js)
 // or the opt-in Phase 4J laboratory adapter (createLabAuthClient). Without
 // one the panels say so instead of calling unauthenticated or invented
 // routes.
+
 export function mountStationView(container, { statusClient } = {}) {
-  container.innerHTML = `
-    <h2>Radio link</h2>
-    <p class="page-lead">What the Station's radio link is doing and its
-      recent connection attempts, as the Station reports them.</p>
-    <div class="station-check">
-      <button id="station-link-btn" class="btn" type="button">Refresh link status</button>
-    </div>
-    <pre id="station-link-result" class="station-result">Not checked yet.</pre>
-    <h2>Message evidence (operators, whole vessel)</h2>
-    <p class="page-lead">For a Station operator: what the Station recorded
-      about one message, found by its Message-ID.</p>
-    <div class="station-check">
-      <label>
-        Message-ID
-        <input id="station-evidence-mid" type="text" value="" />
-      </label>
-      <button id="station-evidence-btn" class="btn" type="button">Show evidence trail</button>
-    </div>
-    <pre id="station-evidence-result" class="station-result">Not checked yet.</pre>
-    <details class="dev-details">
-      <summary>Development: check a Station on this computer</summary>
-      <p class="page-lead">Calls the health route of an
-        <code>oceanmail-station</code> running on this computer's loopback
-        address, without pairing. Health is the only route a Station answers
-        without a credential; for anything more, pair this computer above.
-        For development and lab use.</p>
-      <div class="station-check">
-        <label>
-          Station base URL
-          <input id="station-base-url" type="text" value="http://127.0.0.1:8080" />
-        </label>
-        <button id="station-check-btn" class="btn" type="button">Check Station connection</button>
-      </div>
-      <pre id="station-result" class="station-result">Not checked yet.</pre>
-    </details>
-  `;
+  container.replaceChildren(...stationPageNodes());
   const resetLinkPanels = mountLinkPanels(container, statusClient);
 
   const checkBtn = container.querySelector("#station-check-btn");

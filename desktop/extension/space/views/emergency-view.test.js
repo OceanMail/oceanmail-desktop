@@ -1,6 +1,7 @@
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { EMERGENCY_DISCLAIMER, mountEmergencyView } from "./emergency-view.js";
+import { descendants, elementRefusingMarkup, installDocument, textParts } from "./test-support/fake-dom.js";
 
 // Minimal DOM test double (same approach as available-view.test.js) exercises
 // the real view and its event handlers. It verifies control state and the
@@ -19,67 +20,21 @@ afterEach(() => {
 });
 
 // #68: the view builds nodes with createElement, createTextNode, textContent,
-// properties, setAttribute, append and replaceChildren only. Nothing here
-// parses markup, and writing innerHTML throws, so a view that went back to
-// markup would fail every test.
-class Element {
-  constructor(tag) {
-    this.tag = tag;
-    this.id = "";
-    this.className = "";
-    this.children = [];
-    this.style = {};
-    this.attributes = {};
-    this.listeners = {};
-    this.textContent = "";
-  }
-  appendChild(child) {
-    this.children.push(child);
-    return child;
-  }
-  append(...children) {
-    this.children.push(...children);
-  }
-  replaceChildren(...children) {
-    this.children = children;
-  }
-  setAttribute(key, value) {
-    this.attributes[key] = String(value);
-  }
-  addEventListener(name, fn) {
-    this.listeners[name] = fn;
-  }
-  select() {}
-  set innerHTML(_value) {
-    throw new Error("the Emergency view must not write innerHTML (#68)");
-  }
-  // Only "#id" lookups, which is all these tests use.
-  querySelector(selector) {
-    return descendants(this).find((node) => "#" + node.id === selector);
-  }
-}
+// properties, setAttribute, append and replaceChildren only. In the shared
+// fake DOM (test-support/fake-dom.js, #288) writing innerHTML throws here, so
+// a view that went back to markup would fail every test.
+const Element = elementRefusingMarkup("the Emergency view must not write innerHTML (#68)");
 
-function descendants(node) {
-  return (node.children ?? []).flatMap((child) => [child, ...descendants(child)]);
-}
-
-// The page text a reader would get, in document order: an element with
-// children reads as its children, a leaf reads as its own text.
+// The page text a reader would get, in document order.
 function pageText(node) {
-  if (node.children && node.children.length > 0) {
-    return node.children.map(pageText).join("");
-  }
-  return node.textContent ?? "";
+  return textParts(node).join("");
 }
 
 // Spy on browser.compose.beginNew so a test can prove whether — and with what
 // subject/body — the view ever asks Thunderbird to open a compose window.
 function installComposeSpy() {
   const calls = [];
-  globalThis.document = {
-    createElement: (tag) => new Element(tag),
-    createTextNode: (text) => ({ nodeType: 3, textContent: String(text) })
-  };
+  installDocument(Element);
   globalThis.browser = {
     compose: {
       beginNew: async (_tabId, details) => {
@@ -118,7 +73,7 @@ test("selecting a situation builds a local draft that is labelled NOT SENT and d
   const templates = container.querySelector("#emergency-templates");
   assert.ok(templates.children.length >= 3, "expected the situation buttons to render");
   // Click the first situation button via its real click handler.
-  templates.children[0].listeners.click();
+  templates.children[0].fire("click");
 
   const draft = container.querySelector("#emergency-draft-text");
   assert.ok(draft.value, "a draft preview should be populated after selecting a situation");
@@ -143,12 +98,12 @@ test("the ordinary fallback opens compose but labels itself ordinary mail, never
     "fallback must be disabled before a situation is chosen"
   );
 
-  container.querySelector("#emergency-templates").children[0].listeners.click();
+  container.querySelector("#emergency-templates").children[0].fire("click");
 
   const enabledBtn = container.querySelector("#emergency-ordinary-btn");
   assert.equal(enabledBtn.disabled, false, "fallback enables once a situation is chosen");
 
-  await enabledBtn.listeners.click();
+  await enabledBtn.fire("click");
 
   assert.equal(calls.length, 1, "ordinary fallback should open exactly one compose window");
   const details = calls[0];
@@ -168,7 +123,7 @@ test("the ordinary fallback opens compose but labels itself ordinary mail, never
 // back to the container rather than holding on to a node from an earlier render.
 function selectSituation(container, index) {
   const button = container.querySelector("#emergency-templates").children[index];
-  button.listeners.click();
+  button.fire("click");
   return button.textContent;
 }
 
@@ -219,7 +174,7 @@ test("the ordinary fallback after a reselection makes one compose call for the s
   const second = selectSituation(container, 2);
   assert.equal(calls.length, 0, "no compose call before the fallback is clicked");
 
-  await container.querySelector("#emergency-ordinary-btn").listeners.click();
+  await container.querySelector("#emergency-ordinary-btn").fire("click");
 
   assert.equal(calls.length, 1, "the fallback must make exactly one compose call");
   const { subject, plainTextBody } = calls[0];
@@ -256,7 +211,7 @@ test("a rejected compose call shows a visible failure and is not retried", async
   const second = selectSituation(container, 2);
 
   // The click handler must settle on its own: the rejection may not escape it.
-  await container.querySelector("#emergency-ordinary-btn").listeners.click();
+  await container.querySelector("#emergency-ordinary-btn").fire("click");
   // Let any queued follow-up work run before counting compose attempts.
   await new Promise((resolve) => setImmediate(resolve));
 
@@ -317,7 +272,7 @@ test("every Emergency draft carries the disclaimer", () => {
 test("the ordinary-email fallback compose body carries the disclaimer", async () => {
   const { container, calls } = mount();
   selectSituation(container, 0);
-  await container.querySelector("#emergency-ordinary-btn").listeners.click();
+  await container.querySelector("#emergency-ordinary-btn").fire("click");
   assert.equal(calls.length, 1);
   assert.match(calls[0].plainTextBody, DISCLAIMER_WORDS);
   // The fallback still opens as ordinary mail first.
@@ -367,10 +322,7 @@ test("#68: the source writes no markup", async () => {
 // tabs.create, ...) is caught as well as beginNew.
 function installBrowserRecorder() {
   const calls = [];
-  globalThis.document = {
-    createElement: (tag) => new Element(tag),
-    createTextNode: (text) => ({ nodeType: 3, textContent: String(text) })
-  };
+  installDocument(Element);
   const node = (path) =>
     new Proxy(function () {}, {
       get: (_target, key) => (typeof key === "symbol" ? undefined : node([...path, key])),
@@ -437,7 +389,7 @@ test("#100: no control but the ordinary fallback opens anything, for any situati
     // re-renders the page, so the list is read again before each click.
     const total = clickableNonFallback(container).length;
     for (let n = 0; n < total; n += 1) {
-      await clickableNonFallback(container)[n].listeners.click();
+      await clickableNonFallback(container)[n].fire("click");
     }
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(
@@ -453,7 +405,7 @@ test("#100: for every situation the fallback opens one compose, only as ordinary
   for (let index = 0; index < count; index += 1) {
     const { container, calls } = mountWithRecorder();
     const label = selectSituation(container, index);
-    await container.querySelector("#emergency-ordinary-btn").listeners.click();
+    await container.querySelector("#emergency-ordinary-btn").fire("click");
 
     assert.equal(calls.length, 1, `${label}: exactly one browser call`);
     const [{ api, args }] = calls;

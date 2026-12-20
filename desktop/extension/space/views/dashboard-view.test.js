@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { mountDashboardView, readDashboardStation, setDashboardPreview } from "./dashboard-view.js";
 import { mountWatchView } from "./watch-view.js";
+import { descendants, elementRefusingMarkup, installDocument, textParts } from "./test-support/fake-dom.js";
 
 // Reproduces a stale-async-response race: `renderStationDashboardSection`
 // (space.js) can call this again (the user re-clicks the Watch/Dashboard
@@ -25,44 +26,29 @@ afterEach(() => {
   setDashboardPreview(false);
 });
 
-// A minimal DOM (#114): the view builds nodes with createElement,
-// createElementNS, createTextNode, textContent, setAttribute, appendChild
-// and replaceChildren only. Nothing here parses markup, so a view that wrote
-// innerHTML would show no text and fail.
-class Element {
-  constructor(tag) {
-    this.tag = tag;
-    this.className = "";
-    this.textContent = "";
-    this.children = [];
-    this.attributes = {};
-    this.style = {};
-    this.listeners = {};
+// The shared fake DOM (test-support/fake-dom.js, #288), with two
+// restrictions kept from the old double (#114): writing innerHTML throws, so
+// the view must build nodes, and replaceChildren() calls are counted in
+// `writes` so a superseded render can be shown to write nothing.
+class Element extends elementRefusingMarkup("the Dashboard must not write innerHTML (#114)") {
+  constructor(tag, ns) {
+    super(tag, ns);
     this.writes = 0;
   }
-  get firstChild() { return this.children[0] ?? null; }
-  appendChild(child) { this.children.push(child); return child; }
-  replaceChildren(...children) { this.children = children; this.writes++; }
-  setAttribute(key, value) { this.attributes[key] = String(value); }
-  addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); }
+  replaceChildren(...children) {
+    super.replaceChildren(...children);
+    this.writes++;
+  }
 }
 
 function stubDom() {
-  globalThis.document = {
-    createElement: (tag) => new Element(tag),
-    createElementNS: (ns, tag) => new Element(tag),
-    createTextNode: (text) => ({ nodeType: 3, textContent: String(text), children: [] })
-  };
+  installDocument(Element);
   return new Element("section");
-}
-
-function descendants(node) {
-  return (node.children ?? []).flatMap((child) => [child, ...descendants(child)]);
 }
 
 // Text a reader would get, in document order, with whitespace collapsed.
 function text(container) {
-  return descendants(container).map((node) => node.textContent).filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+  return textParts(container).filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
 }
 
 function isLoading(container) {
@@ -106,7 +92,8 @@ test("a render already superseded before it starts writes nothing and reads noth
   const container = stubDom();
   forbidFetch();
   const client = fakeClient();
-  const current = { tag: "p", textContent: "already showing a completed, current render" };
+  const current = new Element("p");
+  current.textContent = "already showing a completed, current render";
   container.replaceChildren(current);
   container.writes = 0;
 

@@ -1,6 +1,7 @@
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { mountStationView, LOOPBACK_REFUSED_MESSAGE, LOOPBACK_ALIAS_MESSAGE } from "./station-view.js";
+import { elementRefusingMarkup, installDocument } from "./test-support/fake-dom.js";
 
 // Same stale-render race class PR #1 fixed in dashboard-view.js/watch-view.js,
 // but here it is entirely internal to the check-connection click handler
@@ -16,58 +17,12 @@ afterEach(() => {
   globalThis.document = originalDocument;
 });
 
-class Element {
-  constructor(tag) {
-    this.tag = tag;
-    this.listeners = {};
-    this.children = [];
-    this.attributes = {};
-    this.value = "";
-    this.className = "";
-    this.ownText = "";
-  }
-  addEventListener(name, fn) {
-    this.listeners[name] = fn;
-  }
-  setAttribute(name, value) {
-    this.attributes[name] = String(value);
-  }
-  appendChild(child) {
-    this.children.push(child);
-    return child;
-  }
-  replaceChildren(...children) {
-    this.children = children;
-  }
-  get textContent() {
-    return this.ownText + this.children.map((c) => c.textContent).join("");
-  }
-  set textContent(value) {
-    this.children = [];
-    this.ownText = String(value);
-  }
-  // #284: the Station page builds DOM nodes; writing markup fails the test.
-  set innerHTML(_value) {
-    throw new Error("the Station page must not write innerHTML (#284)");
-  }
-  querySelector(selector) {
-    for (const child of this.children) {
-      if (!(child instanceof Element)) continue;
-      if ("#" + child.attributes.id === selector) return child;
-      const found = child.querySelector(selector);
-      if (found) return found;
-    }
-    return null;
-  }
-}
-
-const fakeDocument = () => ({
-  createElement: (tag) => new Element(tag),
-  createTextNode: (text) => ({ textContent: String(text) })
-});
+// The shared fake DOM (test-support/fake-dom.js, #288). #284: the Station
+// page builds DOM nodes, and writing markup throws.
+const Element = elementRefusingMarkup("the Station page must not write innerHTML (#284)");
 
 function mount() {
-  globalThis.document = fakeDocument();
+  installDocument(Element);
   const container = new Element("main");
   mountStationView(container);
   const checkBtn = container.querySelector("#station-check-btn");
@@ -94,8 +49,8 @@ test("a stale first check does not overwrite a newer second check's result", asy
     return { ok: true, status: 200, json: async () => ({ call: "second" }) };
   };
 
-  const firstClick = checkBtn.listeners.click();
-  const secondClick = checkBtn.listeners.click();
+  const firstClick = checkBtn.fire("click");
+  const secondClick = checkBtn.fire("click");
   await secondClick;
 
   assert.match(resultEl.textContent, /"call": "second"/);
@@ -126,8 +81,8 @@ test("a stale first check's error does not overwrite a newer second check's succ
     return { ok: true, status: 200, json: async () => ({ call: "second" }) };
   };
 
-  const firstClick = checkBtn.listeners.click().catch(() => {});
-  const secondClick = checkBtn.listeners.click();
+  const firstClick = checkBtn.fire("click").catch(() => {});
+  const secondClick = checkBtn.fire("click");
   await secondClick;
 
   assert.match(resultEl.textContent, /"call": "second"/);
@@ -146,7 +101,7 @@ test("a single check renders its result normally", async () => {
   const { checkBtn, resultEl } = mount();
   globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) });
 
-  await checkBtn.listeners.click();
+  await checkBtn.fire("click");
 
   assert.match(resultEl.textContent, /"ok": true/);
 });
@@ -161,7 +116,7 @@ test("the development check reads only the health route", async () => {
     return { ok: true, status: 200, json: async () => ({ status: "ok" }) };
   };
 
-  await checkBtn.listeners.click();
+  await checkBtn.fire("click");
 
   assert.deepEqual(urls, ["http://127.0.0.1:8080/api/v1/health"]);
   assert.match(resultEl.textContent, /"health"/);
@@ -172,7 +127,7 @@ test("a 401 reads as the Station refusing this computer, not as a Station error"
   const { checkBtn, resultEl } = mount();
   globalThis.fetch = async () => ({ ok: false, status: 401, json: async () => ({}) });
 
-  await checkBtn.listeners.click();
+  await checkBtn.fire("click");
 
   assert.match(resultEl.textContent, /^Station refused this computer \(401\)\./);
   assert.match(resultEl.textContent, /pair this computer above/);
@@ -191,13 +146,13 @@ test("the development check states every other outcome in words", async () => {
   for (const [respond, expected] of cases) {
     const { checkBtn, resultEl } = mount();
     globalThis.fetch = async () => respond();
-    await checkBtn.listeners.click();
+    await checkBtn.fire("click");
     assert.match(resultEl.textContent, expected);
   }
 });
 
 function mountWith(statusClient) {
-  globalThis.document = fakeDocument();
+  installDocument(Element);
   const container = new Element("main");
   mountStationView(container, { statusClient });
   return container;
@@ -207,8 +162,8 @@ test("link and evidence panels say authentication is missing instead of calling 
   let called = false;
   globalThis.fetch = async () => { called = true; throw new Error("must not fetch"); };
   const container = mountWith(undefined);
-  await container.querySelector("#station-link-btn").listeners.click();
-  await container.querySelector("#station-evidence-btn").listeners.click();
+  await container.querySelector("#station-link-btn").fire("click");
+  await container.querySelector("#station-evidence-btn").fire("click");
   assert.match(container.querySelector("#station-link-result").textContent, /Pair this computer/);
   assert.match(container.querySelector("#station-evidence-result").textContent, /Pair this computer/);
   assert.equal(called, false);
@@ -225,13 +180,13 @@ test("link and evidence panels render client results and stable errors", async (
     }
   };
   const container = mountWith(client);
-  await container.querySelector("#station-link-btn").listeners.click();
+  await container.querySelector("#station-link-btn").fire("click");
   assert.match(container.querySelector("#station-link-result").textContent, /stationb: 2 attempt/);
   container.querySelector("#station-evidence-mid").value = " <m@a.test> ";
-  await container.querySelector("#station-evidence-btn").listeners.click();
+  await container.querySelector("#station-evidence-btn").fire("click");
   assert.match(container.querySelector("#station-evidence-result").textContent, /\[x\] Accepted/);
   container.querySelector("#station-evidence-mid").value = "<missing@a.test>";
-  await container.querySelector("#station-evidence-btn").listeners.click();
+  await container.querySelector("#station-evidence-btn").fire("click");
   assert.equal(container.querySelector("#station-evidence-result").textContent,
     "Station has no record for that Message-ID.");
 });
@@ -245,19 +200,19 @@ for (const [code, expected] of [
   test(`link panel says ${code} plainly`, async () => {
     const client = { link: async () => { throw Object.assign(new Error("x"), { code }); } };
     const container = mountWith(client);
-    await container.querySelector("#station-link-btn").listeners.click();
+    await container.querySelector("#station-link-btn").fire("click");
     assert.equal(container.querySelector("#station-link-result").textContent, expected);
   });
 }
 
 test("changing the paired client clears shown results and drops pending reads", async () => {
-  globalThis.document = fakeDocument();
+  installDocument(Element);
   const container = new Element("main");
   let release;
   const slow = new Promise((r) => { release = r; });
   let client = { link: async () => { await slow; return { summary: "from A" }; } };
   const view = mountStationView(container, { statusClient: () => client });
-  const pending = container.querySelector("#station-link-btn").listeners.click();
+  const pending = container.querySelector("#station-link-btn").fire("click");
   client = null;
   view.resetLinkPanels();
   release();
@@ -278,7 +233,7 @@ test("Station stops answering: the link panel keeps the last link status, marked
     }
   };
   const container = mountWith(client);
-  const click = container.querySelector("#station-link-btn").listeners.click;
+  const click = () => container.querySelector("#station-link-btn").fire("click");
   const result = container.querySelector("#station-link-result");
   await click();
   assert.doesNotMatch(result.textContent, /The Station did not answer/);
@@ -304,7 +259,7 @@ test("a Station refusal after a good read shows the refusal only", async () => {
     }
   };
   const container = mountWith(client);
-  const click = container.querySelector("#station-link-btn").listeners.click;
+  const click = () => container.querySelector("#station-link-btn").fire("click");
   await click();
   refused = true;
   await click();
@@ -326,7 +281,7 @@ test("development check stops with a clear message when loopback access is refus
   await withPermissions({ request: (query) => { requests.push(query); return Promise.resolve(false); } }, async () => {
     const { checkBtn, resultEl } = mount();
     globalThis.fetch = () => { assert.fail("must not fetch"); };
-    const click = checkBtn.listeners.click();
+    const click = checkBtn.fire("click");
     assert.deepEqual(requests, [{ origins: ["http://127.0.0.1/*"] }], "asked inside the click");
     await click;
     assert.equal(resultEl.textContent, LOOPBACK_REFUSED_MESSAGE);
@@ -340,19 +295,19 @@ test("development check reads health once loopback access is granted", async () 
       assert.equal(url, "http://127.0.0.1:8080/api/v1/health");
       return { ok: true, status: 200, json: async () => ({ status: "ok" }) };
     };
-    await checkBtn.listeners.click();
+    await checkBtn.fire("click");
     assert.match(resultEl.textContent, /"status": "ok"/);
   });
 });
 
 test("development check does not ask for loopback access for another address", async () => {
   await withPermissions({ request: () => assert.fail("must not ask") }, async () => {
-    globalThis.document = fakeDocument();
+    installDocument(Element);
     const container = new Element("main");
     mountStationView(container);
     container.querySelector("#station-base-url").value = "http://192.168.1.5:8080";
     globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ status: "ok" }) });
-    await container.querySelector("#station-check-btn").listeners.click();
+    await container.querySelector("#station-check-btn").fire("click");
     assert.match(container.querySelector("#station-result").textContent, /"status": "ok"/);
   });
 });
@@ -365,11 +320,11 @@ test("development check says to use 127.0.0.1 for localhost and [::1], without a
       "http://localhost:8080", "http://LOCALHOST:8080/", "http://localhost.:8080",
       "http://station.localhost:8080", "http://[::1]:8080", "http://[0:0:0:0:0:0:0:1]:8080"
     ]) {
-      globalThis.document = fakeDocument();
+      installDocument(Element);
       const container = new Element("main");
       mountStationView(container);
       container.querySelector("#station-base-url").value = address;
-      await container.querySelector("#station-check-btn").listeners.click();
+      await container.querySelector("#station-check-btn").fire("click");
       assert.equal(container.querySelector("#station-result").textContent, LOOPBACK_ALIAS_MESSAGE, address);
     }
   });
@@ -380,12 +335,12 @@ test("development check still checks 127.0.0.1 and names that merely contain loc
   const asked = [];
   await withPermissions({ request: (query) => { asked.push(query); return Promise.resolve(true); } }, async () => {
     for (const address of ["http://127.0.0.1:8080", "http://notlocalhost:8080"]) {
-      globalThis.document = fakeDocument();
+      installDocument(Element);
       const container = new Element("main");
       mountStationView(container);
       container.querySelector("#station-base-url").value = address;
       globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ status: "ok" }) });
-      await container.querySelector("#station-check-btn").listeners.click();
+      await container.querySelector("#station-check-btn").fire("click");
       assert.match(container.querySelector("#station-result").textContent, /"status": "ok"/, address);
     }
   });
@@ -397,12 +352,12 @@ test("development check still checks 127.0.0.1 and names that merely contain loc
 // the "use 127.0.0.1" text when its health read finally resolves.
 test("a slow 127.0.0.1 check does not overwrite a newer localhost refusal", async () => {
   await withPermissions({ request: () => Promise.resolve(true) }, async () => {
-    globalThis.document = fakeDocument();
+    installDocument(Element);
     const container = new Element("main");
     mountStationView(container);
     const baseUrlInput = container.querySelector("#station-base-url");
     const resultEl = container.querySelector("#station-result");
-    const click = container.querySelector("#station-check-btn").listeners.click;
+    const click = () => container.querySelector("#station-check-btn").fire("click");
 
     let releaseFirst;
     const firstGate = new Promise((resolve) => { releaseFirst = resolve; });
@@ -438,7 +393,7 @@ test("#284: the page is built from nodes, in order, with its ids, and the source
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("./station-view.js", import.meta.url), "utf8");
   assert.doesNotMatch(src, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
-  globalThis.document = fakeDocument();
+  installDocument(Element);
   const container = new Element("main");
   mountStationView(container);
   assert.deepEqual(container.children.map((c) => c.tag), ["h2", "p", "div", "pre", "h2", "p", "div", "pre", "details"]);

@@ -4,48 +4,27 @@ import { readFile } from "node:fs/promises";
 import { renderDashboard, entryPoint, statusTile, meterRow, freshnessBucket, transferProgress, stationTile, gridTile } from "./dashboard-view.js";
 import { buildDashboardModel, STATION_STATES } from "../models/dashboard-model.js";
 import { DASHBOARD_PREVIEW } from "../fixtures/dashboard-preview-fixtures.js";
+import { descendants, elementRefusingMarkup, installDocument } from "./test-support/fake-dom.js";
 
 // Unit tests for the Dashboard's render helpers, which build DOM nodes
-// (#114). The DOM double below has no innerHTML and parses no markup: text
-// shows only if the view set it with textContent or a text node, so a
+// (#114), in the shared fake DOM (test-support/fake-dom.js, #288). Writing
+// innerHTML throws, and text is read from text nodes only, so a
 // markup-bearing string can only ever appear as text.
-class Element {
-  constructor(tag, ns = null) {
-    this.tag = tag;
-    this.ns = ns;
-    this.className = "";
-    this.textContent = "";
-    this.children = [];
-    this.attributes = {};
-    this.style = {};
-    this.listeners = {};
-  }
-  get firstChild() { return this.children[0] ?? null; }
-  appendChild(child) { this.children.push(child); return child; }
-  replaceChildren(...children) { this.children = children; }
-  setAttribute(key, value) { this.attributes[key] = String(value); }
-  addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); }
-}
-
 const originalDocument = globalThis.document;
 before(() => {
-  globalThis.document = {
-    createElement: (tag) => new Element(tag),
-    createElementNS: (ns, tag) => new Element(tag, ns),
-    createTextNode: (text) => ({ nodeType: 3, textContent: String(text), children: [] })
-  };
+  installDocument(elementRefusingMarkup("the Dashboard must not write innerHTML (#114)"));
 });
 after(() => {
   globalThis.document = originalDocument;
 });
 
 function all(nodes) {
-  return [nodes].flat().flatMap((node) => [node, ...all(node.children ?? [])]);
+  return [nodes].flat().flatMap((node) => [node, ...descendants(node)]);
 }
 
 // Text a reader would get, in document order, with whitespace collapsed.
 function text(nodes) {
-  return all(nodes).map((node) => node.textContent).filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+  return all(nodes).filter((node) => node.nodeType === 3).map((node) => node.textContent).filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
 }
 
 function byClass(nodes, name) {
@@ -151,10 +130,10 @@ test("statusTile falls back to the none state for an unknown state", () => {
 test("statusTile draws a known icon as SVG and no icon for an unknown name", () => {
   const svg = one(statusTile({ icon: "station", title: "T", state: "ok", label: "L", detail: "d" }), "status-tile-icon").children[0];
   assert.equal(svg.tag, "svg");
-  assert.equal(svg.ns, "http://www.w3.org/2000/svg");
+  assert.equal(svg.namespaceURI, "http://www.w3.org/2000/svg");
   assert.equal(svg.attributes.viewBox, "0 0 24 24");
   assert.ok(svg.children.length > 0);
-  assert.ok(svg.children.every((child) => child.ns === "http://www.w3.org/2000/svg"));
+  assert.ok(svg.children.every((child) => child.namespaceURI === "http://www.w3.org/2000/svg"));
   for (const icon of ["", "constructor", "<svg>"]) {
     assert.deepEqual(one(statusTile({ icon, title: "T", state: "ok", label: "L", detail: "d" }), "status-tile-icon").children, []);
   }

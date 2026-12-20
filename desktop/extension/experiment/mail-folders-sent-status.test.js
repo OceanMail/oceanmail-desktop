@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { SENT_COLUMN_NOT_CHECKED, SENT_COLUMN_NOT_REPORTED, SENT_COLUMN_UNAVAILABLE, sentColumnStatusForAccount } from "../station/sent-column.js";
+import { SENT_COLUMN_CONFLICTING, SENT_COLUMN_NOT_CHECKED, SENT_COLUMN_NOT_REPORTED, SENT_COLUMN_UNAVAILABLE, sentColumnStatusForAccount } from "../station/sent-column.js";
 import { ACCOUNT_SENT_MAX } from "../station/status-parse.js";
 
 // Desktop #221: runs the real sentStatusText() from mail-folders.js, with
@@ -65,5 +65,15 @@ test("#269: a full read says not checked for an unlisted message; one short of f
   const short = { ship: sentColumnStatusForAccount(fullRead(ACCOUNT_SENT_MAX - 1), "ship") };
   assert.equal(sentStatusText(header("old@ship.test"), accounts, short), SENT_COLUMN_NOT_REPORTED);
   assert.notEqual(sentStatusText(header("m0@ship.test"), accounts, short), SENT_COLUMN_NOT_REPORTED);
+});
+
+test("#280: a Message-ID the Station lists with two states says the records disagree", () => {
+  const rows = [
+    { observation_id: "o1", message_id: "<dup@ship.test>", strongest_recorded_step: null, currently_present_in_postfix: true },
+    { observation_id: "o2", message_id: "<dup@ship.test>", strongest_recorded_step: "left_postfix_queue", currently_present_in_postfix: false }
+  ];
+  const map = { ship: sentColumnStatusForAccount({ account_id: "ship", messages: rows }, "ship") };
+  assert.equal(sentStatusText(header("dup@ship.test"), accounts, map), SENT_COLUMN_CONFLICTING);
+  assert.equal(sentStatusText(header("other@ship.test"), accounts, map), SENT_COLUMN_NOT_REPORTED);
 });
 

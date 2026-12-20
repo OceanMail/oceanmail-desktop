@@ -246,11 +246,31 @@ function problems(root) {
   return out;
 }
 
-const checked = { controls: 0 };
+// #282 (from #14, keyboard interaction): anything a mouse can click must be
+// reachable and usable from the keyboard. Native controls are; anything else
+// needs tabindex="0", a control role and a keydown handler for Enter/Space.
+const KEYBOARD_NATIVE = new Set(["button", "input", "select", "textarea", "summary"]);
+
+function keyboardOperable(el) {
+  if (KEYBOARD_NATIVE.has(el.tag)) return true;
+  if (el.tag === "a" && el.hasAttribute("href")) return true;
+  return el.getAttribute("tabindex") === "0" && Boolean(el.getAttribute("role")) &&
+    (el.listeners.keydown || []).length > 0;
+}
+
+function keyboardProblems(root) {
+  return elements(root)
+    .filter((el) => (el.listeners.click || []).length > 0 && !keyboardOperable(el))
+    .map((el) => `<${el.tag}${el.id ? ` id="${el.id}"` : ""} class="${el.className}"> has a click handler but no keyboard access`);
+}
+
+const checked = { controls: 0, clickable: 0 };
 function assertAccessible(root, label) {
   assert.ok(elements(root).length > 0, `${label}: nothing was rendered`);
   checked.controls += elements(root).filter((n) => CONTROLS.has(n.tag)).length;
+  checked.clickable += elements(root).filter((n) => (n.listeners.click || []).length > 0).length;
   assert.deepEqual(problems(root), [], label);
+  assert.deepEqual(keyboardProblems(root), [], `${label} (keyboard)`);
 }
 
 // ------------------------------------------------------------- the views
@@ -397,5 +417,28 @@ test("the views above put real controls through the check", () => {
   // have buttons, inputs or links: a count of zero would mean the fake DOM
   // lost them and the checks above proved nothing.
   assert.ok(checked.controls >= 20, `only ${checked.controls} controls were checked`);
+});
+
+test("#282: the keyboard check catches a clickable div and accepts a focusable control-role element with keys", () => {
+  const root = new Element("main");
+  const div = root.appendChild(new Element("div"));
+  div.addEventListener("click", () => {});
+  const tile = root.appendChild(new Element("div"));
+  tile.setAttribute("role", "button");
+  tile.setAttribute("tabindex", "0");
+  tile.addEventListener("click", () => {});
+  tile.addEventListener("keydown", () => {});
+  const noKeys = root.appendChild(new Element("span"));
+  noKeys.setAttribute("role", "button");
+  noKeys.setAttribute("tabindex", "0");
+  noKeys.addEventListener("click", () => {});
+  const link = root.appendChild(new Element("a"));
+  link.href = "#x";
+  link.addEventListener("click", () => {});
+  assert.equal(keyboardProblems(root).length, 2, keyboardProblems(root).join("\n"));
+});
+
+test("#282: the views above put real click handlers through the keyboard check", () => {
+  assert.ok(checked.clickable >= 15, `only ${checked.clickable} clickable elements were checked`);
 });
 

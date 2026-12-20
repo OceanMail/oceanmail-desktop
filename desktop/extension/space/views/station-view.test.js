@@ -20,30 +20,54 @@ class Element {
   constructor(tag) {
     this.tag = tag;
     this.listeners = {};
-    this.textContent = "";
+    this.children = [];
+    this.attributes = {};
     this.value = "";
-    this.nodes = new Map();
+    this.className = "";
+    this.ownText = "";
   }
   addEventListener(name, fn) {
     this.listeners[name] = fn;
   }
-  setAttribute() {}
-  set innerHTML(value) {
-    this.html = value;
-    this.nodes = new Map(
-      [...value.matchAll(/id="([^"]+)"/g)].map((match) => ["#" + match[1], new Element("div")])
-    );
+  setAttribute(name, value) {
+    this.attributes[name] = String(value);
   }
-  get innerHTML() {
-    return this.html ?? this.textContent;
+  appendChild(child) {
+    this.children.push(child);
+    return child;
+  }
+  replaceChildren(...children) {
+    this.children = children;
+  }
+  get textContent() {
+    return this.ownText + this.children.map((c) => c.textContent).join("");
+  }
+  set textContent(value) {
+    this.children = [];
+    this.ownText = String(value);
+  }
+  // #284: the Station page builds DOM nodes; writing markup fails the test.
+  set innerHTML(_value) {
+    throw new Error("the Station page must not write innerHTML (#284)");
   }
   querySelector(selector) {
-    return this.nodes.get(selector);
+    for (const child of this.children) {
+      if (!(child instanceof Element)) continue;
+      if ("#" + child.attributes.id === selector) return child;
+      const found = child.querySelector(selector);
+      if (found) return found;
+    }
+    return null;
   }
 }
 
+const fakeDocument = () => ({
+  createElement: (tag) => new Element(tag),
+  createTextNode: (text) => ({ textContent: String(text) })
+});
+
 function mount() {
-  globalThis.document = { createElement: (tag) => new Element(tag) };
+  globalThis.document = fakeDocument();
   const container = new Element("main");
   mountStationView(container);
   const checkBtn = container.querySelector("#station-check-btn");
@@ -173,7 +197,7 @@ test("the development check states every other outcome in words", async () => {
 });
 
 function mountWith(statusClient) {
-  globalThis.document = { createElement: (tag) => new Element(tag) };
+  globalThis.document = fakeDocument();
   const container = new Element("main");
   mountStationView(container, { statusClient });
   return container;
@@ -227,7 +251,7 @@ for (const [code, expected] of [
 }
 
 test("changing the paired client clears shown results and drops pending reads", async () => {
-  globalThis.document = { createElement: (tag) => new Element(tag) };
+  globalThis.document = fakeDocument();
   const container = new Element("main");
   let release;
   const slow = new Promise((r) => { release = r; });
@@ -323,7 +347,7 @@ test("development check reads health once loopback access is granted", async () 
 
 test("development check does not ask for loopback access for another address", async () => {
   await withPermissions({ request: () => assert.fail("must not ask") }, async () => {
-    globalThis.document = { createElement: (tag) => new Element(tag) };
+    globalThis.document = fakeDocument();
     const container = new Element("main");
     mountStationView(container);
     container.querySelector("#station-base-url").value = "http://192.168.1.5:8080";
@@ -341,7 +365,7 @@ test("development check says to use 127.0.0.1 for localhost and [::1], without a
       "http://localhost:8080", "http://LOCALHOST:8080/", "http://localhost.:8080",
       "http://station.localhost:8080", "http://[::1]:8080", "http://[0:0:0:0:0:0:0:1]:8080"
     ]) {
-      globalThis.document = { createElement: (tag) => new Element(tag) };
+      globalThis.document = fakeDocument();
       const container = new Element("main");
       mountStationView(container);
       container.querySelector("#station-base-url").value = address;
@@ -356,7 +380,7 @@ test("development check still checks 127.0.0.1 and names that merely contain loc
   const asked = [];
   await withPermissions({ request: (query) => { asked.push(query); return Promise.resolve(true); } }, async () => {
     for (const address of ["http://127.0.0.1:8080", "http://notlocalhost:8080"]) {
-      globalThis.document = { createElement: (tag) => new Element(tag) };
+      globalThis.document = fakeDocument();
       const container = new Element("main");
       mountStationView(container);
       container.querySelector("#station-base-url").value = address;
@@ -373,7 +397,7 @@ test("development check still checks 127.0.0.1 and names that merely contain loc
 // the "use 127.0.0.1" text when its health read finally resolves.
 test("a slow 127.0.0.1 check does not overwrite a newer localhost refusal", async () => {
   await withPermissions({ request: () => Promise.resolve(true) }, async () => {
-    globalThis.document = { createElement: (tag) => new Element(tag) };
+    globalThis.document = fakeDocument();
     const container = new Element("main");
     mountStationView(container);
     const baseUrlInput = container.querySelector("#station-base-url");
@@ -409,3 +433,22 @@ test("a slow 127.0.0.1 check does not overwrite a newer localhost refusal", asyn
     );
   });
 });
+
+test("#284: the page is built from nodes, in order, with its ids, and the source has no markup sinks", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("./station-view.js", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
+  globalThis.document = fakeDocument();
+  const container = new Element("main");
+  mountStationView(container);
+  assert.deepEqual(container.children.map((c) => c.tag), ["h2", "p", "div", "pre", "h2", "p", "div", "pre", "details"]);
+  for (const id of ["station-link-btn", "station-link-result", "station-evidence-mid", "station-evidence-btn",
+    "station-evidence-result", "station-base-url", "station-check-btn", "station-result"]) {
+    assert.ok(container.querySelector(`#${id}`), id);
+  }
+  assert.equal(container.querySelector("#station-base-url").value, "http://127.0.0.1:8080");
+  assert.equal(container.querySelector("#station-link-btn").textContent, "Refresh link status");
+  assert.match(container.textContent, /Development: check a Station on this computer/);
+  assert.match(container.textContent, /Calls the health route of an oceanmail-station running on this computer/);
+});
+

@@ -27,7 +27,8 @@ bundle also breaks its signature (#227).
 ## Trial of option A
 
 `desktop/scripts/macos-dock-icon-trial.mjs` runs in the `macos` job after the
-smoke launches. It starts OceanMail Desktop with `-marionette`, and in the
+smoke launches. It starts OceanMail Desktop with `-marionette
+-remote-allow-system-access`, and in the
 chrome context calls, through js-ctypes and the Objective-C runtime:
 
 ```

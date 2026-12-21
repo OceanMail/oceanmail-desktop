@@ -383,10 +383,14 @@ jobs:
           # the screenshot-macos artifact; the result is judged by eye.
           # Nothing here fails the job.
           if [ -n "${crop:-}" ] && [ "${dock_hide:-0}" != "1" ]; then
-            "$APP/Contents/MacOS/oceanmail-desktop" -marionette &
+            # Gecko 153 lets Marionette into the chrome context only with
+            # -remote-allow-system-access.
+            "$APP/Contents/MacOS/oceanmail-desktop" -marionette -remote-allow-system-access &
             sleep 45
             screencapture -x -R"$crop" /tmp/oceanmail-dock-trial-before.png || true
             trial=$(node scripts/macos-dock-icon-trial.mjs "$RES/oceanmail.icns" 2>&1) || true
+            printf '%s\n' "$trial"
+            trial=$(printf '%s\n' "$trial" | grep -E '^(dock icon trial:|Error)' | tr '\n' ' ')
             sleep 5
             screencapture -x -R"$crop" /tmp/oceanmail-dock-trial-after.png || true
             echo "::notice title=macOS Dock icon trial (desktop #292)::${trial:-no output}; oceanmail-dock-trial-before.png and -after.png in the screenshot-macos artifact"

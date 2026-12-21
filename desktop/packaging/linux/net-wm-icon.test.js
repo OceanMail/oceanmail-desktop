@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { inflateSync } from "node:zlib";
 import { iconPng, largest, parseNetWmIcon } from "./net-wm-icon.mjs";
 
@@ -49,7 +50,7 @@ test("the PNG is RGBA with the ARGB pixels unpacked", () => {
 
 test("the command line writes the largest icon and lists every size", () => {
   const dir = mkdtempSync(join(tmpdir(), "net-wm-icon-"));
-  const script = new URL("./net-wm-icon.mjs", import.meta.url).pathname;
+  const script = fileURLToPath(new URL("./net-wm-icon.mjs", import.meta.url));
   writeFileSync(join(dir, "in.txt"), XPROP);
   const out = execFileSync(process.execPath, [script, join(dir, "in.txt"), join(dir, "out.png")], { encoding: "utf8" });
   assert.equal(out.trim(), "sizes 2x1 1x1");

@@ -220,6 +220,14 @@ Tests: `packaging/make-update-xml.test.js`, against
   every top-level window's `WM_CLASS` with `xprop`, and fails if the
   installed `.desktop` file's `StartupWMClass` is not `OceanMail` or no
   window has that class. The notice lists each window's instance and class.
+- Linux menu entry and software centres: `install.sh` puts
+  `oceanmail-desktop.desktop` in `~/.local/share/applications` and the
+  AppStream metadata `oceanmail-desktop.metainfo.xml` (component id
+  `dev.oceanmail.desktop`, the macOS bundle identifier) in
+  `~/.local/share/metainfo`; `uninstall.sh` removes both (desktop #304). The
+  `linux` job validates the installed files with `desktop-file-validate`
+  and `appstreamcli validate --no-net`: errors fail, other messages go in
+  a notice.
 - Linux window icon (known gap, desktop #299): window lists, Alt-Tab and
   taskbars that use a window's own `_NET_WM_ICON` show Thunderbird's blue
   bird, not the OceanMail emblem. Gecko sets that icon from Mozilla's

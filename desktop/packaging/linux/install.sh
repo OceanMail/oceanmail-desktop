@@ -13,6 +13,7 @@ if [ "${1:-}" = "--prefix" ]; then PREFIX=$2; fi
 APP_DIR="$PREFIX/lib/oceanmail-desktop"
 BIN_DIR="$PREFIX/bin"
 APPS_DIR="$PREFIX/share/applications"
+METAINFO_DIR="$PREFIX/share/metainfo"
 ICON_BASE="$PREFIX/share/icons/hicolor"
 
 if [ "$SRC_DIR" = "$APP_DIR" ]; then
@@ -27,7 +28,7 @@ cp -a "$SRC_DIR/." "$APP_DIR.new/"
 rm -rf "$APP_DIR"
 mv "$APP_DIR.new" "$APP_DIR"
 
-mkdir -p "$BIN_DIR" "$APPS_DIR"
+mkdir -p "$BIN_DIR" "$APPS_DIR" "$METAINFO_DIR"
 ln -sf "$APP_DIR/oceanmail-desktop" "$BIN_DIR/oceanmail-desktop"
 # Exec path quoted per the Desktop Entry spec, so a prefix with spaces
 # still launches: inside quotes \ " ` $ are backslash-escaped, the file's
@@ -40,6 +41,8 @@ while IFS= read -r line || [ -n "$line" ]; do
         *) printf '%s\n' "$line" ;;
     esac
 done < "$APP_DIR/oceanmail-desktop.desktop" > "$APPS_DIR/oceanmail-desktop.desktop"
+# AppStream metadata for software centres (desktop #304).
+cp "$APP_DIR/oceanmail-desktop.metainfo.xml" "$METAINFO_DIR/oceanmail-desktop.metainfo.xml"
 for png in "$APP_DIR"/icons/oceanmail-*.png; do
     size=$(basename "$png" .png | sed 's/oceanmail-//')
     mkdir -p "$ICON_BASE/${size}x${size}/apps"

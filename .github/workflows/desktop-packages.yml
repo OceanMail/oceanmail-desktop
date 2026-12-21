@@ -48,7 +48,8 @@ jobs:
       - name: Smoke test tarball (per-user install, headless launch, screenshots, uninstall)
         run: |
           mkdir -p /tmp/om && tar -C /tmp/om -xzf dist/oceanmail-desktop-*-linux-x86_64.tar.gz
-          /tmp/om/oceanmail-desktop-*/install.sh
+          pkg=(/tmp/om/oceanmail-desktop-*/)
+          "${pkg[0]}install.sh"
           test -x "$HOME/.local/bin/oceanmail-desktop"
           test -f "$HOME/.local/share/applications/oceanmail-desktop.desktop"
           # ADR-018: Mozilla's updater stays and the policy points it at OceanMail.
@@ -89,6 +90,7 @@ jobs:
           ICONEOF
           rm -rf /tmp/oceanmail-wm-class.txt /tmp/om-wm-icon /tmp/oceanmail-window-icon-*.png
           mkdir -p /tmp/om-wm-icon
+          # shellcheck disable=SC2016 # single quotes on purpose: the inner sh expands $HOME
           xvfb-run -a -s "-screen 0 1440x900x24" sh -c '"$HOME/.local/bin/oceanmail-desktop" & sleep 40; import -window root /tmp/oceanmail-linux.png; sh /tmp/om-wm-class.sh > /tmp/oceanmail-wm-class.txt; sh /tmp/om-wm-icon.sh; pkill -f "[o]ceanmail-desktop/thunderbird/" || true' || true
           # #299: the largest size of each window's icon is saved as
           # oceanmail-window-icon-<id>.png in the screenshot-linux artifact,
@@ -112,7 +114,7 @@ jobs:
             echo "::error title=Linux window class (desktop #291)::StartupWMClass in the installed .desktop file is '${want}', not 'OceanMail'"
             exit 1
           fi
-          if ! printf '%s\n' "$found" | grep -q ", \"${want}\"\$"; then
+          if ! grep -q ", \"${want}\"\$" <<< "$found"; then
             echo "::error title=Linux window class (desktop #291)::no Thunderbird window has WM_CLASS class '${want}', so docks cannot group it with the OceanMail entry"
             exit 1
           fi
@@ -121,6 +123,7 @@ jobs:
           fi
           # About window evidence (Thunderbird names, OceanMail distribution line).
           # The [o] keeps pkill from matching this shell's own command line.
+          # shellcheck disable=SC2016 # single quotes on purpose: the inner sh expands $HOME
           xvfb-run -a -s "-screen 0 1280x800x24" sh -c '
             "$HOME/.local/bin/oceanmail-desktop" -chrome chrome://messenger/content/aboutDialog.xhtml & sleep 30
             import -window root /tmp/oceanmail-about.png; pkill -f "[o]ceanmail-desktop/thunderbird/" || true' || true
@@ -133,7 +136,7 @@ jobs:
           # markers) must be in OceanMail's folder, never in stock
           # Thunderbird's (#126).
           for d in "$HOME/.thunderbird" "$HOME/.cache/thunderbird"; do
-            if [ -e "$d" ] && ! printf '%s\n' "$tb_before" | grep -qxF "$d"; then
+            if [ -e "$d" ] && ! grep -qxF "$d" <<< "$tb_before"; then
               echo "::error::stock Thunderbird directory $d was created"; find "$d" | head -20
               exit 1
             fi
@@ -145,7 +148,7 @@ jobs:
           # later Gecko it ignores MOZ_APP_DATA). That one log is reported;
           # any other file there fails.
           ch="$HOME/.mozilla/thunderbird"
-          if [ -e "$ch" ] && ! printf '%s\n' "$tb_before" | grep -qxF "$ch"; then
+          if [ -e "$ch" ] && ! grep -qxF "$ch" <<< "$tb_before"; then
             other=$(find "$ch" -type f ! -path "$ch/Crash Reports/crash_helper_server*.log" | sed "s|^$HOME/|~/|")
             if [ -n "$other" ]; then
               echo "::error::Gecko wrote more than the crash-helper log to ~/.mozilla/thunderbird: $(printf '%s' "$other" | head -20 | tr '\n' ';')"
@@ -180,7 +183,7 @@ jobs:
           "$HOME/.local/lib/oceanmail-desktop/uninstall.sh"
           test ! -e "$HOME/.local/lib/oceanmail-desktop"
           test -d "$HOME/.local/share/oceanmail-desktop/profile"
-          /tmp/om/oceanmail-desktop-*/uninstall.sh --purge
+          "${pkg[0]}uninstall.sh" --purge
           test ! -e "$HOME/.local/share/oceanmail-desktop"
           test ! -e "$HOME/.oceanmail-desktop"
           test ! -e "$HOME/.cache/oceanmail-desktop"
@@ -372,7 +375,7 @@ jobs:
           # markers) must be in OceanMail's folders, never in stock
           # Thunderbird's (#126).
           for d in "$HOME/Library/Thunderbird" "$HOME/Library/Caches/Thunderbird"; do
-            if [ -e "$d" ] && ! printf '%s\n' "$tb_before" | grep -qxF "$d"; then
+            if [ -e "$d" ] && ! grep -qxF "$d" <<< "$tb_before"; then
               echo "::error::stock Thunderbird directory $d was created"; find "$d" | head -20
               exit 1
             fi
@@ -384,7 +387,7 @@ jobs:
           # later Gecko it ignores MOZ_APP_DATA). That one log is reported;
           # any other file there fails.
           ch="$HOME/Library/Application Support/Thunderbird"
-          if [ -e "$ch" ] && ! printf '%s\n' "$tb_before" | grep -qxF "$ch"; then
+          if [ -e "$ch" ] && ! grep -qxF "$ch" <<< "$tb_before"; then
             other=$(find "$ch" -type f ! -path "$ch/Crash Reports/crash_helper_server*.log" | sed "s|^$HOME/|~/|")
             if [ -n "$other" ]; then
               echo "::error::Gecko wrote more than the crash-helper log to ~/Library/Application Support/Thunderbird: $(printf '%s' "$other" | head -20 | tr '\n' ';')"

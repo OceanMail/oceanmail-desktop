@@ -238,6 +238,20 @@ Tests: `packaging/make-update-xml.test.js`, against
   `linux` job validates the installed files with `desktop-file-validate`
   and `appstreamcli validate --no-net`: errors fail, other messages go in
   a notice.
+- Linux notifications (desktop #305): Gecko sends them over D-Bus with
+  app name `Thunderbird` (its brand name, from Mozilla's files), no app
+  icon, and the hint `desktop-entry=oceanmail-desktop`, which comes from
+  the launcher's `--name`. Desktops that look up the `desktop-entry`
+  (GNOME, KDE) show OceanMail's name and icon from
+  `oceanmail-desktop.desktop`; ones that show the app name show
+  "Thunderbird" (known gap, #320). Thunderbird's own alerts, such as a
+  refused mail-server connection, also have the summary "Thunderbird".
+  Recorded in run 50888506979: the `linux` job shows one alert on a
+  private session bus with a stand-in notification server
+  (`scripts/fake-notification-server.py`, `scripts/show-test-notification.mjs`,
+  not shipped). The notice and `oceanmail-notify.jsonl` in the
+  `screenshot-linux` artifact list every `Notify` call. It's a record, not a
+  check.
 - Linux window icon (known gap, desktop #299): window lists, Alt-Tab and
   taskbars that use a window's own `_NET_WM_ICON` show Thunderbird's blue
   bird, not the OceanMail emblem. Gecko sets that icon from Mozilla's

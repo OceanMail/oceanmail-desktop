@@ -1,0 +1,35 @@
+# Dependency and action-pin updates as PRs (server #116, as station #147).
+# No auto-merge: each Dependabot PR goes through the normal review and
+# required checks (RULES.md 5), like any other PR.
+version: 2
+updates:
+  # desktop/package.json and its lockfile: dev tooling only (web-ext). The
+  # exact web-ext pin stays exact; Dependabot moves it and the lockfile
+  # together, and the PR gets the usual lockfile review
+  # (docs/PUBLICATION_DEPENDENCIES.md).
+  - package-ecosystem: npm
+    directory: /desktop
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 2
+    groups:
+      npm:
+        patterns: ["*"]
+        # Major versions come as their own PRs, outside the group.
+        update-types: ["minor", "patch"]
+    commit-message:
+      prefix: "deps(npm)"
+  # Workflow actions. Actions stay pinned by full SHA: Dependabot bumps the
+  # SHA and the version comment next to it.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 2
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "deps(actions)"

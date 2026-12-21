@@ -23,26 +23,23 @@ import {
   sampleApprovalRules,
   sampleLinkSummary
 } from "../fixtures/station-preview-fixtures.js";
+import { elementRefusingMarkup, elements, installDocument, textParts } from "./test-support/fake-dom.js";
 
-// STATIC / UNIT: a minimal DOM double checks what the preview Station
-// screens say and that they stay sample-only. Not layout, focus rendering
-// or Thunderbird behaviour.
+// STATIC / UNIT: the shared fake DOM (test-support/fake-dom.js, #288)
+// checks what the preview Station screens say and that they stay
+// sample-only. Not layout, focus rendering or Thunderbird behaviour. Writing
+// innerHTML throws in this fake, so a screen that went back to markup would
+// fail every test.
 const originalDocument = globalThis.document;
 afterEach(() => { globalThis.document = originalDocument; });
 
-class Node {
-  constructor(tag) { this.tag = tag; this.children = []; this.attributes = {}; this.listeners = {}; this.textContent = ""; this.className = ""; }
-  appendChild(child) { this.children.push(child); return child; }
-  replaceChildren() { this.children = []; }
-  setAttribute(key, value) { this.attributes[key] = value; }
-  addEventListener(name, fn) { this.listeners[name] = fn; }
-}
+const Element = elementRefusingMarkup("the Station preview must not write innerHTML");
 
-function all(node) { return [node, ...node.children.flatMap(all)]; }
-function text(node) { return all(node).map((n) => n.textContent).join("\n"); }
+function all(node) { return [node, ...elements(node)]; }
+function text(node) { return textParts(node).join("\n"); }
 function withDom(fn) {
-  globalThis.document = { createElement: (tag) => new Node(tag) };
-  const root = new Node("div");
+  installDocument(Element);
+  const root = new Element("div");
   fn(root);
   return root;
 }
@@ -132,15 +129,15 @@ test("the screen argument picks the tab, and an unknown one falls back to the fi
 test("clicking and arrow keys switch screens and report the change", () => {
   const seen = [];
   const root = withDom((r) => mountStationPreview(r, { onScreenChange: (id) => seen.push(id) }));
-  tabs(root)[1].listeners.click();
+  tabs(root)[1].fire("click");
   assert.match(text(root), /Furthest recorded step/);
   let prevented = false;
-  tabs(root)[1].listeners.keydown({ key: "ArrowRight", preventDefault: () => { prevented = true; } });
+  tabs(root)[1].fire("keydown", { key: "ArrowRight", preventDefault: () => { prevented = true; } });
   assert.equal(prevented, true);
-  tabs(root)[2].listeners.keydown({ key: "ArrowRight", preventDefault() {} });
-  tabs(root)[0].listeners.keydown({ key: "End", preventDefault() {} });
+  tabs(root)[2].fire("keydown", { key: "ArrowRight", preventDefault() {} });
+  tabs(root)[0].fire("keydown", { key: "End", preventDefault() {} });
   assert.deepEqual(seen, ["evidence", "approvals", "link", "approvals"]);
-  tabs(root)[2].listeners.keydown({ key: "a", preventDefault() { throw new Error("not handled"); } });
+  tabs(root)[2].fire("keydown", { key: "a", preventDefault() { throw new Error("not handled"); } });
 });
 
 // ------------------------------------------------------------- overview (DT-18)
@@ -222,7 +219,7 @@ test("evidence screen: picking another message shows its trail", () => {
   const root = withDom((r) => mountEvidenceScreen(r));
   const pick = all(root).filter((n) => n.tag === "button");
   assert.deepEqual(pick.map((b) => b.textContent), sampleEvidenceTrails().map((t) => t.message_id));
-  pick[1].listeners.click();
+  pick[1].fire("click");
   assert.deepEqual(pick.map((b) => b.attributes["aria-pressed"]), ["false", "true", "false", "false"]);
   assert.match(text(root), /In the Station mail queue now\nYes/);
   assert.match(text(root), /Message-ID\n<sample-2@example\.test>/);
@@ -311,9 +308,12 @@ test("itemStateText covers every state", () => {
 
 test("nothing is rendered as markup", () => {
   for (const screen of ["link", "evidence", "approvals"]) {
+    // withDom() uses a fake whose innerHTML setter throws.
     const root = withDom((r) => mountStationPreview(r, { screen }));
-    assert.equal(all(root).some((n) => "innerHTML" in n), false);
+    assert.ok(elements(root).length > 0);
   }
+  installDocument(Element);
+  assert.throws(() => { new Element("div").innerHTML = "<b>x</b>"; }, /must not write innerHTML/);
 });
 
 // DT-10: an active transfer shows an arrow plus its direction in words.

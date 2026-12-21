@@ -10,51 +10,34 @@ import {
   orderScreens,
   screenForHash
 } from "./preview-shell.js";
+import { elementRefusingMarkup, elements, installDocument, textParts } from "./test-support/fake-dom.js";
 
-// STATIC / UNIT: a minimal DOM double checks the shell's structure,
-// accessibility attributes, navigation and the guarded Station import. No
-// layout, no Thunderbird behaviour, no real Station.
+// STATIC / UNIT: the shared fake DOM (test-support/fake-dom.js, #288)
+// checks the shell's structure, accessibility attributes, navigation and the
+// guarded Station import. No layout, no Thunderbird behaviour, no real
+// Station. Writing innerHTML throws in this fake, as the last test also
+// checks the source.
 const originalDocument = globalThis.document;
 let focused = null;
 
-class Node {
-  constructor(tag) {
-    this.tag = tag;
-    this.children = [];
-    this.attributes = {};
-    this.listeners = {};
-    this.textContent = "";
-    this.className = "";
-    this.id = "";
-  }
-  appendChild(child) { this.children.push(child); return child; }
-  append(...nodes) { this.children.push(...nodes); }
-  replaceChildren(...nodes) { this.children = [...nodes]; }
-  setAttribute(key, value) { this.attributes[key] = String(value); }
-  getAttribute(key) { return key in this.attributes ? this.attributes[key] : null; }
-  hasAttribute(key) { return key in this.attributes; }
-  removeAttribute(key) { delete this.attributes[key]; }
-  addEventListener(name, fn) { this.listeners[name] = fn; }
+// The shared fake, recording which element was focused last.
+class FocusElement extends elementRefusingMarkup("the preview shell must not write innerHTML") {
   focus() { focused = this; }
-  querySelector(selector) {
-    const tags = selector.split(",").map((s) => s.trim());
-    return all(this).slice(1).find((n) => tags.includes(n.tag)) || null;
-  }
 }
 
 beforeEach(() => {
   focused = null;
-  globalThis.document = { createElement: (tag) => new Node(tag) };
+  installDocument(FocusElement);
 });
 afterEach(() => { globalThis.document = originalDocument; });
 
-function all(node) { return [node, ...node.children.flatMap(all)]; }
-function text(node) { return all(node).map((n) => n.textContent).join("\n"); }
+function all(node) { return [node, ...elements(node)]; }
+function text(node) { return textParts(node).join("\n"); }
 function links(root) { return all(root).filter((n) => n.tag === "a" && n.className === "preview-nav-link"); }
 function link(root, title) { return links(root).find((n) => n.textContent === title); }
 function current(root) { return links(root).filter((n) => n.attributes["aria-current"] === "page").map((n) => n.textContent); }
 function content(root) { return all(root).find((n) => n.className === "preview-screen-content"); }
-const click = (node) => node.listeners.click({ preventDefault() {} });
+const click = (node) => node.fire("click");
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 function fakeScreen(id, group = "G", extra = {}) {
@@ -73,7 +56,7 @@ function fakeScreen(id, group = "G", extra = {}) {
 }
 
 test("nav is a labelled landmark with one grouped list per group", async () => {
-  const root = new Node("div");
+  const root = new FocusElement("div");
   const shell = mountPreviewShell(root, { screens: [fakeScreen("a", "Mail"), fakeScreen("b", "Mail"), fakeScreen("c", "Station")] });
   await shell.ready;
   const nav = all(root).find((n) => n.tag === "nav");
@@ -88,7 +71,7 @@ test("nav is a labelled landmark with one grouped list per group", async () => {
 });
 
 test("first screen is shown when the hash names none; aria-current marks it", async () => {
-  const root = new Node("div");
+  const root = new FocusElement("div");
   const shell = mountPreviewShell(root, { screens: [fakeScreen("a"), fakeScreen("b")], hash: "#nope" });
   await shell.ready;
   assert.equal(shell.current(), "a");
@@ -97,7 +80,7 @@ test("first screen is shown when the hash names none; aria-current marks it", as
 });
 
 test("hash picks the initial screen", async () => {
-  const root = new Node("div");
+  const root = new FocusElement("div");
   const shell = mountPreviewShell(root, { screens: [fakeScreen("a"), fakeScreen("b")], hash: "#b" });
   await shell.ready;
   assert.equal(shell.current(), "b");
@@ -105,7 +88,7 @@ test("hash picks the initial screen", async () => {
 });
 
 test("clicking a link shows the screen, reports it and moves focus to its heading", async () => {
-  const root = new Node("div");
+  const root = new FocusElement("div");
   const seen = [];
   const shell = mountPreviewShell(root, { screens: [fakeScreen("a"), fakeScreen("b")], onNavigate: (id) => seen.push(id) });
   await shell.ready;
@@ -120,7 +103,7 @@ test("clicking a link shows the screen, reports it and moves focus to its headin
 });
 
 test("a screen with no h1 gets the screen title as its heading, and focus goes there", async () => {
-  const root = new Node("div");
+  const root = new FocusElement("div");
   const plain = fakeScreen("p", "G", {
     mount: (c) => { const h = document.createElement("h2"); h.textContent = "Section"; c.replaceChildren(h); }
   });
@@ -136,7 +119,7 @@ test("a screen with no h1 gets the screen title as its heading, and focus goes t
 });
 
 test("skip link targets the screen region", async () => {
-  const root = new Node("div");
+  const root = new FocusElement("div");
   const shell = mountPreviewShell(root, { screens: [fakeScreen("a")] });
   await shell.ready;
   const skip = all(root).find((n) => n.className === "preview-skip");
@@ -146,7 +129,7 @@ test("skip link targets the screen region", async () => {
 });
 
 test("every screen states its data source before the view", async () => {
-  const root = new Node("div");
+  const root = new FocusElement("div");
   const shell = mountPreviewShell(root, { screens: [fakeScreen("a")] });
   await shell.ready;
   const meta = all(root).find((n) => n.className === "preview-screen-meta");
@@ -155,7 +138,7 @@ test("every screen states its data source before the view", async () => {
 });
 
 test("a screen that throws shows an honest error, and other screens still work", async () => {
-  const root = new Node("div");
+  const root = new FocusElement("div");
   const broken = fakeScreen("x", "G", { mount: () => { throw new Error("boom"); } });
   const shell = mountPreviewShell(root, { screens: [broken, fakeScreen("a")] });
   await shell.ready;
@@ -165,7 +148,7 @@ test("a screen that throws shows an honest error, and other screens still work",
 });
 
 test("a slow earlier mount cannot overwrite the screen shown after it", async () => {
-  const root = new Node("div");
+  const root = new FocusElement("div");
   let release;
   const slow = fakeScreen("slow", "G", {
     mount: async (c, { isCurrent }) => {
@@ -189,7 +172,7 @@ test("guarded import: a missing module yields one 'not in this build' screen", a
   assert.equal(result.status, "missing");
   assert.equal(result.screens.length, 1);
   assert.equal(result.screens[0].source, "missing");
-  const root = new Node("div");
+  const root = new FocusElement("div");
   result.screens[0].mount(root);
   assert.match(text(root), /not in this build yet/);
 });
@@ -217,8 +200,8 @@ test("guarded import: exported screens are prefixed, grouped and given fresh sam
     ["station-link", "Station", "Link and radio", "sample"],
     ["station-evidence", "Station", "Evidence trail", "sample"]
   ]);
-  result.screens[0].mount(new Node("div"));
-  result.screens[0].mount(new Node("div"));
+  result.screens[0].mount(new FocusElement("div"));
+  result.screens[0].mount(new FocusElement("div"));
   assert.deepEqual(calls.map(([, o]) => o.data.copy), [1, 2]);
 });
 

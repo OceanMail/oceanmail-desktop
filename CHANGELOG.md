@@ -38,6 +38,7 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 ### Changed
 
 - Linux CI: the `linux` job checks during the windowed launch that a Thunderbird window has `WM_CLASS` class `OceanMail`, matching `StartupWMClass` in the installed `.desktop` file, and lists every window's class in a notice (#291).
+- Space view tests: the last five view test files (Station pairing, preview shell, Station preview, welcome page, notification settings) also use the shared fake DOM, `space/views/test-support/fake-dom.js`, instead of their own (#295). Their "no markup" checks now use a fake whose `innerHTML` setter throws, so a markup write fails every test in the file. Same 907 tests.
 - Space view tests: the eight view test files share one fake DOM, `space/views/test-support/fake-dom.js`, instead of each defining its own. Views that must not write markup keep a fake whose `innerHTML` setter throws. `test-support/` folders are left out of the packages and of `npm run lint`, like `*.test.js` files (#288).
 - Station page: built from DOM nodes with text set as text, like the other Space views, instead of an HTML template written with `innerHTML`. Same structure, ids and wording (#284).
 - Dev tooling: `scripts/dev-launch.sh` and `scripts/station-trust-live.py` now use the packaged `packaging/common/oceanmail-user.js` as the profile's `user.js` instead of their own shorter pref lists (#255). A dev run gets the same prefs as the package, so on macOS it no longer asks for Contacts or shows the System Integration dialog, and it sends no telemetry.

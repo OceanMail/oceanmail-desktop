@@ -118,6 +118,16 @@ test("a valid record round-trips through loadPairing", async () => {
   assert.ok(Object.isFrozen(loaded));
 });
 
+test("savePairing stores only the known pairing fields", async () => {
+  const storage = fakeStorage();
+  await savePairing(storage, { ...RECORD, caPreviousTrust: 2, caPreexisting: true,
+    accessToken: "TOKEN-SECRET", privateKey: { d: "KEY-SECRET" }, host: "192.168.4.1", port: 8443,
+    permissionPattern: "https://192.168.4.1/*" });
+  assert.deepEqual(storage.data[PAIRING_KEY], { ...RECORD, caPreviousTrust: 2, caPreexisting: true });
+  assert.equal("accessToken" in storage.data[PAIRING_KEY], false);
+  assert.doesNotMatch(JSON.stringify(storage.writes), /SECRET/);
+});
+
 test("the optional CA trust fields round-trip", async () => {
   const storage = fakeStorage();
   await savePairing(storage, { ...RECORD, caPreviousTrust: 2, caPreexisting: true });

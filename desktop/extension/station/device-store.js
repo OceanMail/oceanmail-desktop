@@ -19,9 +19,18 @@ export async function loadPairing(storage) {
   return parseStoredPairing(stored ? stored[PAIRING_KEY] : null);
 }
 
+// Only the fields parseStoredPairing() reads back are stored. Any other
+// field on `record` (for example one a caller added by mistake) is dropped,
+// and so are the address parts parseStoredPairing() derives from `origin`.
+const STORED_FIELDS = ["origin", "stationId", "deviceId", "caSha256", "label", "pairedAtUnix",
+  "caPreviousTrust", "caPreexisting"];
+
 export async function savePairing(storage, record) {
-  if (!parseStoredPairing(record)) throw new Error("refusing to store an invalid pairing record");
-  await storage.set({ [PAIRING_KEY]: record });
+  const parsed = parseStoredPairing(record);
+  if (!parsed) throw new Error("refusing to store an invalid pairing record");
+  const stored = {};
+  for (const key of STORED_FIELDS) if (parsed[key] !== undefined) stored[key] = parsed[key];
+  await storage.set({ [PAIRING_KEY]: stored });
 }
 
 export async function clearPairing(storage) {

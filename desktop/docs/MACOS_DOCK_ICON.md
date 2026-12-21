@@ -17,7 +17,7 @@ bundle also breaks its signature (#227).
 
 | Option | Dock icon | Menu bar name, Cmd-Tab, notifications | Works on 153 ESR? | Cost |
 | --- | --- | --- | --- | --- |
-| A. Set the app icon at run time from the extension's experiment (js-ctypes, `[NSApp setApplicationIconImage:]`) | OceanMail's, from a second or so after start; Thunderbird's before that | Cmd-Tab follows the Dock icon. Menu bar name stays "Thunderbird". Notifications keep Thunderbird's icon (they read the bundle) | Trial in the `macos` CI job, see below | A few dozen lines in the experiment, macOS only; js-ctypes and the Objective-C runtime are a native call path that must be kept working on each ESR |
+| A. Set the app icon at run time from the extension's experiment (js-ctypes, `[NSApp setApplicationIconImage:]`) | OceanMail's, from a second or so after start; Thunderbird's before that | Cmd-Tab should follow the Dock icon (not checked). Menu bar name stays "Thunderbird". Notifications keep Thunderbird's icon (they read the bundle) | Yes: the `macos` CI trial on 153.9.0esr shows OceanMail's icon in the Dock, see below | A few dozen lines in the experiment, macOS only; js-ctypes and the Objective-C runtime are a native call path that must be kept working on each ESR |
 | B. `nsIMacDockSupport` | Badge only | Unchanged | Yes, but no fit | `setBadgeImage` draws a 12x12 badge in the tile's corner (`nsMacDockSupport.mm`, `BuildDockTile`); the interface has no call to replace the icon |
 | C. A launcher that stays the foreground app | Two Dock icons: the launcher's and Thunderbird's | Unchanged for the window that matters | Not tried | Needs a native launcher that owns a Dock tile while Thunderbird runs; the mail windows still belong to Thunderbird's tile |
 | D. A profile pref | n/a | n/a | No | There is no pref for the app icon or name |
@@ -43,12 +43,20 @@ after the call as `oceanmail-dock-trial-before.png` and
 notice says whether the image loaded and the call ran. Nothing in the trial
 fails the job.
 
-Result: pending the first run of the trial.
+Result (PR #298, commit c0d5731, run 50732849610): the call returned
+`icon-set`, and the running app's Dock tile changed from Thunderbird's blue
+bird (`oceanmail-dock-trial-before.png`) to OceanMail's emblem
+(`oceanmail-dock-trial-after.png`). The first attempt needed
+`-remote-allow-system-access`, which Gecko 153 requires for Marionette's
+chrome context; the product would not use Marionette at all, only the
+experiment's own privileged code.
 
 ## Recommendation
 
-Pending the trial. If option A shows OceanMail's icon in the Dock, the
-recommendation is A (Dock and Cmd-Tab right; menu bar name and
-notifications still Thunderbird's, recorded in the README). Only F gets the
-menu bar name right, and F needs the owner to revisit ADR-018 together with
-signing (#227). If A does not work, the gap stays as recorded.
+Option A. Set the Dock icon from the extension's experiment at startup on
+macOS, with the launcher bundle's `oceanmail.icns`. The Dock (and, it should
+follow, Cmd-Tab) then shows OceanMail's icon a moment after start. What
+stays Thunderbird's is recorded in the README: the icon for the first moment
+after start, the menu bar name and notifications. Only F gets the menu bar
+name right, and F needs the owner to revisit ADR-018 together with signing
+(#227). The implementation is a follow-up issue.

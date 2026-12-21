@@ -41,7 +41,7 @@ jobs:
       # nothing here comes from it (desktop #6).
       - run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
-          sudo apt-get update && sudo apt-get install -y librsvg2-bin xvfb imagemagick x11-utils
+          sudo apt-get update && sudo apt-get install -y librsvg2-bin xvfb imagemagick x11-utils desktop-file-utils appstream
       - run: packaging/build-linux.sh
         env:
           OCEANMAIL_BUILD: ${{ github.run_number }}
@@ -51,6 +51,22 @@ jobs:
           /tmp/om/oceanmail-desktop-*/install.sh
           test -x "$HOME/.local/bin/oceanmail-desktop"
           test -f "$HOME/.local/share/applications/oceanmail-desktop.desktop"
+          # desktop #304: the installed .desktop file and AppStream metadata
+          # are valid. Errors fail (desktop-file-validate exits non-zero only
+          # on errors; appstreamcli also on warnings and infos, so its "E:"
+          # lines decide); everything else is listed in the notice.
+          dfv=$(desktop-file-validate "$HOME/.local/share/applications/oceanmail-desktop.desktop" 2>&1) || { echo "$dfv"; echo "::error title=Linux .desktop file (desktop #304)::desktop-file-validate failed"; exit 1; }
+          mi="$HOME/.local/share/metainfo/oceanmail-desktop.metainfo.xml"
+          test -f "$mi"
+          asv=$(appstreamcli validate --no-net --pedantic --no-color "$mi" 2>&1 || true)
+          echo "$asv"
+          if printf '%s\n' "$asv" | grep -q '^E:'; then
+            echo "::error title=Linux AppStream metadata (desktop #304)::appstreamcli reported errors"
+            exit 1
+          fi
+          echo "::notice title=Linux desktop and AppStream files (desktop #304)::desktop-file-validate: ${dfv:-no messages}; appstreamcli: $(printf '%s' "$asv" | tr '\n' ' ')"
+          # The metainfo names the .desktop file it describes.
+          grep -qF '<launchable type="desktop-id">oceanmail-desktop.desktop</launchable>' "$mi"
           # ADR-018: Mozilla's updater stays and the policy points it at OceanMail.
           test -x "$HOME/.local/lib/oceanmail-desktop/thunderbird/updater"
           grep -q '"AppUpdateURL": "https://updates.oceanmail.fyi/' "$HOME/.local/lib/oceanmail-desktop/thunderbird/distribution/policies.json"
@@ -179,6 +195,7 @@ jobs:
           echo "PASS Gecko wrote its app data under ~/.oceanmail-desktop (Crash Reports, Pending Pings; Glean database $glean)"
           "$HOME/.local/lib/oceanmail-desktop/uninstall.sh"
           test ! -e "$HOME/.local/lib/oceanmail-desktop"
+          test ! -e "$HOME/.local/share/metainfo/oceanmail-desktop.metainfo.xml"
           test -d "$HOME/.local/share/oceanmail-desktop/profile"
           /tmp/om/oceanmail-desktop-*/uninstall.sh --purge
           test ! -e "$HOME/.local/share/oceanmail-desktop"

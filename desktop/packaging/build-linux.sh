@@ -33,6 +33,7 @@ cp -r "$PKG_DIR/theme" "$APP/theme"
 cp "$PKG_DIR/common/oceanmail-user.js" "$APP/"
 cp "$PKG_DIR/linux/oceanmail-app.ini" "$APP/"
 cp "$PKG_DIR/linux/oceanmail-desktop" "$PKG_DIR/linux/oceanmail-desktop.desktop" \
+   "$PKG_DIR/linux/oceanmail-desktop.metainfo.xml" \
    "$PKG_DIR/linux/install.sh" "$PKG_DIR/linux/uninstall.sh" "$APP/"
 cp "$PKG_DIR/common/README-package.txt" "$APP/README.txt"
 cp "$DESKTOP_DIR/../LICENSE" "$APP/LICENSE-OceanMail-AGPL-3.0.txt"

@@ -41,7 +41,7 @@ jobs:
       # nothing here comes from it (desktop #6).
       - run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
-          sudo apt-get update && sudo apt-get install -y librsvg2-bin xvfb imagemagick x11-utils desktop-file-utils appstream
+          sudo apt-get update && sudo apt-get install -y librsvg2-bin xvfb imagemagick x11-utils desktop-file-utils appstream dbus python3-dbus python3-gi libnotify4
       - name: Download file name (version, build number, date)
         id: dl
         run: echo "name=$(packaging/common/download-name.sh "$(node -p "require('./extension/manifest.json').version")")" >> "$GITHUB_OUTPUT"
@@ -198,6 +198,25 @@ jobs:
           fi
           if [ -f "$HOME/.oceanmail-desktop/Crash Reports/glean/db/data.safe.bin" ]; then glean=present; else glean="not flushed yet"; fi
           echo "PASS Gecko wrote its app data under ~/.oceanmail-desktop (Crash Reports, Pending Pings; Glean database $glean)"
+          # desktop #305, a record, not a check: which app name and icon do
+          # OceanMail's desktop notifications carry? On a private session
+          # bus, scripts/fake-notification-server.py stands in for the
+          # desktop's notification server and logs every Notify call;
+          # OceanMail runs with -marionette and scripts/show-test-notification.mjs
+          # shows one alert through Gecko's alerts service, the path every
+          # OceanMail notification takes. Nothing here fails the job.
+          rm -f /tmp/oceanmail-notify.jsonl
+          xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- sh -c '
+            /usr/bin/python3 scripts/fake-notification-server.py /tmp/oceanmail-notify.jsonl & srv=$!
+            sleep 2
+            "$HOME/.local/bin/oceanmail-desktop" -marionette -remote-allow-system-access & sleep 30
+            node scripts/show-test-notification.mjs || true
+            sleep 5
+            pkill -f "[o]ceanmail-desktop/thunderbird/" || true
+            kill "$srv" || true' || true
+          sleep 3
+          notify=$(tr '\n' ' ' < /tmp/oceanmail-notify.jsonl 2>/dev/null || true)
+          echo "::notice title=Linux notification identity (desktop #305)::${notify:-no Notify call reached the notification server}"
           "$HOME/.local/lib/oceanmail-desktop/uninstall.sh"
           test ! -e "$HOME/.local/lib/oceanmail-desktop"
           test ! -e "$HOME/.local/share/metainfo/oceanmail-desktop.metainfo.xml"
@@ -212,6 +231,7 @@ jobs:
           path: |
             /tmp/oceanmail-linux.png
             /tmp/oceanmail-window-icon-*.png
+            /tmp/oceanmail-notify.jsonl
           if-no-files-found: warn
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

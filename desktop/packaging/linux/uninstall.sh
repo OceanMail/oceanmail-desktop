@@ -21,7 +21,8 @@ while [ $# -gt 0 ]; do
     shift
 done
 
-rm -f "$PREFIX/bin/oceanmail-desktop" "$PREFIX/share/applications/oceanmail-desktop.desktop"
+rm -f "$PREFIX/bin/oceanmail-desktop" "$PREFIX/share/applications/oceanmail-desktop.desktop" \
+    "$PREFIX/share/metainfo/oceanmail-desktop.metainfo.xml"
 for d in "$PREFIX"/share/icons/hicolor/*/apps; do
     rm -f "$d/oceanmail-desktop.png" "$d/oceanmail-desktop.svg"
 done

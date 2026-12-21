@@ -220,6 +220,16 @@ Tests: `packaging/make-update-xml.test.js`, against
   every top-level window's `WM_CLASS` with `xprop`, and fails if the
   installed `.desktop` file's `StartupWMClass` is not `OceanMail` or no
   window has that class. The notice lists each window's instance and class.
+- Linux window icon (known gap, desktop #299): window lists, Alt-Tab and
+  taskbars that use a window's own `_NET_WM_ICON` show Thunderbird's blue
+  bird, not the OceanMail emblem. Gecko sets that icon from Mozilla's
+  `chrome/icons/default/` files. During the windowed launch the `linux` job
+  saves the largest size of each viewable OceanMail window's icon as
+  `oceanmail-window-icon-<id>.png` in the `screenshot-linux` artifact, and a
+  notice lists the sizes (`packaging/linux/net-wm-icon.mjs`, not shipped). A
+  window without the property is reported, not failed. Checked by eye in run
+  50744302764: both windows carry one 256x256 Thunderbird icon. #307 asks
+  how to set OceanMail's own icon without editing Mozilla's files.
 - No System Integration ("Set as Default") dialog on Windows either
   (desktop #240): `windows-smoke` checks that the profile's `user.js` has
   `mail.winsearch.firstRunDone` and that the bundled `messenger.js` still

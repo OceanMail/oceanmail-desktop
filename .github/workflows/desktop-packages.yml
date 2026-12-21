@@ -75,8 +75,33 @@ jobs:
             echo "$w $m $c"
           done
           WMEOF
-          rm -f /tmp/oceanmail-wm-class.txt
-          xvfb-run -a -s "-screen 0 1440x900x24" sh -c '"$HOME/.local/bin/oceanmail-desktop" & sleep 40; import -window root /tmp/oceanmail-linux.png; sh /tmp/om-wm-class.sh > /tmp/oceanmail-wm-class.txt; pkill -f "[o]ceanmail-desktop/thunderbird/" || true' || true
+          # #299: window lists and Alt-Tab show the window's own
+          # _NET_WM_ICON, not the .desktop icon. Each viewable OceanMail
+          # window's property is saved here and turned into a PNG below.
+          # xprop cuts long properties short by default, and a 256 px icon
+          # alone is 256 KiB, hence -len.
+          cat > /tmp/om-wm-icon.sh <<'ICONEOF'
+          for w in $(xwininfo -root -children | awk '/^ +0x/ {print $1}'); do
+            xprop -id "$w" WM_CLASS 2>/dev/null | grep -q '"OceanMail"$' || continue
+            xwininfo -id "$w" | grep -q 'Map State: IsViewable' || continue
+            xprop -len 16777216 -id "$w" -notype 32c _NET_WM_ICON > "/tmp/om-wm-icon/$w.txt" 2>&1 || true
+          done
+          ICONEOF
+          rm -rf /tmp/oceanmail-wm-class.txt /tmp/om-wm-icon /tmp/oceanmail-window-icon-*.png
+          mkdir -p /tmp/om-wm-icon
+          xvfb-run -a -s "-screen 0 1440x900x24" sh -c '"$HOME/.local/bin/oceanmail-desktop" & sleep 40; import -window root /tmp/oceanmail-linux.png; sh /tmp/om-wm-class.sh > /tmp/oceanmail-wm-class.txt; sh /tmp/om-wm-icon.sh; pkill -f "[o]ceanmail-desktop/thunderbird/" || true' || true
+          # #299: the largest size of each window's icon is saved as
+          # oceanmail-window-icon-<id>.png in the screenshot-linux artifact,
+          # for a check by eye. A window without the property is reported,
+          # not failed.
+          icons=""
+          for f in /tmp/om-wm-icon/*.txt; do
+            [ -e "$f" ] || continue
+            w=$(basename "$f" .txt)
+            r=$(node packaging/linux/net-wm-icon.mjs "$f" "/tmp/oceanmail-window-icon-$w.png" || true)
+            icons="$icons$w: $r;"
+          done
+          echo "::notice title=Linux window icon (desktop #299)::_NET_WM_ICON of each viewable OceanMail window (id: sizes, or none): ${icons:-no viewable OceanMail window}"
           # #291: docks and taskbars group the running window by its WM_CLASS
           # res_class, which must be OceanMail (the launcher's --class) and
           # match StartupWMClass in the installed .desktop file.
@@ -162,7 +187,9 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: screenshot-linux
-          path: /tmp/oceanmail-linux.png
+          path: |
+            /tmp/oceanmail-linux.png
+            /tmp/oceanmail-window-icon-*.png
           if-no-files-found: warn
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

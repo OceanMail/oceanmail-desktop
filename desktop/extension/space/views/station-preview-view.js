@@ -37,6 +37,7 @@ import { parseEvidenceTrail, TRAIL_STEP_RECORD_MAX } from "../../station/status-
 import { trailStepLabel } from "./link-status-format.js";
 import { buildStationOverview } from "../models/station-overview-model.js";
 import { directionNode } from "../lib/transfer-direction.js";
+import { claimContainer, whileLive } from "../lib/mount-guard.js";
 
 export const STATION_PREVIEW_SCREENS = Object.freeze([
   Object.freeze({ id: "link", title: "Link and radio", mount: (c, o) => mountLinkScreen(c, o) }),
@@ -59,6 +60,8 @@ export function sampleData() {
 // shown; `onScreenChange(id)` is called when the user picks another (the
 // caller can keep it in the URL). Returns { show(id) }.
 export function mountStationPreview(container, { screen = "link", onScreenChange, data = sampleData() } = {}) {
+  // #297: a tab of an earlier mount of this container does nothing.
+  const isLive = claimContainer(container);
   container.replaceChildren();
   container.appendChild(el("h1", "", "Station"));
   container.appendChild(el("p", "page-lead",
@@ -83,15 +86,15 @@ export function mountStationPreview(container, { screen = "link", onScreenChange
     tab.setAttribute("role", "tab");
     tab.setAttribute("id", `station-preview-tab-${s.id}`);
     tab.setAttribute("aria-controls", "station-preview-panel");
-    tab.addEventListener("click", () => select(s.id, true));
-    tab.addEventListener("keydown", (event) => {
+    tab.addEventListener("click", whileLive(isLive, () => select(s.id, true)));
+    tab.addEventListener("keydown", whileLive(isLive, (event) => {
       const last = STATION_PREVIEW_SCREENS.length - 1;
       const next = { ArrowRight: index === last ? 0 : index + 1, ArrowLeft: index === 0 ? last : index - 1, Home: 0, End: last }[event.key];
       if (next === undefined) return;
       event.preventDefault();
       select(STATION_PREVIEW_SCREENS[next].id, true);
       if (typeof tabs[next].focus === "function") tabs[next].focus();
-    });
+    }));
     tablist.appendChild(tab);
     return tab;
   });

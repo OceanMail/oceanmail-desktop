@@ -11,6 +11,7 @@
 import { Implemented, requestLoopbackPermission } from "../../station/station-client.js";
 import { formatEvidenceTrail, formatLinkStatus } from "./link-status-format.js";
 import { readWithLastKnown, lastKnownNote } from "../lib/last-known.js";
+import { claimContainer, whileLive } from "../lib/mount-guard.js";
 
 // The page's fixed structure, built from DOM nodes with text set as text
 // (#284), like the other Space views (#68, #113): no markup is parsed, so
@@ -68,8 +69,10 @@ function stationPageNodes() {
 // routes.
 
 export function mountStationView(container, { statusClient } = {}) {
+  // #297: a handler of an earlier mount of this container does nothing.
+  const isLive = claimContainer(container);
   container.replaceChildren(...stationPageNodes());
-  const resetLinkPanels = mountLinkPanels(container, statusClient);
+  const resetLinkPanels = mountLinkPanels(container, statusClient, isLive);
 
   const checkBtn = container.querySelector("#station-check-btn");
   const resultEl = container.querySelector("#station-result");
@@ -82,7 +85,7 @@ export function mountStationView(container, { statusClient } = {}) {
   // the first request resolves).
   let requestGeneration = 0;
 
-  checkBtn.addEventListener("click", async () => {
+  checkBtn.addEventListener("click", whileLive(isLive, async () => {
     const baseUrl = baseUrlInput.value.trim().replace(/\/$/, "");
     const generation = ++requestGeneration;
     // The only loopback address OceanMail can be allowed to reach is
@@ -115,7 +118,7 @@ export function mountStationView(container, { statusClient } = {}) {
       }
       resultEl.textContent = devCheckText(err);
     }
-  });
+  }));
   // Call when the paired Station client changes (paired, forgotten or
   // replaced): clears results that belong to the previous Station and drops
   // its pending reads.
@@ -196,7 +199,7 @@ function errorText(err, notFound = "Station does not offer this read (404). It m
   }
 }
 
-function mountLinkPanels(container, statusClientOrGetter) {
+function mountLinkPanels(container, statusClientOrGetter, isLive) {
   const currentClient = () =>
     (typeof statusClientOrGetter === "function" ? statusClientOrGetter() : statusClientOrGetter) || null;
   const linkBtn = container.querySelector("#station-link-btn");
@@ -207,7 +210,7 @@ function mountLinkPanels(container, statusClientOrGetter) {
   let linkGeneration = 0;
   let evidenceGeneration = 0;
 
-  linkBtn.addEventListener("click", async () => {
+  linkBtn.addEventListener("click", whileLive(isLive, async () => {
     const statusClient = currentClient();
     if (!statusClient) { linkEl.textContent = NO_AUTH_MESSAGE; return; }
     const generation = ++linkGeneration;
@@ -227,9 +230,9 @@ function mountLinkPanels(container, statusClientOrGetter) {
     } catch (err) {
       linkEl.textContent = errorText(err);
     }
-  });
+  }));
 
-  evidenceBtn.addEventListener("click", async () => {
+  evidenceBtn.addEventListener("click", whileLive(isLive, async () => {
     const statusClient = currentClient();
     if (!statusClient) { evidenceEl.textContent = NO_AUTH_MESSAGE; return; }
     const generation = ++evidenceGeneration;
@@ -240,7 +243,7 @@ function mountLinkPanels(container, statusClientOrGetter) {
     } catch (err) {
       if (generation === evidenceGeneration) evidenceEl.textContent = errorText(err, "Station has no record for that Message-ID.");
     }
-  });
+  }));
 
   return () => {
     linkGeneration++;

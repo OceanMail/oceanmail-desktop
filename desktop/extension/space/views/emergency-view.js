@@ -24,6 +24,8 @@
 // #68: the view builds every node with createElement, createTextNode and
 // textContent; no markup is written, so nothing it shows is parsed as HTML.
 
+import { claimContainer, whileLive } from "../lib/mount-guard.js";
+
 // DT-21 (AUD-02, QS-06): every Emergency surface states, in these words, that
 // OceanMail is not a replacement for official distress systems: the Emergency
 // view, its local draft and the ordinary-email fallback compose body. Kept as
@@ -73,6 +75,8 @@ function ordinaryFallbackBody(template) {
 }
 
 export function mountEmergencyView(container) {
+  // #297: a handler of an earlier mount of this container does nothing.
+  const isLive = claimContainer(container);
   let selectedTemplate = null;
 
   render();
@@ -116,10 +120,10 @@ export function mountEmergencyView(container) {
       const btn = el("button", "emergency-template-btn", option.label);
       btn.type = "button";
       btn.setAttribute("aria-pressed", String(selectedTemplate === option.id));
-      btn.addEventListener("click", () => {
+      btn.addEventListener("click", whileLive(isLive, () => {
         selectedTemplate = option.id;
         render();
-      });
+      }));
       templatesEl.appendChild(btn);
     }
 
@@ -147,9 +151,9 @@ export function mountEmergencyView(container) {
     selectBtn.id = "emergency-select-btn";
     selectBtn.type = "button";
     selectBtn.hidden = !template;
-    selectBtn.addEventListener("click", () => {
+    selectBtn.addEventListener("click", whileLive(isLive, () => {
       draftText.select();
-    });
+    }));
 
     const ordinaryBtn = el("button", "btn", "Open ordinary email (not Emergency OMail)");
     ordinaryBtn.id = "emergency-ordinary-btn";
@@ -159,7 +163,7 @@ export function mountEmergencyView(container) {
     const resultEl = el("pre", "station-result", "Not opened yet.");
     resultEl.id = "emergency-ordinary-result";
 
-    ordinaryBtn.addEventListener("click", async () => {
+    ordinaryBtn.addEventListener("click", whileLive(isLive, async () => {
       resultEl.textContent = "Opening native compose (ordinary mail)…";
       try {
         const tab = await browser.compose.beginNew(undefined, {
@@ -170,7 +174,7 @@ export function mountEmergencyView(container) {
       } catch (err) {
         resultEl.textContent = `Failed: ${err.message}`;
       }
-    });
+    }));
 
     container.replaceChildren(
       el("h1", "", "Emergency"),

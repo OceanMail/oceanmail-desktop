@@ -2,33 +2,27 @@ import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { mountNotificationSettingsView } from "./notification-settings-view.js";
 import { createPreferencesStore, createInMemoryStorageArea } from "../lib/preferences.js";
+import { elementRefusingMarkup, elements, installDocument } from "./test-support/fake-dom.js";
 
-// STATIC / UNIT: a minimal DOM double checks the DT-15 settings page: one
-// labelled checkbox per category, Grid status on by default, Emergency
-// locked on, and that a change is saved (or rolled back when saving fails).
-// Not layout or Thunderbird behaviour.
+// STATIC / UNIT: the shared fake DOM (test-support/fake-dom.js, #288)
+// checks the DT-15 settings page: one labelled checkbox per category, Grid
+// status on by default, Emergency locked on, and that a change is saved (or
+// rolled back when saving fails). Not layout or Thunderbird behaviour.
+// Writing innerHTML throws in this fake, so a page that went back to markup
+// would fail every test.
 const originalDocument = globalThis.document;
 afterEach(() => { globalThis.document = originalDocument; });
 
-class Node {
-  constructor(tag) {
-    this.tag = tag; this.children = []; this.attributes = {}; this.listeners = {};
-    this.textContent = ""; this.className = ""; this.checked = false; this.disabled = false;
-  }
-  appendChild(child) { this.children.push(child); return child; }
-  replaceChildren() { this.children = []; }
-  setAttribute(key, value) { this.attributes[key] = value; }
-  addEventListener(name, fn) { this.listeners[name] = fn; }
-}
+const Element = elementRefusingMarkup("the notification settings page must not write innerHTML");
 
-function all(node) { return [node, ...node.children.flatMap(all)]; }
+function all(node) { return [node, ...elements(node)]; }
 const checkboxes = (root) => all(root).filter((n) => n.tag === "input" && n.attributes.type === "checkbox");
 const box = (root, id) => checkboxes(root).find((n) => n.attributes.id === `notify-${id}`);
 const status = (root) => all(root).find((n) => n.attributes.role === "status");
 
 async function mount(store = createPreferencesStore(createInMemoryStorageArea())) {
-  globalThis.document = { createElement: (tag) => new Node(tag) };
-  const root = new Node("div");
+  installDocument(Element);
+  const root = new Element("div");
   await mountNotificationSettingsView(root, store);
   return { root, store };
 }
@@ -57,7 +51,7 @@ test("Emergency is shown checked and cannot be changed", async () => {
   const emergency = box(root, "emergency");
   assert.equal(emergency.checked, true);
   assert.equal(emergency.disabled, true);
-  assert.equal(emergency.listeners.change, undefined);
+  assert.equal((emergency.listeners.change ?? []).length, 0);
   assert.match(all(root).map((n) => n.textContent).join("\n"), /always on/);
 });
 
@@ -74,7 +68,7 @@ test("unticking a category saves it and says so", async () => {
   const { root } = await mount(createPreferencesStore(storageArea));
   const grid = box(root, "grid-status");
   grid.checked = false;
-  await grid.listeners.change();
+  await grid.fire("change");
   assert.deepEqual(await storageArea.get(["notifyGridStatus"]), { notifyGridStatus: false });
   assert.equal(status(root).textContent, "Grid status notifications off. Saved.");
   assert.equal(status(root).attributes["aria-live"], "polite");
@@ -91,7 +85,7 @@ test("a failed save puts the checkbox back and says the setting is unchanged", a
     const { root } = await mount(store);
     const arrival = box(root, "arrival");
     arrival.checked = false;
-    await arrival.listeners.change();
+    await arrival.fire("change");
     assert.equal(arrival.checked, true);
     assert.equal(status(root).textContent, "Could not save New mail. The setting is unchanged.");
   } finally {
@@ -112,9 +106,9 @@ test("two quick changes whose saves both fail leave the checkbox on the stored v
   const { root } = await mount(store);
   const arrival = box(root, "arrival");
   arrival.checked = false;
-  const first = arrival.listeners.change();
+  const first = arrival.fire("change");
   arrival.checked = true;
-  const second = arrival.listeners.change();
+  const second = arrival.fire("change");
   release();
   await Promise.all([first, second]);
   assert.equal(arrival.checked, true);
@@ -134,11 +128,15 @@ test("if the stored value cannot be read either, the checkbox goes back to befor
   const { root } = await mount(store);
   const weather = box(root, "weather");
   weather.checked = false;
-  await weather.listeners.change();
+  await weather.fire("change");
   assert.equal(weather.checked, true);
 });
 
 test("nothing is rendered as markup", async () => {
+  // mount() uses a fake whose innerHTML setter throws; check that it does,
+  // so this test cannot pass on a fake that quietly accepts markup.
+  installDocument(Element);
+  assert.throws(() => { new Element("div").innerHTML = "<b>x</b>"; }, /must not write innerHTML/);
   const { root } = await mount();
-  assert.equal(all(root).some((n) => "innerHTML" in n), false);
+  assert.ok(checkboxes(root).length > 0);
 });

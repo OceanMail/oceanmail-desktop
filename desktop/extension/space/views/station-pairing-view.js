@@ -10,6 +10,8 @@
 // Built with DOM nodes and textContent only (no HTML string templates), so
 // nothing the Station or the user supplies is ever parsed as markup.
 
+import { claimContainer, whileLive } from "../lib/mount-guard.js";
+
 const ERROR_TEXT = {
   invalid_address: "Enter the Station address with its port, for example 192.168.4.1:8443.",
   invalid_code: "The pairing code is 10 letters and digits, shown as XXXXX-XXXXX.",
@@ -68,8 +70,11 @@ function shortFingerprint(hex) {
 // called with the authenticated client after pairing or restore, and with
 // null after forgetting, so the Station page panels can use it.
 export async function mountStationPairing(container, { service, onClient, defaultLabel = "OceanMail Desktop" }) {
+  // #297: the card replaces an earlier mount's card in this container, and
+  // that mount's buttons do nothing any more.
+  const isLive = claimContainer(container);
   const card = el("div", { className: "card pairing-card" });
-  container.appendChild(card);
+  container.replaceChildren(card);
 
   async function showPaired(state) {
     card.replaceChildren();
@@ -116,8 +121,8 @@ export async function mountStationPairing(container, { service, onClient, defaul
         status.textContent = pairingErrorText(err);
       }
     }
-    checkBtn.addEventListener("click", check);
-    forgetBtn.addEventListener("click", async () => {
+    checkBtn.addEventListener("click", whileLive(isLive, check));
+    forgetBtn.addEventListener("click", whileLive(isLive, async () => {
       forgetBtn.disabled = true;
       try {
         await service.forget({ origin: record.origin, deviceId: record.deviceId });
@@ -134,7 +139,7 @@ export async function mountStationPairing(container, { service, onClient, defaul
       }
       onClient(null);
       showForm();
-    });
+    }));
     onClient(client);
     if (client) await check();
   }
@@ -160,7 +165,7 @@ export async function mountStationPairing(container, { service, onClient, defaul
     const status = el("p", { className: "gap-note pairing-status", text: message });
     card.appendChild(status);
 
-    pairBtn.addEventListener("click", () => {
+    pairBtn.addEventListener("click", whileLive(isLive, () => {
       let prepared;
       try {
         prepared = service.prepare({ address: address.value, code: code.value,
@@ -183,7 +188,7 @@ export async function mountStationPairing(container, { service, onClient, defaul
           status.textContent = pairingErrorText(err);
           pairBtn.disabled = false;
         });
-    });
+    }));
   }
 
   let restored = null;

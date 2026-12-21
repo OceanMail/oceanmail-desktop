@@ -1,27 +1,23 @@
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { mountStationPairing, pairingErrorText } from "./station-pairing-view.js";
+import { elementRefusingMarkup, elements, installDocument, textParts } from "./test-support/fake-dom.js";
 
-// STATIC / UNIT: a minimal DOM double and a fake pairing service check the
-// card's wording and its calls into the service. No network, no real
-// pairing, no Thunderbird behaviour and no layout.
+// STATIC / UNIT: the shared fake DOM (test-support/fake-dom.js, #288) and a
+// fake pairing service check the card's wording and its calls into the
+// service. No network, no real pairing, no Thunderbird behaviour and no
+// layout. Writing innerHTML throws in this fake, so a card that went back to
+// markup would fail every test.
 const originalDocument = globalThis.document;
 afterEach(() => { globalThis.document = originalDocument; });
 
-class Node {
-  constructor(tag) { this.tag = tag; this.children = []; this.attributes = {}; this.listeners = {}; this.textContent = ""; this.className = ""; }
-  appendChild(child) { this.children.push(child); return child; }
-  append(...nodes) { this.children.push(...nodes); }
-  replaceChildren() { this.children = []; }
-  setAttribute(key, value) { this.attributes[key] = value; }
-  addEventListener(name, fn) { this.listeners[name] = fn; }
-}
+const Element = elementRefusingMarkup("the Station pairing card must not write innerHTML");
 
-function all(node) { return [node, ...node.children.flatMap(all)]; }
-function text(node) { return all(node).map((n) => n.textContent).join("\n"); }
+function all(node) { return [node, ...elements(node)]; }
+function text(node) { return textParts(node).join("\n"); }
 // Everything a reader of the page could be shown: text, attributes, input values.
 function rendered(node) {
-  return all(node).flatMap((n) => [n.textContent, n.value ?? "", ...Object.values(n.attributes)]).join("\n");
+  return [...textParts(node), ...all(node).flatMap((n) => [n.value ?? "", ...Object.values(n.attributes)])].join("\n");
 }
 function button(root, label) { return all(root).find((n) => n.tag === "button" && n.textContent === label); }
 function status(root) { return all(root).find((n) => n.className === "gap-note pairing-status"); }
@@ -29,7 +25,7 @@ function badge(root) { return all(root).find((n) => n.className.startsWith("badg
 function inputs(root) {
   const byLabel = {};
   for (const label of all(root).filter((n) => n.tag === "label")) {
-    byLabel[label.children[0].textContent] = label.children[1];
+    byLabel[label.childNodes[0].textContent] = label.childNodes[1];
   }
   return byLabel;
 }
@@ -73,11 +69,8 @@ function fakeService(overrides = {}) {
 }
 
 async function mount(service, options = {}) {
-  globalThis.document = {
-    createElement: (tag) => new Node(tag),
-    createTextNode: (value) => Object.assign(new Node("#text"), { textContent: value })
-  };
-  const root = new Node("div");
+  installDocument(Element);
+  const root = new Element("div");
   const clients = [];
   await mountStationPairing(root, { service, onClient: (client) => clients.push(client), ...options });
   return { root, clients };
@@ -178,7 +171,7 @@ test("submitting calls the service once with the entered code and label, then sh
   const service = fakeService({ pair: async () => ({ record: RECORD, client }) });
   const { root, clients } = await mount(service);
   fill(root, { label: "Chart table laptop" });
-  button(root, "Pair").listeners.click();
+  button(root, "Pair").fire("click");
   // Synchronous part of the click: validated, permission requested, button locked.
   assert.equal(button(root, "Pair").disabled, true);
   assert.equal(status(root).textContent, "Connecting to the Station…");
@@ -206,7 +199,7 @@ test("a validation error from prepare shows the mapped text and contacts nothing
   const service = fakeService({ prepare: () => { throw codeError("invalid_code"); } });
   const { root, clients } = await mount(service);
   fill(root, { code: "nope" });
-  button(root, "Pair").listeners.click();
+  button(root, "Pair").fire("click");
   await settle();
   assert.equal(status(root).textContent, DOCUMENTED_ERROR_TEXT.invalid_code);
   assert.equal(service.count("requestHostPermission"), 0);
@@ -219,7 +212,7 @@ test("a refused host permission shows the permission text and does not pair", as
   const service = fakeService({ requestHostPermission: async () => false });
   const { root, clients } = await mount(service);
   fill(root);
-  button(root, "Pair").listeners.click();
+  button(root, "Pair").fire("click");
   await settle();
   assert.equal(status(root).textContent, DOCUMENTED_ERROR_TEXT.permission_denied);
   assert.equal(service.count("pair"), 0);
@@ -240,7 +233,7 @@ test("a service error shows the mapped text and leaves the form usable for anoth
   const { root, clients } = await mount(service);
   fill(root, { code: "AAAAA-11111" });
   const pairBtn = button(root, "Pair");
-  pairBtn.listeners.click();
+  pairBtn.fire("click");
   await settle();
 
   assert.equal(status(root).textContent, DOCUMENTED_ERROR_TEXT.pairing_rejected);
@@ -254,7 +247,7 @@ test("a service error shows the mapped text and leaves the form usable for anoth
   assert.deepEqual(clients, []);
 
   inputs(root)["Pairing code"].value = "BBBBB-22222";
-  pairBtn.listeners.click();
+  pairBtn.fire("click");
   await settle();
   assert.equal(service.count("pair"), 2);
   assert.equal(service.calls.filter(([name]) => name === "pair")[1][1].code, "BBBBB-22222");
@@ -268,7 +261,7 @@ test("an unknown service error shows only the generic text", async () => {
   const service = fakeService({ pair: async () => { throw err; } });
   const { root } = await mount(service);
   fill(root);
-  button(root, "Pair").listeners.click();
+  button(root, "Pair").fire("click");
   await settle();
   assert.equal(status(root).textContent, "Pairing failed.");
   assert.doesNotMatch(rendered(root), /SECRET-D|mystery/);
@@ -317,7 +310,7 @@ test("the paired state never renders a token or private key material", async () 
   assert.doesNotMatch(page, /SECRET/);
   assert.doesNotMatch(page, /PRIVATE KEY/);
   assert.doesNotMatch(page, /\[object Object\]/);
-  assert.equal(all(root).some((n) => "innerHTML" in n), false);
+  // No markup either: mount() uses a fake whose innerHTML setter throws.
 });
 
 test("pairing through the form does not render the code or secrets the service returns", async () => {
@@ -327,7 +320,7 @@ test("pairing through the form does not render the code or secrets the service r
   });
   const { root } = await mount(service);
   fill(root, { code: "ZZZZZ-99999" });
-  button(root, "Pair").listeners.click();
+  button(root, "Pair").fire("click");
   await settle();
   assert.equal(badge(root).textContent, "Paired");
   assert.doesNotMatch(rendered(root), /SECRET|ZZZZZ-99999/);
@@ -354,7 +347,7 @@ test("a failed permission check shows the mapped text and can be retried", async
   assert.equal(status(root).textContent, DOCUMENTED_ERROR_TEXT.unauthorized);
   assert.equal(badge(root).textContent, "Paired");
   fail = false;
-  await button(root, "Check permissions").listeners.click();
+  await button(root, "Check permissions").fire("click");
   assert.equal(client.contextCalls, 2);
   assert.match(status(root).textContent, /^Paired\. This computer has no permissions yet/);
 });
@@ -383,7 +376,7 @@ test("forgetting calls the service once for this pairing, clears the client and 
   const client = fakeClient();
   const service = fakeService({ restore: async () => ({ record: RECORD, client, problem: null }) });
   const { root, clients } = await mount(service);
-  await button(root, "Forget this Station").listeners.click();
+  await button(root, "Forget this Station").fire("click");
   assert.deepEqual(service.calls.filter(([name]) => name === "forget"),
     [["forget", { origin: RECORD.origin, deviceId: RECORD.deviceId }]]);
   assert.deepEqual(clients, [client, null]);
@@ -400,7 +393,7 @@ test("a failed forget keeps the pairing and the client and lets the user try aga
   });
   const { root, clients } = await mount(service);
   const forgetBtn = button(root, "Forget this Station");
-  await forgetBtn.listeners.click();
+  await forgetBtn.fire("click");
   assert.match(status(root).textContent, /Nothing was forgotten; try again\./);
   assert.doesNotMatch(rendered(root), /SECRET/);
   assert.equal(forgetBtn.disabled, false);
@@ -416,7 +409,7 @@ test("a pairing changed in another window is reported and not forgotten again", 
   });
   const { root, clients } = await mount(service);
   const forgetBtn = button(root, "Forget this Station");
-  await forgetBtn.listeners.click();
+  await forgetBtn.fire("click");
   assert.match(status(root).textContent, /forgotten or replaced in another window\. Reload this page/);
   assert.equal(forgetBtn.disabled, true);
   assert.deepEqual(clients, [client]);
@@ -426,9 +419,11 @@ test("a pairing changed in another window is reported and not forgotten again", 
 test("nothing is rendered as markup in either state", async () => {
   const unpaired = await mount(fakeService());
   const paired = await mount(fakeService({ restore: async () => ({ record: RECORD, client: fakeClient(), problem: null }) }));
-  for (const { root } of [unpaired, paired]) {
-    assert.equal(all(root).some((n) => "innerHTML" in n), false);
-  }
+  // mount() uses a fake whose innerHTML setter throws: both mounts above
+  // would have failed on a markup write. Check the fake really refuses it.
+  for (const { root } of [unpaired, paired]) assert.ok(elements(root).length > 0);
+  installDocument(Element);
+  assert.throws(() => { new Element("div").innerHTML = "<b>x</b>"; }, /must not write innerHTML/);
 });
 
 // --- #78: lookups use own keys only ------------------------------------------

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the OceanMail Desktop Windows x64 packages on Linux:
-#   dist/OceanMail-Desktop-<version>-windows-x64-setup.exe  (per-user installer)
-#   dist/OceanMail-Desktop-<version>-windows-x64.zip        (portable folder)
+#   dist/OceanMail-Desktop-<name>-windows-x64-setup.exe  (per-user installer)
+#   dist/OceanMail-Desktop-<name>-windows-x64.zip        (portable folder)
+# <name> comes from common/download-name.sh (X.Y.Z.BUILD.YYMMDD-HHMM before 1.0).
 # Needs: curl, 7z (p7zip-full), x86_64-w64-mingw32-gcc/windres
 # (gcc-mingw-w64-x86-64), makensis (nsis), rsvg-convert, icotool (icoutils), convert (imagemagick).
 set -euo pipefail
@@ -15,8 +16,9 @@ IFS=. read -r V1 V2 V3 _ <<< "$VERSION"
 BUILD="${OCEANMAIL_BUILD:-0}"
 case "$BUILD" in ''|*[!0-9]*) echo "OCEANMAIL_BUILD must be a number: $BUILD" >&2; exit 1 ;; esac
 V4=$((BUILD % 65536))
-# Windows packages carry the four-part version everywhere (file names,
-# Settings > Apps, OceanMail.exe), as the smoke test checks.
+# Windows packages carry the four-part version in Settings > Apps and
+# OceanMail.exe, as the smoke test checks; the file names add the date.
+NAME_VERSION="$("$PKG_DIR/common/download-name.sh" "$VERSION")"
 VERSION="$V1.$V2.$V3.$V4"
 TB_VERSION="153.9.0esr"
 TB_FILE="Thunderbird Setup $TB_VERSION.exe"
@@ -27,7 +29,7 @@ TB_SHA256="$(cat "$PKG_DIR/windows/thunderbird-win64.sha256")"
 DIST="$DESKTOP_DIR/dist"
 WORK="$DESKTOP_DIR/.build/windows"
 VENDOR="$DESKTOP_DIR/.vendor/thunderbird-$TB_VERSION-win64"
-NAME="OceanMail-Desktop-$VERSION-windows-x64"
+NAME="OceanMail-Desktop-$NAME_VERSION-windows-x64"
 
 mkdir -p "$VENDOR" "$DIST"
 if [[ ! -f "$VENDOR/$TB_FILE" ]]; then

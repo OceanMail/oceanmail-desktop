@@ -1,10 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- AppStream metadata, so software centres can show OceanMail Desktop. -->
+<!-- AppStream metadata, so software centres can show OceanMail Desktop.
+     install.sh puts it in ~/.local/share/metainfo (desktop #304). The id is
+     reverse-DNS, the same as the macOS bundle identifier; the desktop file
+     keeps its name and is named in <launchable>. -->
 <component type="desktop-application">
-  <id>oceanmail-desktop</id>
+  <id>dev.oceanmail.desktop</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>AGPL-3.0-only AND MPL-2.0</project_license>
   <name>OceanMail Desktop</name>
+  <developer id="dev.oceanmail">
+    <name>OceanMail</name>
+  </developer>
   <summary>Email for boats over HF radio</summary>
   <description>
     <p>

@@ -41,7 +41,12 @@ jobs:
       # nothing here comes from it (desktop #6).
       - run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
-          sudo apt-get update && sudo apt-get install -y librsvg2-bin xvfb imagemagick x11-utils
+          sudo apt-get update && sudo apt-get install -y librsvg2-bin xvfb imagemagick x11-utils desktop-file-utils appstream
+      - name: Download file name (version, build number, date)
+        id: dl
+        run: echo "name=$(packaging/common/download-name.sh "$(node -p "require('./extension/manifest.json').version")")" >> "$GITHUB_OUTPUT"
+        env:
+          OCEANMAIL_BUILD: ${{ github.run_number }}
       - run: packaging/build-linux.sh
         env:
           OCEANMAIL_BUILD: ${{ github.run_number }}
@@ -51,6 +56,22 @@ jobs:
           /tmp/om/oceanmail-desktop-*/install.sh
           test -x "$HOME/.local/bin/oceanmail-desktop"
           test -f "$HOME/.local/share/applications/oceanmail-desktop.desktop"
+          # desktop #304: the installed .desktop file and AppStream metadata
+          # are valid. Errors fail (desktop-file-validate exits non-zero only
+          # on errors; appstreamcli also on warnings and infos, so its "E:"
+          # lines decide); everything else is listed in the notice.
+          dfv=$(desktop-file-validate "$HOME/.local/share/applications/oceanmail-desktop.desktop" 2>&1) || { echo "$dfv"; echo "::error title=Linux .desktop file (desktop #304)::desktop-file-validate failed"; exit 1; }
+          mi="$HOME/.local/share/metainfo/oceanmail-desktop.metainfo.xml"
+          test -f "$mi"
+          asv=$(appstreamcli validate --no-net --pedantic --no-color "$mi" 2>&1 || true)
+          echo "$asv"
+          if printf '%s\n' "$asv" | grep -q '^E:'; then
+            echo "::error title=Linux AppStream metadata (desktop #304)::appstreamcli reported errors"
+            exit 1
+          fi
+          echo "::notice title=Linux desktop and AppStream files (desktop #304)::desktop-file-validate: ${dfv:-no messages}; appstreamcli: $(printf '%s' "$asv" | tr '\n' ' ')"
+          # The metainfo names the .desktop file it describes.
+          grep -qF '<launchable type="desktop-id">oceanmail-desktop.desktop</launchable>' "$mi"
           # ADR-018: Mozilla's updater stays and the policy points it at OceanMail.
           test -x "$HOME/.local/lib/oceanmail-desktop/thunderbird/updater"
           grep -q '"AppUpdateURL": "https://updates.oceanmail.fyi/' "$HOME/.local/lib/oceanmail-desktop/thunderbird/distribution/policies.json"
@@ -179,6 +200,7 @@ jobs:
           echo "PASS Gecko wrote its app data under ~/.oceanmail-desktop (Crash Reports, Pending Pings; Glean database $glean)"
           "$HOME/.local/lib/oceanmail-desktop/uninstall.sh"
           test ! -e "$HOME/.local/lib/oceanmail-desktop"
+          test ! -e "$HOME/.local/share/metainfo/oceanmail-desktop.metainfo.xml"
           test -d "$HOME/.local/share/oceanmail-desktop/profile"
           /tmp/om/oceanmail-desktop-*/uninstall.sh --purge
           test ! -e "$HOME/.local/share/oceanmail-desktop"
@@ -193,7 +215,7 @@ jobs:
           if-no-files-found: warn
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: oceanmail-desktop-linux-x86_64
+          name: oceanmail-desktop-${{ steps.dl.outputs.name }}-linux-x86_64
           path: |
             desktop/dist/*.tar.gz
           if-no-files-found: error
@@ -232,6 +254,11 @@ jobs:
             exit 1
           fi
           echo "PASS pin matches Mozilla's SHA256SUMS: $pin"
+      - name: Download file name (version, build number, date)
+        id: dl
+        run: echo "name=$(packaging/common/download-name.sh "$(node -p "require('./extension/manifest.json').version")")" >> "$GITHUB_OUTPUT"
+        env:
+          OCEANMAIL_BUILD: ${{ github.run_number }}
       - run: packaging/build-macos.sh
         env:
           OCEANMAIL_BUILD: ${{ github.run_number }}
@@ -420,13 +447,15 @@ jobs:
           if-no-files-found: warn
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: oceanmail-desktop-macos
+          name: oceanmail-desktop-${{ steps.dl.outputs.name }}-macos
           path: |
             desktop/dist/*-macos.zip
           if-no-files-found: error
 
   windows-build:
     runs-on: ubuntu-24.04
+    outputs:
+      name: ${{ steps.dl.outputs.name }}
     timeout-minutes: 30
     defaults:
       run:
@@ -448,12 +477,17 @@ jobs:
         run: |
           curl -fsSL --retry 3 --retry-delay 5 --retry-connrefused -o "$RUNNER_TEMP/SHA256SUMS" https://ftp.mozilla.org/pub/thunderbird/releases/153.9.0esr/SHA256SUMS
           grep -F "win64/en-US/Thunderbird Setup 153.9.0esr.exe" "$RUNNER_TEMP/SHA256SUMS"
+      - name: Download file name (version, build number, date)
+        id: dl
+        run: echo "name=$(packaging/common/download-name.sh "$(node -p "require('./extension/manifest.json').version")")" >> "$GITHUB_OUTPUT"
+        env:
+          OCEANMAIL_BUILD: ${{ github.run_number }}
       - run: packaging/build-windows.sh
         env:
           OCEANMAIL_BUILD: ${{ github.run_number }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: oceanmail-desktop-windows-x64
+          name: oceanmail-desktop-${{ steps.dl.outputs.name }}-windows-x64
           path: |
             desktop/dist/*-setup.exe
             desktop/dist/*.zip
@@ -472,7 +506,7 @@ jobs:
           node-version: "22"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: oceanmail-desktop-windows-x64
+          name: oceanmail-desktop-${{ needs.windows-build.outputs.name }}-windows-x64
           path: dist
       - name: Screenshot the installer's welcome page
         shell: pwsh

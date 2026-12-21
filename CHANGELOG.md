@@ -37,6 +37,7 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 
 ### Changed
 
+- Station pairing: `savePairing` stores only the known pairing fields (`origin`, `stationId`, `deviceId`, `caSha256`, `label`, `pairedAtUnix` and the optional `caPreviousTrust` and `caPreexisting`). Before, it checked the record and then stored the caller's object as it was, so any other field on it was stored too. No field that is stored today changes.
 - Linux CI: the `linux` job checks during the windowed launch that a Thunderbird window has `WM_CLASS` class `OceanMail`, matching `StartupWMClass` in the installed `.desktop` file, and lists every window's class in a notice (#291).
 - Space view tests: the last five view test files (Station pairing, preview shell, Station preview, welcome page, notification settings) also use the shared fake DOM, `space/views/test-support/fake-dom.js`, instead of their own (#295). Their "no markup" checks now use a fake whose `innerHTML` setter throws, so a markup write fails every test in the file. Same 907 tests.
 - Space view tests: the eight view test files share one fake DOM, `space/views/test-support/fake-dom.js`, instead of each defining its own. Views that must not write markup keep a fake whose `innerHTML` setter throws. `test-support/` folders are left out of the packages and of `npm run lint`, like `*.test.js` files (#288).

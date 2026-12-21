@@ -65,7 +65,7 @@ jobs:
           test -f "$mi"
           asv=$(appstreamcli validate --no-net --pedantic --no-color "$mi" 2>&1 || true)
           echo "$asv"
-          if printf '%s\n' "$asv" | grep -q '^E:'; then
+          if grep -q '^E:' <<< "$asv"; then
             echo "::error title=Linux AppStream metadata (desktop #304)::appstreamcli reported errors"
             exit 1
           fi
@@ -206,6 +206,7 @@ jobs:
           # shows one alert through Gecko's alerts service, the path every
           # OceanMail notification takes. Nothing here fails the job.
           rm -f /tmp/oceanmail-notify.jsonl
+          # shellcheck disable=SC2016 # single quotes on purpose: the inner sh expands $HOME and $!
           xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- sh -c '
             /usr/bin/python3 scripts/fake-notification-server.py /tmp/oceanmail-notify.jsonl & srv=$!
             sleep 2

@@ -402,6 +402,30 @@ jobs:
           # for review.
           om_files=$(find "$HOME/Library/OceanMail Desktop" -type f 2>/dev/null | sed "s|^$HOME/|~/|" | sort)
           echo "::notice title=macOS Gecko app data (desktop #27)::files: $(printf '%s' "$om_files" | head -20 | tr '\n' ';')"
+          # desktop #292 trial, not a check: can the Dock show OceanMail's
+          # icon at run time without editing Mozilla's files? A third launch
+          # with -marionette lets scripts/macos-dock-icon-trial.mjs call
+          # [NSApp setApplicationIconImage:] through js-ctypes, as the
+          # extension's experiment could. Dock crops before and after are in
+          # the screenshot-macos artifact; the result is judged by eye.
+          # Nothing here fails the job.
+          if [ -n "${crop:-}" ] && [ "${dock_hide:-0}" != "1" ]; then
+            # Gecko 153 lets Marionette into the chrome context only with
+            # -remote-allow-system-access.
+            "$APP/Contents/MacOS/oceanmail-desktop" -marionette -remote-allow-system-access &
+            sleep 45
+            screencapture -x -R"$crop" /tmp/oceanmail-dock-trial-before.png || true
+            trial=$(node scripts/macos-dock-icon-trial.mjs "$RES/oceanmail.icns" 2>&1) || true
+            printf '%s\n' "$trial"
+            trial=$(printf '%s\n' "$trial" | grep -E '^(dock icon trial:|Error)' | tr '\n' ' ')
+            sleep 5
+            screencapture -x -R"$crop" /tmp/oceanmail-dock-trial-after.png || true
+            echo "::notice title=macOS Dock icon trial (desktop #292)::${trial:-no output}; oceanmail-dock-trial-before.png and -after.png in the screenshot-macos artifact"
+            pkill -f "[O]ceanMail Desktop.app/Contents/Resources/Thunderbird.app" || true
+            sleep 3
+          else
+            echo "::warning title=macOS Dock icon trial (desktop #292)::skipped: no Dock region to crop"
+          fi
           "$RES/uninstall.sh"
           test ! -e "$APP"
           test -d "$HOME/Library/Application Support/OceanMail Desktop/Profile"
@@ -417,6 +441,8 @@ jobs:
           path: |
             /tmp/oceanmail-macos.png
             /tmp/oceanmail-dock.png
+            /tmp/oceanmail-dock-trial-before.png
+            /tmp/oceanmail-dock-trial-after.png
           if-no-files-found: warn
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

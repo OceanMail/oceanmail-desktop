@@ -17,6 +17,7 @@ Use these when a task depends on implementation-specific state or evidence:
 - [`THUNDERBIRD_BASELINE.md`](THUNDERBIRD_BASELINE.md) (current): the pinned Thunderbird baseline and integration evidence.
 - [`STATION_COMPATIBILITY_PROOF.md`](STATION_COMPATIBILITY_PROOF.md) (current, with historical findings marked inline): compatibility evidence for Desktop and Station behaviour.
 - [`EXPERIMENT_API_INVENTORY.md`](EXPERIMENT_API_INVENTORY.md) (current, status 2026-12-07): the Experiment APIs the extension declares, and the checklist for each ESR move.
+- [`MACOS_DOCK_ICON.md`](MACOS_DOCK_ICON.md) (current, desktop #292): ways to show OceanMail's icon and name in the macOS Dock without editing Mozilla's files, with the CI trial and a recommendation.
 - [`PHASE4J_AUTH_INTEGRATION.md`](PHASE4J_AUTH_INTEGRATION.md) (current): the opt-in laboratory Station client adapter (`createLabAuthClient`). It is not a production login mechanism.
 - [`AVAILABLE_PLANNER_HARDENING.md`](AVAILABLE_PLANNER_HARDENING.md) (current): the client-side Available fixture planner's rules against the accepted Available logical contract. It covers client planning only, with no Station Available API.
 - [`LIVE_ACCEPTANCE_EVIDENCE.md`](LIVE_ACCEPTANCE_EVIDENCE.md) (current): what is proved and what is still open for coexistence, cleanup, accessibility and the Dashboard/Watch render race (#14), with the live lab checks each area still needs.

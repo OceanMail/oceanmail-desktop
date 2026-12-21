@@ -13,6 +13,16 @@ Thunderbird.
 | Windows | `OceanMail-Desktop-<v>-windows-x64.zip` | portable folder; run `OceanMail.exe` |
 | macOS | `OceanMail-Desktop-<v>-macos.zip` | unpack, `./install.sh` (per user, `~/Applications/OceanMail Desktop.app`); `uninstall.sh [--purge]` |
 
+`<v>` is the download name from `common/download-name.sh`, in the style of
+Windows ISO names: before 1.0.0 it is `X.Y.Z.BUILD.YYMMDD-HHMM`, for example
+`OceanMail-Desktop-0.3.6.842.261221-1113-windows-x64-setup.exe`; from 1.0.0
+on the date is dropped (`X.Y.Z.BUILD`). BUILD is the CI run number
+(`OCEANMAIL_BUILD`), the date is HEAD's commit time in UTC
+(`OCEANMAIL_BUILD_DATE` overrides it), so one CI run gives every platform
+the same name. The CI artifacts carry the same name. Inside the Windows
+package the version stays four-part (`X.Y.Z.BUILD`, Settings > Apps and
+`OceanMail.exe`).
+
 CI (`.github/workflows/desktop-packages.yml`) builds all four, installs each
 one, launches it headless, checks `extensions.json` (extension and theme
 active), takes a screenshot of a real window, uninstalls, and uploads the

@@ -14,6 +14,7 @@
 // All DOM is built with createElement/textContent.
 
 import { NOTIFICATION_CATEGORIES } from "../lib/notification-categories.js";
+import { claimContainer, whileLive } from "../lib/mount-guard.js";
 
 /**
  * @param {HTMLElement} container
@@ -21,12 +22,16 @@ import { NOTIFICATION_CATEGORIES } from "../lib/notification-categories.js";
  * @returns {Promise<void>}
  */
 export async function mountNotificationSettingsView(container, preferences) {
+  // #297: a newer mount of this container makes this one stop: its
+  // checkboxes save nothing, and a slow first load adds nothing.
+  const isLive = claimContainer(container);
   container.replaceChildren();
   container.appendChild(el("h1", "", "Notifications"));
   container.appendChild(el("p", "page-lead",
     "Choose which notices OceanMail shows on this computer."));
 
   const prefs = await preferences.load();
+  if (!isLive()) return;
 
   const fieldset = el("fieldset", "card notification-categories");
   fieldset.appendChild(el("legend", "", "Notification categories"));
@@ -52,7 +57,7 @@ export async function mountNotificationSettingsView(container, preferences) {
     description.setAttribute("id", `${id}-desc`);
 
     if (!category.locked) {
-      input.addEventListener("change", async () => {
+      input.addEventListener("change", whileLive(isLive, async () => {
         const wanted = Boolean(input.checked);
         try {
           await preferences.set({ [category.prefKey]: wanted });
@@ -64,7 +69,7 @@ export async function mountNotificationSettingsView(container, preferences) {
           input.checked = await storedValue(preferences, category, !wanted);
           status.textContent = `Could not save ${category.label}. The setting is unchanged.`;
         }
-      });
+      }));
     }
 
     row.appendChild(input);

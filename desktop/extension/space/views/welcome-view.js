@@ -6,6 +6,8 @@
 // (Decision 0007). Every string here is static text; nothing from the
 // Station or the user is rendered.
 
+import { claimContainer, whileLive } from "../lib/mount-guard.js";
+
 const CARDS = [
   {
     title: "Mail",
@@ -22,6 +24,8 @@ const CARDS = [
 ];
 
 export function mountWelcomeView(container, { closePage } = {}) {
+  // #297: the button of an earlier mount of this container does nothing.
+  const isLive = claimContainer(container);
   container.replaceChildren();
   const hero = el("div", "welcome-hero");
   const icon = el("img", "welcome-icon");
@@ -56,9 +60,9 @@ export function mountWelcomeView(container, { closePage } = {}) {
 
   const start = el("button", "btn btn-primary", "Start using OceanMail");
   start.setAttribute("type", "button");
-  start.addEventListener("click", () => {
+  start.addEventListener("click", whileLive(isLive, () => {
     if (closePage) closePage();
-  });
+  }));
   container.appendChild(start);
 }
 

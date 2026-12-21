@@ -33,6 +33,7 @@ import { mountEmergencyView } from "./emergency-view.js";
 import { mountWelcomeView } from "./welcome-view.js";
 import { mountNotificationSettingsView } from "./notification-settings-view.js";
 import { createPreferencesStore, createInMemoryStorageArea } from "../lib/preferences.js";
+import { claimContainer, whileLive } from "../lib/mount-guard.js";
 
 /** Account used by account-scoped views in the preview. Not a real account. */
 export const SAMPLE_ACCOUNT = Object.freeze({ email: "preview@example.test", name: "Sample account" });
@@ -185,13 +186,15 @@ export function screenForHash(screens, hash) {
  */
 export function mountPreviewShell(container, { screens, hash = "", onNavigate = () => {} } = {}) {
   if (!screens || screens.length === 0) throw new Error("OceanMail preview: no screens");
+  // #297: links of an earlier shell in this container do nothing.
+  const isLive = claimContainer(container);
 
   const skip = el("a", "preview-skip", "Skip to screen");
   skip.setAttribute("href", "#preview-screen");
-  skip.addEventListener("click", (event) => {
+  skip.addEventListener("click", whileLive(isLive, (event) => {
     event.preventDefault?.();
     focusScreen();
-  });
+  }));
 
   const intro = el("div", "notice notice-fixture");
   intro.setAttribute("role", "note");
@@ -218,10 +221,10 @@ export function mountPreviewShell(container, { screens, hash = "", onNavigate = 
       const link = el("a", "preview-nav-link", screen.title);
       link.setAttribute("href", `#${screen.id}`);
       if (screen.source === "missing") link.setAttribute("aria-describedby", "preview-missing-note");
-      link.addEventListener("click", (event) => {
+      link.addEventListener("click", whileLive(isLive, (event) => {
         event.preventDefault?.();
         show(screen.id, { focus: true, fromUser: true });
-      });
+      }));
       links.set(screen.id, link);
       const item = el("li", "");
       item.appendChild(link);

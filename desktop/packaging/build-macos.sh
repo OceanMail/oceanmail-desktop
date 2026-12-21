@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds the OceanMail Desktop macOS development-preview package:
-#   dist/OceanMail-Desktop-<version>-macos.zip
+#   dist/OceanMail-Desktop-<name>-macos.zip
+# <name> comes from common/download-name.sh (X.Y.Z.BUILD.YYMMDD-HHMM before 1.0).
 #     OceanMail Desktop/OceanMail Desktop.app  (launcher bundle)
 #     OceanMail Desktop/install.sh, uninstall.sh, README.txt, LICENSE
 # OceanMail Desktop.app carries OceanMail's own copy of the pinned
@@ -33,7 +34,7 @@ TB_SHA256="$(cat "$PKG_DIR/macos/thunderbird-mac.sha256")"
 DIST="$DESKTOP_DIR/dist"
 WORK="$DESKTOP_DIR/.build/macos"
 VENDOR="$DESKTOP_DIR/.vendor/thunderbird-$TB_VERSION-mac"
-NAME="OceanMail-Desktop-$VERSION-macos"
+NAME="OceanMail-Desktop-$("$PKG_DIR/common/download-name.sh" "$VERSION")-macos"
 
 mkdir -p "$VENDOR" "$DIST"
 if [[ ! -f "$VENDOR/$TB_FILE" ]]; then

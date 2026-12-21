@@ -11,7 +11,7 @@
     "preview": "node scripts/preview-server.mjs"
   },
   "devDependencies": {
-    "web-ext": "10.7.0"
+    "web-ext": "10.10.0"
   },
   "license": "AGPL-3.0-only"
 }

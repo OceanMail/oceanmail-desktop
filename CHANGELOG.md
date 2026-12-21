@@ -8,6 +8,7 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 
 ### Added
 
+- macOS: the Dock shows OceanMail's icon instead of Thunderbird's. At startup a new Experiment (`oceanmailDockIcon`) sets the running app's icon to the launcher bundle's `oceanmail.icns`. The menu bar name and notification icon stay Thunderbird's, and the #292 CI trial step is removed (#303).
 - Linux package CI: during the windowed launch the `linux` job saves each viewable OceanMail window's own icon (`_NET_WM_ICON`, largest size) as `oceanmail-window-icon-<id>.png` in the `screenshot-linux` artifact and lists the sizes in a notice (#299). It shows Thunderbird's icon, a known gap recorded in `packaging/README.md` and followed up in #307.
 - macOS: `desktop/docs/MACOS_DOCK_ICON.md` lists the ways to show OceanMail's icon in the Dock without editing Mozilla's files, and the `macos` CI job runs a trial of setting the app icon at run time through js-ctypes, with Dock crops before and after (#292).
 - Sent column: when the Station read gives an account no status, the background log says why, once per change: `[OceanMail] Sent column: no Station status for <login>: <reason>`, where the reason is `no_client` (not paired), `other_account`, or the device client's failure code such as `forbidden`, `unauthorized` or `connection_failed`. A line says when the account reads again (#250). The line has the login and the code only: no token, Station address or Message-ID.

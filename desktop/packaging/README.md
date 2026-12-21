@@ -95,12 +95,17 @@ Profiles: Linux `~/.local/share/oceanmail-desktop/profile`, Windows
   their own issue. A development-preview tester can clear the quarantine on
   their own copy (`xattr -dr com.apple.quarantine "OceanMail Desktop"`
   before `./install.sh`). The package never does this itself.
-- The Dock and menu bar show Thunderbird's name and icon while it runs,
-  because the running process is Mozilla's `Thunderbird.app`. The launcher
-  bundle's icon and name apply only in Finder and Launchpad. The `macos`
-  CI job saves a full-resolution crop of the Dock, taken while OceanMail
-  runs, as `oceanmail-dock.png` in the `screenshot-macos` artifact, so the
-  icon can be checked by eye (desktop #286).
+- The running process is Mozilla's `Thunderbird.app`, so macOS takes its
+  name and icon from that bundle. The extension's `oceanmailDockIcon`
+  Experiment sets the running app's icon to the launcher's
+  `oceanmail.icns` at startup (desktop #303, `docs/MACOS_DOCK_ICON.md`), so
+  the Dock shows OceanMail's icon. Still Thunderbird's: the Dock icon for
+  the moment before the extension starts, the menu bar name, and the icon
+  on notifications. The launcher bundle's own icon and name apply in Finder
+  and Launchpad. The `macos` CI job saves a full-resolution crop of the
+  Dock, taken while OceanMail runs, as `oceanmail-dock.png` in the
+  `screenshot-macos` artifact, so the icon can be checked by eye (desktop
+  #286).
 - Gecko's folders, as observed in CI (macos-15): app data in
   `~/Library/OceanMail Desktop` (`Crash Reports/`, `Pending Pings/`), cache
   in `~/Library/Caches/OceanMail Desktop`; no `~/Library/Thunderbird`.

@@ -1,0 +1,15 @@
+[
+  {
+    "namespace": "oceanmailDockIcon",
+    "description": "Narrow bridge for desktop #303: on macOS, show OceanMail's icon in the Dock by setting the running app's icon to the launcher bundle's oceanmail.icns. Does nothing elsewhere. Not a general icon API.",
+    "functions": [
+      {
+        "name": "applyDockIcon",
+        "type": "function",
+        "async": true,
+        "description": "Set the running app's Dock icon from the OceanMail launcher bundle once. Resolves to one of: set, not_macos, no_launcher_bundle, icon_missing, image_not_loaded, failed. Never rejects.",
+        "parameters": []
+      }
+    ]
+  }
+]

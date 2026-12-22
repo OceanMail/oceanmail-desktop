@@ -212,12 +212,18 @@ jobs:
             sleep 2
             "$HOME/.local/bin/oceanmail-desktop" -marionette -remote-allow-system-access & sleep 30
             node scripts/show-test-notification.mjs || true
+            sleep 3
+            node scripts/notify-app-name-trial.mjs > /tmp/oceanmail-notify-trial.txt 2>&1 || true
             sleep 5
             pkill -f "[o]ceanmail-desktop/thunderbird/" || true
             kill "$srv" || true' || true
           sleep 3
           notify=$(tr '\n' ' ' < /tmp/oceanmail-notify.jsonl 2>/dev/null || true)
           echo "::notice title=Linux notification identity (desktop #305)::${notify:-no Notify call reached the notification server}"
+          # desktop #320 trial: the second Notify call above comes after
+          # notify-app-name-trial.mjs set libnotify's app name from inside
+          # OceanMail's process; this is what the script saw.
+          echo "::notice title=Linux notification app name trial (desktop #320)::$(tr '\n' ' ' < /tmp/oceanmail-notify-trial.txt 2>/dev/null || echo 'no output')"
           "$HOME/.local/lib/oceanmail-desktop/uninstall.sh"
           test ! -e "$HOME/.local/lib/oceanmail-desktop"
           test ! -e "$HOME/.local/share/metainfo/oceanmail-desktop.metainfo.xml"

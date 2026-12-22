@@ -72,6 +72,29 @@ jobs:
           echo "::notice title=Linux desktop and AppStream files (desktop #304)::desktop-file-validate: ${dfv:-no messages}; appstreamcli: $(printf '%s' "$asv" | tr '\n' ' ')"
           # The metainfo names the .desktop file it describes.
           grep -qF '<launchable type="desktop-id">oceanmail-desktop.desktop</launchable>' "$mi"
+          # desktop #307 (owner decision Q64): docks and taskbars that group
+          # the window by StartupWMClass (checked below, #291) show the
+          # .desktop file's icon. It must name the icon install.sh put in
+          # hicolor, and every installed size must be the package's own
+          # OceanMail icon. The window's _NET_WM_ICON stays Thunderbird's
+          # (accepted, Q64); its capture below is unchanged.
+          apps="$HOME/.local/share/applications/oceanmail-desktop.desktop"
+          hicolor="$HOME/.local/share/icons/hicolor"
+          pkg_icons="$HOME/.local/lib/oceanmail-desktop/icons"
+          icon=$(sed -n 's/^Icon=//p' "$apps")
+          if [ "$icon" != "oceanmail-desktop" ]; then
+            echo "::error title=Linux .desktop icon (desktop #307)::Icon= in the installed .desktop file is '${icon}', not 'oceanmail-desktop'"
+            exit 1
+          fi
+          checked="scalable"
+          cmp -s "$hicolor/scalable/apps/$icon.svg" "$pkg_icons/oceanmail-desktop.svg" || { echo "::error title=Linux .desktop icon (desktop #307)::hicolor/scalable/apps/$icon.svg is not the package's OceanMail icon"; exit 1; }
+          for png in "$pkg_icons"/oceanmail-*.png; do
+            size=$(basename "$png" .png | sed 's/oceanmail-//')
+            cmp -s "$hicolor/${size}x${size}/apps/$icon.png" "$png" || { echo "::error title=Linux .desktop icon (desktop #307)::hicolor/${size}x${size}/apps/$icon.png is not the package's OceanMail icon"; exit 1; }
+            checked="$checked ${size}"
+          done
+          [ "$checked" != "scalable" ] || { echo "::error title=Linux .desktop icon (desktop #307)::the package has no PNG icons"; exit 1; }
+          echo "::notice title=Linux .desktop icon (desktop #307)::Icon=$icon, StartupWMClass=$(sed -n 's/^StartupWMClass=//p' "$apps"); installed OceanMail icon sizes: $checked"
           # ADR-018: Mozilla's updater stays and the policy points it at OceanMail.
           test -x "$HOME/.local/lib/oceanmail-desktop/thunderbird/updater"
           grep -q '"AppUpdateURL": "https://updates.oceanmail.fyi/' "$HOME/.local/lib/oceanmail-desktop/thunderbird/distribution/policies.json"

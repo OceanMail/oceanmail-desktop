@@ -170,6 +170,7 @@ The Emergency screens tell the user, before sending, that misuse can cause outag
 The captain (Station admin) can lock a user account so that it cannot send Emergency messages.
 
 - Before the lock is applied, the Station warns that it could be dangerous if this user is ever the only person aboard.
+- The lock does not block "Person overboard". A locked user may be the only one who sees the person fall.
 - The lock is a decision made aboard. It is set, enforced and removed at the Station and needs no Server connection.
 - A locked user who opens Emergency is told that the captain has locked it, and is pointed to the vessel's official distress equipment.
 
@@ -182,7 +183,7 @@ A user flagged for misuse can still send Emergency messages, with these restrict
 - **Paid from their budget.** Each Emergency message uses the user's own budget. An empty budget does not stop an Emergency message, but it leaves nothing for ordinary mail.
 - **No budget reset.** The user's budget does not reset while they are on the list.
 
-Only OceanMail can take a user off the list. It issues a code that the user enters at the Station, so this works without a Server connection.
+Only OceanMail can take a user off the list. It issues a code that the user enters at the Station, so this works without a Server connection. The Server removes the user from the list when it issues the code, and a Station that has accepted the code does not put the user back from an older copy of the list.
 
 ### Detection
 

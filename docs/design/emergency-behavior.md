@@ -77,6 +77,21 @@ The system must never silently present stale coordinates as current.
 
 Sending the position with an Emergency message is separate from ordinary consensual personal location sharing. It needs no location-sharing grant and creates none.
 
+## Person overboard
+
+*Owner rulings, 2026-12-22.*
+
+A person overboard message carries two positions, each labelled and each with its own source and time:
+
+1. **Last known position of the person** — the Station's position at the moment "Person overboard" is pressed, before any typing. It is fixed at that moment and never moves with the boat.
+2. **Current position of the boat** — taken again for each update.
+
+The message repeats as updates, each carrying both positions, until someone cancels it. Canceling stops further updates. It does not recall messages already sent, so the Station sends one final message saying the alert was canceled.
+
+If the Station has no current fix when the button is pressed, the person's position uses the fallbacks above and is marked as such. A fix obtained later is reported as the boat's position. It is never presented as the place where the person went overboard.
+
+Updates follow the bounded retry rule under [Delivery evidence](#delivery-evidence): they must not flood the network.
+
 ## Time
 
 The Station should attach the best available trustworthy timestamp and source/freshness information where relevant.

@@ -75,6 +75,7 @@ Ordinary OMail has no size-based automatic constrained-link retrieval threshold;
 - Exact authorization/UI guardrails for declaring Emergency OMail while preserving offline availability.
 - How far apart two onboard position sources may be before an Emergency message reports a disagreement, and which one it then leads with.
 - Whether an Emergency message still waiting at the Station gets a newer position before it is sent.
+- How often person overboard updates repeat, and who aboard may cancel them.
 - Exact cached emergency-routing data model and update validity/freshness rules.
 - Which official emergency-service integrations can actually be supported and monitored, with explicit authorization rather than assumption.
 - Exact emergency-contact change security/rate-limit mechanism; numeric rate limits themselves are service policy/tuning.

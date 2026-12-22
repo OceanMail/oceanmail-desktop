@@ -316,15 +316,22 @@ test("nothing is rendered as markup", () => {
   assert.throws(() => { new Element("div").innerHTML = "<b>x</b>"; }, /must not write innerHTML/);
 });
 
-// DT-10: an active transfer shows an arrow plus its direction in words.
-test("approvals screen: a downloading message shows ↓ INCOMING beside its state; others show no direction", () => {
+// DT-10: an inbound transfer shows an arrow plus its direction in words.
+// Q44 (#310): by stage. Approved but waiting for the link reads INCOMING;
+// bytes moving reads RECEIVING. Waiting, declined and done rows carry none.
+test("approvals screen: approved-and-waiting reads ↓ INCOMING, downloading reads ⇣ RECEIVING", () => {
   const root = withDom((r) => mountApprovalsScreen(r));
   const directions = all(root).filter((n) => n.className.startsWith("transfer-direction "));
-  assert.equal(directions.length, 1, "only the one active transfer carries a direction");
-  const [arrow, word] = directions[0].children;
-  assert.equal(arrow.textContent, "↓");
-  assert.equal(arrow.attributes["aria-hidden"], "true");
-  assert.equal(word.textContent, "INCOMING");
-  const cell = all(root).find((n) => n.children.includes(directions[0]));
-  assert.match(text(cell), /INCOMING\n Approved by you, downloading 4\.1 kB of 9\.8 kB/);
+  assert.equal(directions.length, 2, "only the approved and the downloading message carry a direction");
+  const cellOf = (node) => text(all(root).find((n) => n.children.includes(node)));
+  const [queued, moving] = directions;
+
+  assert.deepEqual(queued.children.map((n) => n.textContent), ["↓", "INCOMING"]);
+  assert.equal(queued.children[0].attributes["aria-hidden"], "true");
+  assert.match(cellOf(queued), /INCOMING\n Approved by rule: .*, /);
+  assert.doesNotMatch(cellOf(queued), /RECEIVING/);
+
+  assert.deepEqual(moving.children.map((n) => n.textContent), ["⇣", "RECEIVING"]);
+  assert.equal(moving.children[0].attributes["aria-hidden"], "true");
+  assert.match(cellOf(moving), /RECEIVING\n Approved by you, downloading 4\.1 kB of 9\.8 kB/);
 });

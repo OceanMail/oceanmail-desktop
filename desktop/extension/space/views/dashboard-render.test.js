@@ -296,9 +296,14 @@ test("renderDashboard shows both mockup entry points disabled, with and without 
 test("transferProgress shows the direction as arrow plus word, readable with colour removed", () => {
   const head = (node) => text(one(node, "transfer-progress-head").children[0]);
   assert.equal(head(transferProgress(DASHBOARD_PREVIEW.transfer)), "⇣ RECEIVING Charts update Demo data");
-  for (const [direction, shown] of [["outgoing", "↑ OUTGOING"], ["incoming", "↓ INCOMING"], ["receiving", "⇣ RECEIVING"]]) {
-    const node = transferProgress({ ...DASHBOARD_PREVIEW.transfer, direction });
-    assert.ok(head(node).startsWith(shown), direction);
+  for (const [direction, stage, shown] of [
+    ["outgoing", "moving", "↑ OUTGOING"],
+    ["incoming", "queued", "↓ INCOMING"],
+    ["incoming", "offered", "↓ INCOMING"],
+    ["incoming", "moving", "⇣ RECEIVING"]
+  ]) {
+    const node = transferProgress({ ...DASHBOARD_PREVIEW.transfer, direction, stage });
+    assert.ok(head(node).startsWith(shown), `${direction} ${stage}`);
     assert.equal(one(node, "transfer-arrow").attributes["aria-hidden"], "true");
   }
   const unknown = transferProgress({ ...DASHBOARD_PREVIEW.transfer, direction: "<b>x" });

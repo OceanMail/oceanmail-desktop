@@ -176,13 +176,13 @@ The implementation may use MailExtension compose APIs, extension-owned panels/ac
 
 Distinguish traffic direction, Emergency/Ordinary transport class and conventional Important metadata. Important never changes scheduling or automatic retrieval order.
 
-Direction words, by kind of traffic (DT-10; `desktop/extension/space/lib/transfer-direction.js`):
+Direction words, by direction and stage (DT-10; owner decision Q44, #310; `desktop/extension/space/lib/transfer-direction.js`):
 
-- **OUTGOING** (↑): mail or data leaving this Station over the link.
-- **INCOMING** (↓): mail for someone aboard coming in over the link, such as an approved message downloading.
-- **RECEIVING** (⇣): data that is not mail for someone aboard coming in over the link, such as a chart or software update.
+- **OUTGOING** (↑): leaving this Station over the link, at any stage.
+- **INCOMING** (↓): inbound and queued or offered. The manifest or notice is here, but no bytes are moving yet, such as an approved message waiting for the link.
+- **RECEIVING** (⇣): inbound and bytes moving now, such as an approved message downloading.
 
-The arrow repeats the word and is hidden from screen readers; colour never carries direction alone. A direction Desktop does not know reads "Direction not reported" and is never guessed. Reading the words by stage instead (for example INCOMING for queued inbound work and RECEIVING for bytes arriving now) is an open owner question, not current behaviour.
+The words never say what kind of traffic it is: mail for someone aboard and a chart or software update read the same way, and the kind is shown separately (for example the item name). Inbound work whose stage is not reported reads INCOMING, because RECEIVING is shown only when bytes are known to be moving. The arrow repeats the word and is hidden from screen readers; colour never carries direction alone. A direction Desktop does not know reads "Direction not reported" and is never guessed.
 
 Useful row information includes:
 

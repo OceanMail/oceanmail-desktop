@@ -528,12 +528,13 @@ export function freshnessBucket(kind, label, hint, count = null) {
   return bucket;
 }
 
-// DT-10: "↑ OUTGOING Charts update"; with no known direction the item comes
+// DT-10: "⇣ RECEIVING Charts update" (the words follow direction and stage,
+// Q44; the item names the kind); with no known direction the item comes
 // first and the gap is said after it, so the two never run together.
 function transferHead(t) {
   const head = el("span");
-  if (transferDirection(t.direction).arrow) {
-    head.appendChild(directionNode(t.direction, document));
+  if (transferDirection(t.direction, t.stage).arrow) {
+    head.appendChild(directionNode(t.direction, t.stage, document));
     head.appendChild(document.createTextNode(` ${t.item}`));
   } else {
     head.appendChild(document.createTextNode(`${t.item} (direction not reported)`));

@@ -19,6 +19,8 @@ Emergency OMail:
 - does not consume ordinary OMail send/receive quota; and
 - is not rejected merely because an ordinary mailbox is at its normal quota limit.
 
+The one exception to the quota rule is a user on the misuse list, whose Emergency messages use their budget. See [Misuse list](#misuse-list). Even then, an empty budget never stops an Emergency message.
+
 Emergency traffic remains subject to technical limits required to prevent system failure and to post-event service/AUP accountability.
 
 ## No pre-transmission service approval
@@ -43,7 +45,7 @@ The client should provide compact Emergency OMail templates for common situation
 - security/piracy/violence; and
 - other/free-form emergency.
 
-Templates should favor compact structured fields where that improves clarity and byte efficiency, while always permitting enough free text to describe circumstances not captured by the form.
+Templates should favor compact structured fields where that improves clarity and byte efficiency, while always permitting enough free text to describe circumstances not captured by the form. Users on the [misuse list](#misuse-list) are the exception: they send from templates only.
 
 ## Position
 
@@ -90,7 +92,7 @@ The message repeats as updates, each carrying both positions, until someone canc
 
 If the Station has no current fix when the button is pressed, the person's position uses the fallbacks above and is marked as such. A fix obtained later is reported as the boat's position. It is never presented as the place where the person went overboard.
 
-Updates follow the bounded retry rule under [Delivery evidence](#delivery-evidence): they must not flood the network.
+The rate of updates must be bounded so that they do not flood the network. This is separate from the retry rule under [Delivery evidence](#delivery-evidence), which covers retries of one message.
 
 ## Time
 
@@ -157,14 +159,43 @@ Exact retention periods are Server/service policy rather than protocol constants
 
 ## Abuse handling
 
+*Owner rulings, 2026-12-22.*
+
+### Notice
+
+The Emergency screens tell the user, before sending, that misuse can cause outages for others and leads to the restrictions below.
+
+### Captain's lock
+
+The captain (Station admin) can lock a user account so that it cannot send Emergency messages.
+
+- Before the lock is applied, the Station warns that it could be dangerous if this user is ever the only person aboard.
+- The lock is a decision made aboard. It is set, enforced and removed at the Station and needs no Server connection.
+- A locked user who opens Emergency is told that the captain has locked it, and is pointed to the vessel's official distress equipment.
+
+### Misuse list
+
+A user flagged for misuse can still send Emergency messages, with these restrictions:
+
+- **Less often.** A minimum time applies between Emergency messages. Updates to an active person overboard alert are not held back by it.
+- **Templates only.** The user cannot write custom Emergency messages. This removes the free-form template and free text. Position is still attached as for everyone else.
+- **Paid from their budget.** Each Emergency message uses the user's own budget. An empty budget does not stop an Emergency message, but it leaves nothing for ordinary mail.
+- **No budget reset.** The user's budget does not reset while they are on the list.
+
+Only OceanMail can take a user off the list. It issues a code that the user enters at the Station, so this works without a Server connection.
+
+### Detection
+
 Potential abuse signals include repeated emergency use, anomalous frequency, known false-report patterns, or repeated service-policy violations.
 
-Enforcement may include review, warning, temporary suspension, or termination according to service policy and applicable law. The system should avoid relying on semantic inspection of every structured emergency message merely to decide whether the disconnected Station may transmit it.
+A Station applies the misuse list from its last synchronized copy. It never needs live Server approval before it sends an Emergency message, as stated under [No pre-transmission service approval](#no-pre-transmission-service-approval). The system should avoid relying on semantic inspection of every structured emergency message merely to decide whether the disconnected Station may transmit it.
+
+OceanMail may also review, warn, suspend or terminate an account according to service policy and applicable law.
 
 ## Ownership
 
 - **Client:** emergency compose/templates, clear safety language, user authentication, presentation.
-- **Station:** offline authorization evidence, priority execution, enforced attachment of best-known position/time, cached routing/policy data, durable queueing, transport evidence.
+- **Station:** offline authorization evidence, priority execution, enforced attachment of best-known position/time, cached routing/policy data, captain's lock and misuse-list enforcement, durable queueing, transport evidence.
 - **Server:** authoritative account policy, emergency contacts, abuse handling, supported external integrations, retention, and synchronized routing/policy updates.
 - **Upstream transports/radios:** actual lawful/technical link operation; OceanMail priority does not override radio/regulatory constraints.
 

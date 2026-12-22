@@ -47,11 +47,27 @@ Templates should favor compact structured fields where that improves clarity and
 
 ## Position
 
-Emergency OMail should include the best available Station/vessel position plus source and freshness.
+*Owner ruling, 2026-12-22: every Emergency message includes the position if it is available. This is not optional.*
 
-Preferred sources may include trusted onboard GNSS/GPS or other authenticated navigation data available to the Station.
+The originating Station attaches its best available position to every Emergency OMail, with the source and the time of the fix.
 
-If live position is unavailable, OceanMail must not block emergency transmission. The message should explicitly carry the best available fallback, for example:
+### Enforcement
+
+- The Station attaches the position itself when it accepts the message. It does not depend on the client to supply it.
+- No user, client or Station-admin setting turns this off. The client shows that the position will be sent and offers no control to remove it.
+- If a client submits an Emergency message without a position, or asks to leave it out, the Station still attaches one.
+- A user may add a position description or coordinates. These are sent as manually entered, beside the Station's position, and do not replace it.
+- A Station that relays another Station's Emergency message does not add or change a position.
+
+### Sources
+
+The Station makes a best effort with whatever it has, such as its own GNSS/GPS module, the position held by a DSC radio, or other authenticated navigation data aboard.
+
+When two sources are available, the Station compares them for accuracy. If they disagree, it still sends the message, and the message says that they disagree. Agreement counts as confirmation only when the sources are independent: a DSC radio may be repeating the same GPS feed, or holding a position someone typed in.
+
+### When there is no current fix
+
+A missing or doubtful position never blocks or delays an Emergency message. The Station does not wait for a fix. The message carries the best available fallback:
 
 - last known position with age;
 - manually entered coordinates/description; or
@@ -59,7 +75,7 @@ If live position is unavailable, OceanMail must not block emergency transmission
 
 The system must never silently present stale coordinates as current.
 
-This emergency Station-position behavior is separate from ordinary consensual personal location sharing.
+Sending the position with an Emergency message is separate from ordinary consensual personal location sharing. It needs no location-sharing grant and creates none.
 
 ## Time
 
@@ -133,7 +149,7 @@ Enforcement may include review, warning, temporary suspension, or termination ac
 ## Ownership
 
 - **Client:** emergency compose/templates, clear safety language, user authentication, presentation.
-- **Station:** offline authorization evidence, priority execution, best-known position/time, cached routing/policy data, durable queueing, transport evidence.
+- **Station:** offline authorization evidence, priority execution, enforced attachment of best-known position/time, cached routing/policy data, durable queueing, transport evidence.
 - **Server:** authoritative account policy, emergency contacts, abuse handling, supported external integrations, retention, and synchronized routing/policy updates.
 - **Upstream transports/radios:** actual lawful/technical link operation; OceanMail priority does not override radio/regulatory constraints.
 

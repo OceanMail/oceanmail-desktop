@@ -398,10 +398,11 @@ function itemTable(items, nowUnix, approvalEvidence, withActions) {
         b.setAttribute("aria-label", `${label} mail from ${item.notice.sender} (preview, not available)`);
         third.appendChild(b);
       }
-    } else if (item.state === "download_in_progress") {
-      // DT-10: an active transfer names its direction in words beside an
-      // arrow. An approved message downloading is mail for someone aboard.
-      third.appendChild(directionNode("incoming"));
+    } else if (item.state === "download_in_progress" || item.state === "approved") {
+      // DT-10: an inbound transfer names its direction in words beside an
+      // arrow. Q44 (#310): by stage, so an approved message still waiting
+      // for the link reads INCOMING and one downloading now reads RECEIVING.
+      third.appendChild(directionNode("incoming", item.state === "download_in_progress" ? "moving" : "queued"));
       third.appendChild(el("span", "", ` ${itemStateText(item)}`));
     } else {
       third.textContent = itemStateText(item);

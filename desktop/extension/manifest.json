@@ -67,6 +67,14 @@
         "script": "experiment/dock-icon.js",
         "paths": [["oceanmailDockIcon"]]
       }
+    },
+    "oceanmailNotifyAppName": {
+      "schema": "experiment/notify-app-name-schema.json",
+      "parent": {
+        "scopes": ["addon_parent"],
+        "script": "experiment/notify-app-name.js",
+        "paths": [["oceanmailNotifyAppName"]]
+      }
     }
   },
   "icons": {

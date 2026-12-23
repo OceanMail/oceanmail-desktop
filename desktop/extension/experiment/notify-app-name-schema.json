@@ -1,0 +1,15 @@
+[
+  {
+    "namespace": "oceanmailNotifyAppName",
+    "description": "Narrow bridge for desktop #320: on Linux, set libnotify's app name in OceanMail's own process to \"OceanMail Desktop\", so desktop notifications stop carrying Gecko's brand name \"Thunderbird\". Does nothing elsewhere. Not a general notification API.",
+    "functions": [
+      {
+        "name": "applyNotificationAppName",
+        "type": "function",
+        "async": true,
+        "description": "Set libnotify's app name once. Resolves to one of: set, initialized, not_linux, no_libnotify, init_failed, not_applied, failed. Never rejects.",
+        "parameters": []
+      }
+    ]
+  }
+]

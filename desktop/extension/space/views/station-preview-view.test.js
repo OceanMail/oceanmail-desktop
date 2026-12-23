@@ -316,15 +316,51 @@ test("nothing is rendered as markup", () => {
   assert.throws(() => { new Element("div").innerHTML = "<b>x</b>"; }, /must not write innerHTML/);
 });
 
-// DT-10: an active transfer shows an arrow plus its direction in words.
-test("approvals screen: a downloading message shows ↓ INCOMING beside its state; others show no direction", () => {
+// DT-10: an inbound transfer shows an arrow plus its direction in words.
+// Q44 (#310, #323): by stage. Offered (waiting for approval) and approved
+// but waiting for the link read INCOMING; bytes moving reads RECEIVING.
+// Declined and done rows carry none.
+test("approvals screen: approved-and-waiting reads ↓ INCOMING, downloading reads ⇣ RECEIVING", () => {
   const root = withDom((r) => mountApprovalsScreen(r));
   const directions = all(root).filter((n) => n.className.startsWith("transfer-direction "));
-  assert.equal(directions.length, 1, "only the one active transfer carries a direction");
-  const [arrow, word] = directions[0].children;
-  assert.equal(arrow.textContent, "↓");
-  assert.equal(arrow.attributes["aria-hidden"], "true");
-  assert.equal(word.textContent, "INCOMING");
-  const cell = all(root).find((n) => n.children.includes(directions[0]));
-  assert.match(text(cell), /INCOMING\n Approved by you, downloading 4\.1 kB of 9\.8 kB/);
+  assert.equal(directions.length, 4, "the two waiting, the approved and the downloading message carry a direction");
+  const cellOf = (node) => text(all(root).find((n) => n.children.includes(node)));
+  const [, , queued, moving] = directions;
+
+  assert.deepEqual(queued.children.map((n) => n.textContent), ["↓", "INCOMING"]);
+  assert.equal(queued.children[0].attributes["aria-hidden"], "true");
+  assert.match(cellOf(queued), /INCOMING\n Approved by rule: .*, /);
+  assert.doesNotMatch(cellOf(queued), /RECEIVING/);
+
+  assert.deepEqual(moving.children.map((n) => n.textContent), ["⇣", "RECEIVING"]);
+  assert.equal(moving.children[0].attributes["aria-hidden"], "true");
+  assert.match(cellOf(moving), /RECEIVING\n Approved by you, downloading 4\.1 kB of 9\.8 kB/);
+});
+
+test("#323: every message waiting for approval reads ↓ INCOMING before unchanged Approve and Decline buttons", () => {
+  const root = withDom((r) => mountApprovalsScreen(r));
+  const buttons = all(root).filter((n) => n.tag === "button" && /^(Approve|Decline) mail from /.test(n.attributes["aria-label"] || ""));
+  const cells = [...new Set(buttons.map((b) => all(root).find((n) => n.children.includes(b))))];
+  assert.equal(cells.length, 2, "two messages are waiting in the sample data");
+  for (const cell of cells) {
+    const [direction, , approve, decline] = cell.children;
+    assert.ok(direction.className.startsWith("transfer-direction "));
+    assert.deepEqual(direction.children.map((n) => n.textContent), ["↓", "INCOMING"]);
+    assert.equal(direction.children[0].attributes["aria-hidden"], "true");
+    assert.doesNotMatch(text(cell), /RECEIVING/);
+    assert.equal(approve.textContent, "Approve");
+    assert.equal(decline.textContent, "Decline");
+    assert.ok("disabled" in approve.attributes);
+  }
+});
+
+test("#323: declined and downloaded messages carry no direction", () => {
+  const data = sampleData();
+  data.approvals.items.push({ ...data.approvals.items[3], fingerprint: "ff".repeat(32), state: "downloaded" });
+  const root = withDom((r) => mountApprovalsScreen(r, { data }));
+  const rowsWith = (re) => all(root).filter((n) => n.tag === "tr" && re.test(text(n)));
+  for (const row of [...rowsWith(/Declined/), ...rowsWith(/downloaded$/m)]) {
+    assert.equal(all(row).filter((n) => (n.className || "").startsWith("transfer-direction ")).length, 0, text(row));
+  }
+  assert.ok(rowsWith(/Declined/).length > 0 && rowsWith(/downloaded$/m).length > 0);
 });

@@ -50,7 +50,8 @@ Trash
 
 ## Emergency, Ordinary, and Important
 
-- Emergency is the only user-originated mail class that changes transport precedence.
+- Emergency is not part of Desktop ([Project ADR-030](https://github.com/OceanMail/oceanmail-project/blob/main/docs/decisions/ADR-030-oceanmail-emergency-separate-app.md)). Do not add an Emergency button, view, compose mode or template. The existing local-draft Emergency view is to be removed.
+- Emergency is the only user-originated traffic that changes transport precedence. It is not a mail class.
 - There is no user-selectable ordinary transport Priority class.
 - `Important` is conventional/interoperable message metadata only and must not change RF/Station/relay precedence, gateway/path choice, credits/quota treatment, or automatic Available order.
 - Available ordering is recipient retrieval intent within ordinary work; Station remains authoritative for actual scheduling/preemption.

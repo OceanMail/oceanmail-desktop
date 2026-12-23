@@ -1,14 +1,23 @@
-# Emergency OMail Behavior
+# OceanMail Emergency Behavior
 
-- **Status:** Accepted 0.2 design direction
+- **Status:** Accepted design direction, revised 2026-12-23. The app ships in 2.0.
+- **Authority:** [Project ADR-030](https://github.com/OceanMail/oceanmail-project/blob/main/docs/decisions/ADR-030-oceanmail-emergency-separate-app.md). Where this document and ADR-030 differ, ADR-030 wins.
+
+## Not part of OceanMail Desktop
+
+OceanMail Desktop, webmail and the phone clients handle OMail and email only. They have no Emergency button, view, compose mode or template. An Emergency message is not mail and is never delivered to anyone as ordinary mail.
+
+**OceanMail Emergency** is a separate app or web link, for places such as a tablet at the helm, a Signal K device or a chartplotter page. It comes in 2.0. The Station admin chooses which devices have it. Phones do not have it by default, but the admin can add one.
+
+Stations carry, forward and show Emergency messages from 1.0, so that they can take part when 2.0 boats start sending. ADR-030 sets what ships when, how Stations forward messages, and how the helm alarm works.
+
+The rest of this document describes how the Emergency app and the Station behave when an emergency is sent.
 
 ## Purpose and safety boundary
 
-Emergency OMail is OceanMail's highest-priority message class for urgent situations on an intermittent communications system.
+OceanMail Emergency is **not** a replacement for DSC, GMDSS, EPIRB, VHF/MF/HF distress procedures, satellite distress systems, or other regulated maritime safety services. The UI and documentation must not imply otherwise.
 
-It is **not** a replacement for DSC, GMDSS, EPIRB, VHF/MF/HF distress procedures, satellite distress systems, or other regulated maritime safety services. The UI and documentation must not imply otherwise.
-
-OceanMail should improve the chance that useful emergency information moves when OceanMail is available; it must not delay or discourage use of official distress systems.
+It should improve the chance that useful emergency information moves when OceanMail is available. It must not delay or discourage use of official distress systems.
 
 ## Unofficial status and legal warning
 
@@ -16,49 +25,48 @@ OceanMail should improve the chance that useful emergency information moves when
 
 ### Warning before sending
 
-Every Emergency screen shows this warning before the message is sent:
+The app shows this warning before a message is sent:
 
 > A knowingly false emergency that reaches the Coast Guard or causes a search can be a federal crime. You can be charged for the full cost of the search. OceanMail is not an official distress system. Use VHF 16, DSC or an EPIRB first.
 
 The wording is based on US law ([14 U.S.C. 521(c)](https://www.law.cornell.edu/uscode/text/14/521)). Other countries' laws differ. The warning is shown on the screen and adds no extra step. "Person overboard" still takes effect the moment it is pressed.
 
-### Instruction to the recipient
+The app also says that misuse can cause outages for others and puts the boat on the [misuse list](#misuse-list).
 
-Every Emergency message tells the recipient to phone the Coast Guard or local rescue center, and not to email them. It carries what the recipient needs for that call: the vessel, its position, the time and the nature of the emergency.
+### Telling people to call
+
+Anyone OceanMail notifies about an emergency is told to phone the Coast Guard or local rescue center, and not to email them. They are given what they need for that call: the vessel, its position, the time and the nature of the emergency.
 
 ### False alarm
 
 A sent Emergency message has a **False alarm** button. It:
 
-- sends a cancellation to everyone the message was sent to; and
+- sends a cancellation the same way the message went, with the same priority; and
 - tells the sender to notify the Coast Guard, because OceanMail does not do that for them.
 
-The cancellation travels with Emergency priority. A user on the misuse list can send it at once, without waiting for their minimum time between messages. The screen shows it as sent or received only on the evidence described under [Delivery evidence](#delivery-evidence).
+A boat on the misuse list can send a false alarm cancellation at once, without waiting for its minimum time between messages.
 
 For person overboard, a false alarm also stops the updates. It is separate from canceling because the person has been recovered, and the final message says which one happened.
 
-## Priority and quota
+## Who can send
 
-Emergency OMail:
+The Station admin turns Emergency on for each device, through its own pairing or a checkbox on an existing pairing. Clearing the checkbox removes it from that device. There is no per-person approval or lock, and no exception that lets other devices send "person overboard". The checkbox screen warns the admin that everyone else aboard must be able to reach an enabled device.
 
-- is scheduled ahead of Ordinary mail, background data, OChat, and discretionary relay work;
-- is not blocked merely because ordinary constrained-link allowance is exhausted;
-- does not consume ordinary OMail send/receive quota; and
-- is not rejected merely because an ordinary mailbox is at its normal quota limit.
+Emergency cannot be turned on for a boat until it has at least one emergency contact.
 
-The one exception to the quota rule is a user on the misuse list, whose Emergency messages use their budget. See [Misuse list](#misuse-list). Even then, an empty budget never stops an Emergency message.
+A Station never needs live approval from shore before it sends an Emergency message.
 
-Emergency traffic remains subject to technical limits required to prevent system failure and to post-event service/AUP accountability.
+## Priority and budget
 
-## No pre-transmission service approval
+Emergency messages go ahead of everything else the Station sends. They override everything except voice use of the radio, as ADR-030 sets.
 
-A disconnected Station must not require live Server approval before allowing an otherwise authorized user to queue emergency traffic.
+They do not use the Station's budget, except for a boat on the misuse list. An empty budget never stops an Emergency message.
 
-Abuse enforcement is primarily post-transmission/accountability based. Service-side abuse detection may flag patterns for review but must not become a network dependency that blocks a genuine emergency while offline.
+The Station must still respect radio safety, regulatory constraints, and lower-layer transaction boundaries where interruption would corrupt state or cause unsafe operation.
 
 ## Templates
 
-The client should provide compact Emergency OMail templates for common situations, including at least:
+The app should provide compact templates for common situations, including at least:
 
 - medical emergency;
 - fire/explosion;
@@ -72,21 +80,21 @@ The client should provide compact Emergency OMail templates for common situation
 - security/piracy/violence; and
 - other/free-form emergency.
 
-Templates should favor compact structured fields where that improves clarity and byte efficiency, while always permitting enough free text to describe circumstances not captured by the form. Users on the [misuse list](#misuse-list) are the exception: they send from templates only.
+Templates should favor compact structured fields where that improves clarity and byte efficiency, while permitting enough free text to describe circumstances not captured by the form. A boat on the misuse list sends from templates only.
 
 ## Position
 
 *Owner ruling, 2026-12-22: every Emergency message includes the position if it is available. This is not optional.*
 
-The originating Station attaches its best available position to every Emergency OMail, with the source and the time of the fix.
+The originating Station attaches its best available position to every Emergency message, with the source and the time of the fix.
 
 ### Enforcement
 
-- The Station attaches the position itself when it accepts the message. It does not depend on the client to supply it.
-- No user, client or Station-admin setting turns this off. The client shows that the position will be sent and offers no control to remove it.
-- If a client submits an Emergency message without a position, or asks to leave it out, the Station still attaches one.
+- The Station attaches the position itself when it accepts the message. It does not depend on the app to supply it.
+- No user, app or Station-admin setting turns this off. The app shows that the position will be sent and offers no control to remove it.
+- If a message is submitted without a position, or with a request to leave it out, the Station still attaches one.
 - A user may add a position description or coordinates. These are sent as manually entered, beside the Station's position, and do not replace it.
-- A Station that relays another Station's Emergency message does not add or change a position.
+- A Station that forwards another Station's Emergency message does not add or change a position.
 
 ### Sources
 
@@ -119,118 +127,50 @@ The message repeats as updates, each carrying both positions, until someone canc
 
 If the Station has no current fix when the button is pressed, the person's position uses the fallbacks above and is marked as such. A fix obtained later is reported as the boat's position. It is never presented as the place where the person went overboard.
 
-The rate of updates must be bounded so that they do not flood the network. This is separate from the retry rule under [Delivery evidence](#delivery-evidence), which covers retries of one message.
+The rate of updates must be bounded so that they do not flood the network. This is separate from retries of one message.
 
 ## Time
 
 The Station should attach the best available trustworthy timestamp and source/freshness information where relevant.
 
-GNSS-derived or trustworthy Internet time may improve confidence, but lack of trusted time must not block emergency transmission. Uncertain time must be represented as uncertain rather than fabricated.
-
-## Recipients and routing
-
-Emergency destinations may depend on:
-
-- the selected emergency type;
-- vessel/account configuration;
-- geographic area and jurisdiction;
-- configured personal/emergency contacts;
-- currently reachable OceanMail Stations/gateways; and
-- explicitly supported/authorized external emergency-service integrations.
-
-OceanMail may maintain compact cached geographic/jurisdiction/emergency-routing metadata so a disconnected Station can make useful routing decisions without live Internet.
-
-Any integration that targets Coast Guard, MRCC, rescue coordination, public-safety, or other official services requires explicit technical and policy validation. OceanMail must not invent unofficial delivery addresses or imply guaranteed monitoring by an authority.
+GNSS-derived or trustworthy Internet time may improve confidence, but lack of trusted time must not block an Emergency message. Uncertain time must be represented as uncertain rather than fabricated.
 
 ## Emergency contacts
 
-Accounts may support configured emergency contact addresses or identities.
+In 2.0 the Wharf phones and texts the boat's emergency contacts as soon as the message arrives, and sends them follow-up notices.
 
-Changes to emergency-contact configuration are security-sensitive and should be protected against account-takeover abuse. Rate limits, confirmation, grace/correction windows, or stronger authentication may be used, but exact policy belongs to the Server/service security design.
+Changes to emergency contacts are security-sensitive and should be protected against account-takeover abuse. Rate limits, confirmation, grace/correction windows, or stronger authentication may be used, but exact policy belongs to the service security design.
 
-Because Stations may be offline, a recently synchronized emergency-contact configuration should remain usable locally according to its validity/security rules.
-
-## Background and preemption behavior
-
-Emergency traffic may preempt ordinary Station work where doing so is technically safe.
-
-Examples of work that should normally yield include:
-
-- Ordinary OMail where Emergency must take precedence;
-- OChat;
-- software/data updates;
-- discretionary gateway/relay contribution; and
-- noncritical synchronization.
-
-The Station must still respect hardware/radio safety, regulatory constraints, and lower-layer transaction boundaries where interruption would corrupt state or cause unsafe operation.
-
-## Emergency weather/system notices
-
-OceanMail may permit genuinely emergency-class weather or service notices to interrupt the normal nonintrusive background UI when policy requires it.
-
-Ordinary weather information is not automatically promoted to Emergency simply because it is transmitted over OceanMail.
+Any integration that targets the Coast Guard, an MRCC, rescue coordination, public safety, or other official services requires explicit technical and policy validation. OceanMail must not invent unofficial delivery addresses or imply that an authority is monitoring.
 
 ## Delivery evidence
 
-Emergency OMail uses the same truthful lifecycle/evidence rules as ordinary OMail. High priority does not justify claiming delivery before evidence exists.
+Emergency messages follow the same truthful evidence rules as ordinary OMail. High priority does not justify claiming delivery before evidence exists. The app must distinguish local transmission from confirmed receipt.
 
-The UI must continue distinguishing local transmission from confirmed remote receipt/delivery.
+Retries may be more aggressive than for ordinary OMail, but must remain bounded and must not flood the network.
 
-Retry/escalation policy may be more aggressive than Normal OMail, but must remain bounded and must not create uncontrolled network flooding.
+## Misuse list
+
+*Owner rulings, 2026-12-22 and 2026-12-23.*
+
+The misuse list applies to the boat, not to a person. A boat on it can still send Emergency messages, with these restrictions:
+
+- **Less often.** A minimum time applies between Emergency messages. Updates to an active person overboard alert are not held back by it.
+- **Templates only.** There is no free-form template and no free text. Position is still attached as for everyone else.
+- **Paid from the Station's budget.** An empty budget does not stop an Emergency message.
+
+Only OceanMail can take a boat off the list. It issues a code that is entered at the Station, so this works without an Internet connection. OceanMail removes the boat from the list when it issues the code, and a Station that has accepted the code does not go back on the list from an older copy.
+
+A Station applies the list from its last synchronized copy. Whether a message may go out must not depend on judging what it says.
+
+Potential signals of misuse include repeated emergency use, anomalous frequency, known false-report patterns, or repeated service-policy violations. OceanMail may also review, warn, suspend or terminate an account according to service policy and applicable law.
 
 ## Retention
 
-Emergency messages may have different service retention/quota rules from ordinary mail, but retention remains finite unless explicitly protected by user/service policy.
-
-Exact retention periods are Server/service policy rather than protocol constants.
-
-## Abuse handling
-
-*Owner rulings, 2026-12-22.*
-
-### Notice
-
-The Emergency screens tell the user, before sending, that misuse can cause outages for others and leads to the restrictions below.
-
-### Captain's approval and lock
-
-*Approval rule: owner ruling, 2026-12-23.*
-
-Every new user, crew or guest, starts locked: they cannot send Emergency messages from their own account until the captain (Station admin) approves them. The captain can also lock an approved user again.
-
-- Before the captain locks an approved user, the Station warns that it could be dangerous if this user is ever the only person aboard.
-- The lock does not block "Person overboard". A locked user may be the only one who sees the person fall.
-- Approval and locking are decisions made aboard. They are set, enforced and removed at the Station and need no Server connection.
-- A locked user who opens Emergency is told whether they are waiting for the captain's approval or were locked by the captain. The screen shows that "Person overboard" is still available and points to the vessel's official distress equipment.
-
-### Misuse list
-
-A user flagged for misuse can still send Emergency messages, with these restrictions:
-
-- **Less often.** A minimum time applies between Emergency messages. Updates to an active person overboard alert are not held back by it.
-- **Templates only.** The user cannot write custom Emergency messages. This removes the free-form template and free text. Position is still attached as for everyone else.
-- **Paid from their budget.** Each Emergency message uses the user's own budget. An empty budget does not stop an Emergency message, but it leaves nothing for ordinary mail.
-- **No budget reset.** The user's budget does not reset while they are on the list.
-
-Only OceanMail can take a user off the list. It issues a code that the user enters at the Station, so this works without a Server connection. The Server removes the user from the list when it issues the code, and a Station that has accepted the code does not put the user back from an older copy of the list.
-
-### Detection
-
-Potential abuse signals include repeated emergency use, anomalous frequency, known false-report patterns, or repeated service-policy violations.
-
-A Station applies the misuse list from its last synchronized copy. It never needs live Server approval before it sends an Emergency message, as stated under [No pre-transmission service approval](#no-pre-transmission-service-approval). The system should avoid relying on semantic inspection of every structured emergency message merely to decide whether the disconnected Station may transmit it.
-
-OceanMail may also review, warn, suspend or terminate an account according to service policy and applicable law.
-
-## Ownership
-
-- **Client:** emergency compose/templates, clear safety language, user authentication, presentation.
-- **Station:** offline authorization evidence, priority execution, enforced attachment of best-known position/time, cached routing/policy data, captain's approval, lock and misuse-list enforcement, durable queueing, transport evidence.
-- **Server:** authoritative account policy, emergency contacts, abuse handling, supported external integrations, retention, and synchronized routing/policy updates.
-- **Upstream transports/radios:** actual lawful/technical link operation; OceanMail priority does not override radio/regulatory constraints.
+Emergency messages may have different retention rules from ordinary mail, but retention remains finite unless explicitly protected by user or service policy. Exact periods are service policy.
 
 ## Band 0 and urgent shared updates
 
-[Project ADR-008](https://github.com/OceanMail/oceanmail-project/blob/main/docs/decisions/ADR-008-four-band-scheduling-and-channel-use.md) places Emergency payload and its own propagation/control, ACKs, stop-flow, and tombstones in Band 0. They do not wait for ordinary Band 1 coordination. All capable, authorized participants follow the Emergency coordination mechanism; collision avoidance and bounded single-radio discovery/preemption require implementation evidence.
+[Project ADR-008](https://github.com/OceanMail/oceanmail-project/blob/main/docs/decisions/ADR-008-four-band-scheduling-and-channel-use.md) places Emergency payload and its own propagation/control, ACKs, stop-flow, and tombstones in Band 0. They do not wait for ordinary Band 1 coordination.
 
-A Server-designated urgent shared update or piracy notice may instead be Band 1, subject to its normal cap. That promotion is not automatically Emergency and does not give ordinary senders a priority control. An actual emergency-class piracy/distress message retains the Emergency workflow above.
+A designated urgent shared update or piracy notice may instead be Band 1, subject to its normal cap. That promotion is not automatically Emergency and does not give ordinary senders a priority control. Ordinary weather information is not promoted to Emergency simply because it is transmitted over OceanMail.

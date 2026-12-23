@@ -44,8 +44,7 @@ The normal 0.x user experience should expose OceanMail concepts such as:
 - Manifest/retrieval planner;
 - budgets/estimates;
 - Station/Grid status and queue/traffic surfaces;
-- dashboard and permitted Station controls;
-- Emergency; and
+- dashboard and permitted Station controls; and
 - OChat when implemented.
 
 There is no user-facing OceanMail Outbox. Once Desktop submits ordinary mail to Station, Station owns queueing, retries, transport attempts, and delivery/receipt evidence; the user's native Sent folder and Station operational surfaces present that state rather than implying Desktop retains ownership of an Outbox queue.
@@ -73,12 +72,11 @@ OceanMail owns the parts that make constrained maritime mail different:
 - Available OMail and remote manifests;
 - selective inbound retrieval;
 - recipient-controlled download/retrieval order;
-- Ordinary mail and the separate Emergency workflow;
+- Ordinary mail;
 - attachment/image representation selection;
 - send/receive budgets and estimates;
 - truthful queue/transport/delivery evidence;
 - Station/Grid/link/gateway/relay state;
-- Emergency behavior;
 - OChat; and
 - the persistent OceanMail communications status surface.
 
@@ -112,13 +110,11 @@ The user normally chooses:
 
 OceanMail compose should be able to show or control:
 
-- Ordinary mail and separate authorized Emergency behavior;
 - the fact that the immediate action may be durable local queueing rather than real-time remote delivery;
 - attachment/image representation choices such as reduced size/resolution/color depth when implemented;
 - estimated encoded/transferred bytes and time where supportable;
-- send-budget impact;
-- explicit hold/defer behavior where appropriate; and
-- Emergency confirmation/guardrail behavior.
+- send-budget impact; and
+- explicit hold/defer behavior where appropriate.
 
 The user should not normally choose Mercury, VARA, ARDOP, PACTOR, frequency, gateway path, or other transport internals while composing ordinary mail.
 
@@ -169,13 +165,9 @@ A status surface should open a richer dashboard rather than forcing detailed rad
 
 The 0.1 owner refinement that this status surface is keyboard accessible and persistent across the OceanMail application remains a design target. A Thunderbird-wide native bottom-chrome modification is not required if the same persistent experience can be owned reliably inside the OceanMail Space. Stable supported extension mechanisms are preferred over fragile internal patches.
 
-## Emergency action
+## No Emergency action
 
-OceanMail Desktop should provide a prominent, quickly reachable Emergency action consistent with `emergency-behavior.md`.
-
-The 0.1 prototype used a large distinct Emergency action independent of ordinary mailbox navigation/collapse. Preserve that prominence even if the exact placement changes to fit Thunderbird cleanly.
-
-It should be available from the OceanMail application surface and may also be exposed through other persistent application controls where supported. Emergency visibility must not imply that OceanMail replaces regulated distress systems.
+OceanMail Desktop has no Emergency action. Emergency is a separate app, OceanMail Emergency, under [Project ADR-030](https://github.com/OceanMail/oceanmail-project/blob/main/docs/decisions/ADR-030-oceanmail-emergency-separate-app.md). See `emergency-behavior.md`.
 
 ## Dashboard
 

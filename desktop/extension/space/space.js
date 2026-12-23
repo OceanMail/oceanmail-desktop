@@ -27,6 +27,7 @@
 
 import { createPreferencesStore, createInMemoryStorageArea } from "./lib/preferences.js";
 import { createStatusBarRefresher } from "./lib/status-bar-refresh.js";
+import { createPairedClientCache, watchPairing } from "./lib/paired-client.js";
 import {
   openDashboard,
   listenForOpenDashboard,
@@ -92,6 +93,11 @@ let stationDashboardReady = false;
 let dashboardSectionGeneration = 0;
 // Paired device client for the Station page, or null (see mountStationPage).
 let deviceClient = null;
+// The Station page's pairing card (a promise: a change that comes while it
+// mounts is looked at once it has).
+let pairingCard = null;
+// The restored pairing's client on every other page.
+const pairedClient = createPairedClientCache(restorePairing);
 // Background work never steals focus (DT-13): the refresh only rewrites the
 // bar in place; see lib/status-bar-refresh.js.
 const refreshStatusPill = createStatusBarRefresher({
@@ -119,6 +125,7 @@ async function init() {
     watchToggle.hidden = true;
   }
 
+  watchPairing(typeof browser !== "undefined" ? browser.storage : undefined, onPairingChanged);
   await mountPage();
 
   wireStatusPill();
@@ -265,7 +272,7 @@ async function mountStationPage(root) {
       fetchImpl: (...args) => fetch(...args),
       subtle: crypto.subtle
     });
-    await mountStationPairing(root.querySelector("#station-pairing-section"), {
+    pairingCard = mountStationPairing(root.querySelector("#station-pairing-section"), {
       service,
       onClient: createStationClientHandler({
         getClient: () => deviceClient,
@@ -278,6 +285,7 @@ async function mountStationPage(root) {
         renderSection: renderStationDashboardSection
       })
     });
+    await pairingCard;
   }
   await renderStationDashboardSection();
   stationDashboardReady = true;
@@ -417,27 +425,35 @@ async function openStationSpace() {
 }
 
 // On the Station page the pairing card supplies the client (deviceClient).
-// Other pages restore the saved pairing once, read-only, just for this bar.
-// The result (or null) is cached for the life of the page, so a pairing made
-// or forgotten in another tab shows up here only after a reload.
-let statusBarClientPromise = null;
+// Other pages restore the saved pairing, read-only, for this bar and the Sent
+// status view, and keep it until the stored pairing changes (#328).
 function statusBarClient() {
-  if (page === "station") return Promise.resolve(deviceClient);
-  if (!statusBarClientPromise) {
-    statusBarClientPromise = (async () => {
-      if (typeof browser === "undefined" || !browser.oceanmailStationTrust || !browser.permissions) return null;
-      const service = createPairingService({
-        storage: browser.storage.local,
-        idb: indexedDB,
-        permissions: browser.permissions,
-        trust: browser.oceanmailStationTrust,
-        fetchImpl: (...args) => fetch(...args),
-        subtle: crypto.subtle
-      });
-      const restored = await service.restore();
-      return restored && restored.client ? restored.client : null;
-    })().catch(() => null);
-  }
-  return statusBarClientPromise;
+  return page === "station" ? Promise.resolve(deviceClient) : pairedClient.get();
 }
 
+async function restorePairing() {
+  if (typeof browser === "undefined" || !browser.oceanmailStationTrust || !browser.permissions) return null;
+  return createPairingService({
+    storage: browser.storage.local,
+    idb: indexedDB,
+    permissions: browser.permissions,
+    trust: browser.oceanmailStationTrust,
+    fetchImpl: (...args) => fetch(...args),
+    subtle: crypto.subtle
+  }).restore();
+}
+
+// #328: a pairing stored, replaced or forgotten, here or in another tab.
+function onPairingChanged() {
+  if (page === "station") {
+    // The card follows it and hands over the new client (onClient).
+    pairingCard?.then((card) => card.pairingChanged()).catch(() => {});
+    return;
+  }
+  pairedClient.reset();
+  refreshStatusPill().catch(() => {});
+  if (page === "sent") {
+    mountSentStatusView(document.getElementById("page-root"), requireAccount(), { getClient: statusBarClient })
+      .catch((err) => console.error("[OceanMail] Sent status after a pairing change failed:", err));
+  }
+}

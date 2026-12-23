@@ -32,13 +32,27 @@ const BACKGROUND_FILES = [
 ];
 
 const FORBIDDEN = [
-  { pattern: /\.focus\s*\(/, what: "a focus() call" },
+  { pattern: /\.focus\s*(?:\?\.\s*)?\(/, what: "a focus() call" },
   { pattern: /\bfocused\s*:/, what: "a { focused } window update" },
   { pattern: /windows\s*\.\s*update\b/, what: "windows.update" },
   { pattern: /\bdrawAttention\b/, what: "drawAttention" },
   { pattern: /\bgetAttention\b/, what: "getAttention" },
-  { pattern: /\.raise\s*\(/, what: "a window raise" }
+  { pattern: /\.raise\s*(?:\?\.\s*)?\(/, what: "a window raise" }
 ];
+
+// #329: an optional call moves focus just the same.
+test("the guard catches focus and raise calls, plain and optional", () => {
+  const caught = (code) => FORBIDDEN.filter(({ pattern }) => pattern.test(code)).map(({ what }) => what);
+  for (const code of ["el.focus();", "el?.focus();", "el.focus?.();", "el?.focus ?. ();"]) {
+    assert.deepEqual(caught(code), ["a focus() call"], code);
+  }
+  for (const code of ["win.raise();", "win?.raise();", "win.raise?.();"]) {
+    assert.deepEqual(caught(code), ["a window raise"], code);
+  }
+  for (const code of ["el.focusable();", "const f = el.focus;", "el.focus ? (a) : b;"]) {
+    assert.deepEqual(caught(code), [], code);
+  }
+});
 
 // Drops comments so the rule can be explained in prose beside the code.
 // Rough on purpose: a "//" inside a string cuts that line short, which can

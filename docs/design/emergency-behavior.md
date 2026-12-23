@@ -165,14 +165,16 @@ Exact retention periods are Server/service policy rather than protocol constants
 
 The Emergency screens tell the user, before sending, that misuse can cause outages for others and leads to the restrictions below.
 
-### Captain's lock
+### Captain's approval and lock
 
-The captain (Station admin) can lock a user account so that it cannot send Emergency messages.
+*Approval rule: owner ruling, 2026-12-23.*
 
-- Before the lock is applied, the Station warns that it could be dangerous if this user is ever the only person aboard.
+Every new user, crew or guest, starts locked: they cannot send Emergency messages from their own account until the captain (Station admin) approves them. The captain can also lock an approved user again.
+
+- Before the captain locks an approved user, the Station warns that it could be dangerous if this user is ever the only person aboard.
 - The lock does not block "Person overboard". A locked user may be the only one who sees the person fall.
-- The lock is a decision made aboard. It is set, enforced and removed at the Station and needs no Server connection.
-- A locked user who opens Emergency is told that the captain has locked it, and is pointed to the vessel's official distress equipment.
+- Approval and locking are decisions made aboard. They are set, enforced and removed at the Station and need no Server connection.
+- A locked user who opens Emergency is told whether they are waiting for the captain's approval or were locked by the captain. The screen shows that "Person overboard" is still available and points to the vessel's official distress equipment.
 
 ### Misuse list
 
@@ -196,7 +198,7 @@ OceanMail may also review, warn, suspend or terminate an account according to se
 ## Ownership
 
 - **Client:** emergency compose/templates, clear safety language, user authentication, presentation.
-- **Station:** offline authorization evidence, priority execution, enforced attachment of best-known position/time, cached routing/policy data, captain's lock and misuse-list enforcement, durable queueing, transport evidence.
+- **Station:** offline authorization evidence, priority execution, enforced attachment of best-known position/time, cached routing/policy data, captain's approval, lock and misuse-list enforcement, durable queueing, transport evidence.
 - **Server:** authoritative account policy, emergency contacts, abuse handling, supported external integrations, retention, and synchronized routing/policy updates.
 - **Upstream transports/radios:** actual lawful/technical link operation; OceanMail priority does not override radio/regulatory constraints.
 

@@ -450,3 +450,71 @@ test("#78 a pairing problem named like an Object.prototype property shows the ge
     assert.equal(button(root, "Check permissions").disabled, true, problem);
   }
 });
+
+// --- #328: the stored pairing changed in another tab --------------------------
+
+async function mountCard(service) {
+  installDocument(Element);
+  const root = new Element("div");
+  const clients = [];
+  const card = await mountStationPairing(root, { service, onClient: (client) => clients.push(client) });
+  return { root, clients, card };
+}
+
+test("#328 forgotten in another tab: the card shows the form and the old client is dropped", async () => {
+  let stored = { record: RECORD, client: fakeClient(), problem: null };
+  const { root, clients, card } = await mountCard(fakeService({ restore: async () => stored }));
+  stored = null;
+  await card.pairingChanged();
+  assert.equal(clients.at(-1), null);
+  assert.equal(badge(root).textContent, "Not paired");
+  assert.equal(status(root).textContent, "This Station was forgotten in another window.");
+});
+
+test("#328 paired in another tab: the card shows it and hands over its client", async () => {
+  let stored = null;
+  const { root, clients, card } = await mountCard(fakeService({ restore: async () => stored }));
+  const client = fakeClient();
+  stored = { record: RECORD, client, problem: null };
+  await card.pairingChanged();
+  assert.deepEqual(clients, [client]);
+  assert.equal(badge(root).textContent, "Paired");
+});
+
+test("#328 replaced by another Station in another tab: the card follows it", async () => {
+  let stored = { record: RECORD, client: fakeClient(), problem: null };
+  const { root, clients, card } = await mountCard(fakeService({ restore: async () => stored }));
+  stored = { record: { ...RECORD, stationId: "station-lab-2", deviceId: "dev-43" }, client: fakeClient(), problem: null };
+  await card.pairingChanged();
+  assert.equal(clients.at(-1), stored.client);
+  assert.match(text(root), /station-lab-2/);
+});
+
+test("#328 the card's own pairing: its event neither restarts the attempt nor hands over a second client", async () => {
+  let stored = null;
+  const client = fakeClient();
+  let card;
+  const service = fakeService({
+    restore: async () => stored,
+    pair: async () => {
+      stored = { record: RECORD, client: fakeClient(), problem: null };
+      await card.pairingChanged();
+      return { record: RECORD, client };
+    }
+  });
+  const mounted = await mountCard(service);
+  card = mounted.card;
+  fill(mounted.root);
+  button(mounted.root, "Pair").click();
+  await settle();
+  await card.pairingChanged();
+  assert.deepEqual(mounted.clients, [client]);
+  assert.equal(client.contextCalls, 1);
+});
+
+test("#328 an event with nothing changed keeps a half-filled form", async () => {
+  const { root, card } = await mountCard(fakeService());
+  fill(root, { address: "10.0.0.5:8443" });
+  await card.pairingChanged();
+  assert.equal(inputs(root)["Station address"].value, "10.0.0.5:8443");
+});

@@ -329,12 +329,12 @@ test("approvals screen: approved-and-waiting reads ↓ INCOMING, downloading rea
 
   assert.deepEqual(queued.children.map((n) => n.textContent), ["↓", "INCOMING"]);
   assert.equal(queued.children[0].attributes["aria-hidden"], "true");
-  assert.match(cellOf(queued), /INCOMING\n Approved by rule: .*, /);
+  assert.match(cellOf(queued), /INCOMING\n \nMail\n Approved by rule: .*, /);
   assert.doesNotMatch(cellOf(queued), /RECEIVING/);
 
   assert.deepEqual(moving.children.map((n) => n.textContent), ["⇣", "RECEIVING"]);
   assert.equal(moving.children[0].attributes["aria-hidden"], "true");
-  assert.match(cellOf(moving), /RECEIVING\n Approved by you, downloading 4\.1 kB of 9\.8 kB/);
+  assert.match(cellOf(moving), /RECEIVING\n \nMail\n Approved by you, downloading 4\.1 kB of 9\.8 kB/);
 });
 
 test("#323: every message waiting for approval reads ↓ INCOMING before unchanged Approve and Decline buttons", () => {
@@ -343,8 +343,10 @@ test("#323: every message waiting for approval reads ↓ INCOMING before unchang
   const cells = [...new Set(buttons.map((b) => all(root).find((n) => n.children.includes(b))))];
   assert.equal(cells.length, 2, "two messages are waiting in the sample data");
   for (const cell of cells) {
-    const [direction, , approve, decline] = cell.children;
+    const [direction, , kind, , approve, decline] = cell.children;
     assert.ok(direction.className.startsWith("transfer-direction "));
+    assert.equal(kind.className, "transfer-kind is-mail");
+    assert.equal(kind.textContent, "Mail");
     assert.deepEqual(direction.children.map((n) => n.textContent), ["↓", "INCOMING"]);
     assert.equal(direction.children[0].attributes["aria-hidden"], "true");
     assert.doesNotMatch(text(cell), /RECEIVING/);
@@ -363,4 +365,24 @@ test("#323: declined and downloaded messages carry no direction", () => {
     assert.equal(all(row).filter((n) => (n.className || "").startsWith("transfer-direction ")).length, 0, text(row));
   }
   assert.ok(rowsWith(/Declined/).length > 0 && rowsWith(/downloaded$/m).length > 0);
+});
+
+test("#332: every approvals row with a direction shows the kind Mail beside it; other rows show none", () => {
+  const data = sampleData();
+  data.approvals.items.push({ ...data.approvals.items[3], fingerprint: "ff".repeat(32), state: "downloaded" });
+  const root = withDom((r) => mountApprovalsScreen(r, { data }));
+  const rows = all(root).filter((n) => n.tag === "tr" && all(n).some((c) => c.tag === "td"));
+  let withDirection = 0;
+  for (const row of rows) {
+    const nodes = all(row);
+    const directions = nodes.filter((n) => (n.className || "").startsWith("transfer-direction "));
+    const kinds = nodes.filter((n) => (n.className || "").startsWith("transfer-kind "));
+    assert.equal(kinds.length, directions.length, text(row));
+    if (directions.length) {
+      withDirection++;
+      assert.equal(kinds[0].textContent, "Mail");
+      assert.equal(kinds[0].attributes["data-kind"], "mail");
+    }
+  }
+  assert.equal(withDirection, 4, "two waiting, one approved and one downloading");
 });

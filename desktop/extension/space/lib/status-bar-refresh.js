@@ -47,10 +47,18 @@ async function readOrNull(read) {
  */
 export function createStatusBarRefresher({ doc, getClient, online = () => undefined, now = () => Date.now() }) {
   let generation = 0;
+  let shownClient = null;
   return async function refresh() {
     const mine = ++generation;
     const client = await readOrNull(getClient);
     const nowUnix = () => Math.floor(now() / 1000);
+    if (mine !== generation) return;
+    // #328: a different pairing. What the bar shows came from the old one, so
+    // it goes now, not when the new Station answers.
+    if (client && shownClient && client !== shownClient) {
+      applyLinkStatusBar(doc, buildLinkStatusBar({ nowUnix: nowUnix(), online: online(), stationState: "not_read" }));
+    }
+    shownClient = client;
     const queueRead = client && typeof client.outboundQueueSummary === "function"
       ? readOrNull(() => client.outboundQueueSummary())
       : null;

@@ -69,16 +69,31 @@ function shortFingerprint(hex) {
 // `service` is a pairing service (station/pairing-service.js). `onClient` is
 // called with the authenticated client after pairing or restore, and with
 // null after forgetting, so the Station page panels can use it.
+// Returns { pairingChanged }: the page calls it when the stored pairing
+// changed, and the card then follows a change made in another tab (#328).
 export async function mountStationPairing(container, { service, onClient, defaultLabel = "OceanMail Desktop" }) {
   // #297: the card replaces an earlier mount's card in this container, and
   // that mount's buttons do nothing any more.
   const isLive = claimContainer(container);
   const card = el("div", { className: "card pairing-card" });
   container.replaceChildren(card);
+  // The pairing the card shows (null: the pairing form), and how many
+  // pairing or forgetting actions of this card are running.
+  let shown = null;
+  let busy = 0;
+  let missed = false;
+  function done() {
+    busy -= 1;
+    if (busy || !missed) return;
+    missed = false;
+    pairingChanged().catch(() => {});
+  }
+  const samePairing = (a, b) => (a && b ? a.origin === b.origin && a.deviceId === b.deviceId : !a && !b);
 
   async function showPaired(state) {
     card.replaceChildren();
     const { record, client, problem } = state;
+    shown = record;
     card.appendChild(el("div", { className: "card-title-row" }, [
       el("h2", { text: "Station pairing" }),
       el("span", { className: `badge ${client ? "badge-success" : "badge-warning"}`,
@@ -124,6 +139,7 @@ export async function mountStationPairing(container, { service, onClient, defaul
     checkBtn.addEventListener("click", whileLive(isLive, check));
     forgetBtn.addEventListener("click", whileLive(isLive, async () => {
       forgetBtn.disabled = true;
+      busy += 1;
       try {
         await service.forget({ origin: record.origin, deviceId: record.deviceId });
       } catch (err) {
@@ -136,6 +152,8 @@ export async function mountStationPairing(container, { service, onClient, defaul
         status.textContent = "Could not remove this Station's certificate or permission. Nothing was forgotten; try again.";
         forgetBtn.disabled = false;
         return;
+      } finally {
+        done();
       }
       onClient(null);
       showForm();
@@ -145,6 +163,7 @@ export async function mountStationPairing(container, { service, onClient, defaul
   }
 
   function showForm(message = "") {
+    shown = null;
     card.replaceChildren();
     card.appendChild(el("div", { className: "card-title-row" }, [
       el("h2", { text: "Pair with your Station" }),
@@ -176,6 +195,7 @@ export async function mountStationPairing(container, { service, onClient, defaul
       }
       pairBtn.disabled = true;
       status.textContent = "Connecting to the Station…";
+      busy += 1;
       // Requested synchronously inside the click so the permission prompt
       // keeps the user's gesture.
       service.requestHostPermission(prepared)
@@ -187,7 +207,8 @@ export async function mountStationPairing(container, { service, onClient, defaul
         .catch((err) => {
           status.textContent = pairingErrorText(err);
           pairBtn.disabled = false;
-        });
+        })
+        .finally(done);
     }));
   }
 
@@ -195,4 +216,24 @@ export async function mountStationPairing(container, { service, onClient, defaul
   try { restored = await service.restore(); } catch { restored = null; }
   if (restored) await showPaired(restored);
   else showForm();
+
+  // This card's own pairing and forgetting also change the stored pairing. A
+  // change that comes while one of them runs may be another tab's, so it is
+  // looked at when that action ends (done()). A pairing the card already shows
+  // changes nothing, so a half-filled form stays.
+  async function pairingChanged() {
+    if (!isLive()) return;
+    if (busy) { missed = true; return; }
+    let state;
+    try { state = await service.restore(); } catch { return; }
+    if (busy) { missed = true; return; }
+    if (!isLive() || samePairing(state?.record, shown)) return;
+    if (state) {
+      await showPaired(state);
+    } else {
+      onClient(null);
+      showForm("This Station was forgotten in another window.");
+    }
+  }
+  return Object.freeze({ pairingChanged });
 }

@@ -31,10 +31,13 @@
 #include <windows.h>
 #include <shlobj.h>
 #include <knownfolders.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <wchar.h>
 
 #define BUF 32768
+/* CreateProcessW's limit for a command line, terminating NUL included. */
+#define CMDLINE_MAX 32767
 #define EXTENSION_ID L"oceanmail@oceanmail.dev"
 #define THEME_ID L"oceanmail-theme@oceanmail.dev"
 
@@ -53,13 +56,36 @@ static int write_utf8(const wchar_t *file, const wchar_t *text)
     return ok;
 }
 
+/* Formats into out[size]. Returns 0, and leaves out empty, when the text does
+ * not fit with its terminating NUL, so no cut-off path or command is used. */
+static int format(wchar_t *out, size_t size, const wchar_t *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vswprintf(out, size, fmt, ap);
+    va_end(ap);
+    if (n < 0 || (size_t)n >= size) {
+        out[0] = L'\0';
+        return 0;
+    }
+    return 1;
+}
+
 static int fail(const wchar_t *what)
 {
-    wchar_t msg[1024];
+    wchar_t msg[1024]; /* every `what` is a short literal */
     swprintf(msg, 1024, L"OceanMail Desktop could not start.\n\n%ls\n(error %lu)", what, GetLastError());
     MessageBoxW(NULL, msg, L"OceanMail Desktop", MB_ICONERROR | MB_OK);
     return 1;
 }
+
+static int too_long(const wchar_t *what)
+{
+    SetLastError(ERROR_FILENAME_EXCED_RANGE);
+    return fail(what);
+}
+
+#define PATH_TOO_LONG L"The OceanMail Desktop folder or profile path is too long."
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show)
 {
@@ -71,7 +97,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show)
     if (!slash) return fail(L"Unexpected launcher path.");
     *slash = L'\0';
 
-    swprintf(override_ini, BUF, L"%ls\\oceanmail-app.ini", app_dir);
+    if (!format(override_ini, BUF, L"%ls\\oceanmail-app.ini", app_dir)) return too_long(PATH_TOO_LONG);
     DWORD attrs = GetFileAttributesW(override_ini);
     if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_DIRECTORY))
         return fail(L"oceanmail-app.ini is missing from the OceanMail Desktop folder. Reinstall OceanMail Desktop.");
@@ -81,26 +107,27 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show)
         PWSTR local = NULL;
         if (FAILED(SHGetKnownFolderPath(&FOLDERID_LocalAppData, 0, NULL, &local)))
             return fail(L"Cannot find the local application data folder.");
-        swprintf(profile, BUF, L"%ls\\OceanMail\\Desktop\\Profile", local);
+        int ok = format(profile, BUF, L"%ls\\OceanMail\\Desktop\\Profile", local);
         CoTaskMemFree(local);
+        if (!ok) return too_long(PATH_TOO_LONG);
     }
 
-    swprintf(path, BUF, L"%ls\\extensions", profile);
+    if (!format(path, BUF, L"%ls\\extensions", profile)) return too_long(PATH_TOO_LONG);
     int rc = SHCreateDirectoryExW(NULL, path, NULL);
     if (rc != ERROR_SUCCESS && rc != ERROR_ALREADY_EXISTS && rc != ERROR_FILE_EXISTS)
         return fail(L"Cannot create the OceanMail profile folder.");
 
-    swprintf(path, BUF, L"%ls\\oceanmail-user.js", app_dir);
-    swprintf(target, BUF, L"%ls\\user.js", profile);
+    if (!format(path, BUF, L"%ls\\oceanmail-user.js", app_dir)) return too_long(PATH_TOO_LONG);
+    if (!format(target, BUF, L"%ls\\user.js", profile)) return too_long(PATH_TOO_LONG);
     if (!CopyFileW(path, target, FALSE))
         return fail(L"Cannot write OceanMail preferences into the profile.");
 
     /* Extension proxy files: one line each, the directory to load, UTF-8. */
-    swprintf(path, BUF, L"%ls\\extension", app_dir);
-    swprintf(target, BUF, L"%ls\\extensions\\" EXTENSION_ID, profile);
+    if (!format(path, BUF, L"%ls\\extension", app_dir)) return too_long(PATH_TOO_LONG);
+    if (!format(target, BUF, L"%ls\\extensions\\" EXTENSION_ID, profile)) return too_long(PATH_TOO_LONG);
     if (!write_utf8(target, path)) return fail(L"Cannot register the OceanMail extension.");
-    swprintf(path, BUF, L"%ls\\theme", app_dir);
-    swprintf(target, BUF, L"%ls\\extensions\\" THEME_ID, profile);
+    if (!format(path, BUF, L"%ls\\theme", app_dir)) return too_long(PATH_TOO_LONG);
+    if (!format(target, BUF, L"%ls\\extensions\\" THEME_ID, profile)) return too_long(PATH_TOO_LONG);
     if (!write_utf8(target, path)) return fail(L"Cannot register the OceanMail theme.");
 
     /* Crash reports from an OceanMail build must not go to Mozilla. */
@@ -112,9 +139,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show)
      * may then not match the long name the installer wrote, so the window
      * falls back to Thunderbird's taskbar identity (a /D= install concern;
      * the installer's shortcuts point at the long path). Not normalised here. */
-    swprintf(path, BUF, L"%ls\\thunderbird\\thunderbird.exe", app_dir);
-    swprintf(cmdline, BUF, L"\"%ls\" -override \"%ls\" -no-remote -profile \"%ls\" %ls",
-             path, override_ini, profile, args ? args : L"");
+    if (!format(path, BUF, L"%ls\\thunderbird\\thunderbird.exe", app_dir)) return too_long(PATH_TOO_LONG);
+    if (!format(cmdline, CMDLINE_MAX, L"\"%ls\" -override \"%ls\" -no-remote -profile \"%ls\" %ls",
+                path, override_ini, profile, args ? args : L""))
+        return too_long(L"The command given to OceanMail Desktop is too long (for example a very long mailto: link).");
 
     STARTUPINFOW si;
     PROCESS_INFORMATION pi;

@@ -245,7 +245,12 @@ Tests: `packaging/make-update-xml.test.js`, against
   `oceanmail-desktop.desktop` in `~/.local/share/applications` and the
   AppStream metadata `oceanmail-desktop.metainfo.xml` (component id
   `dev.oceanmail.desktop`, the macOS bundle identifier) in
-  `~/.local/share/metainfo`; `uninstall.sh` removes both (desktop #304). The
+  `~/.local/share/metainfo`; `uninstall.sh` removes both (desktop #304) and,
+  like `install.sh`, refreshes the menu cache with `update-desktop-database`
+  (desktop #325). The `linux` job lists every file and link `install.sh`
+  writes under `~/.local` and fails if `uninstall.sh` leaves any of them,
+  so a file `install.sh` gains later is covered without editing the check;
+  the shared `mimeinfo.cache` must only stop naming OceanMail's entry. The
   `linux` job validates the installed files with `desktop-file-validate`
   and `appstreamcli validate --no-net`: errors fail, other messages go in
   a notice.

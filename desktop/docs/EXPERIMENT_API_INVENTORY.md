@@ -7,7 +7,7 @@ the checklist for that adjustment.
 
 ## Why this matters
 
-The extension declares four Experiment APIs. Experiments run with full,
+The extension declares five Experiment APIs. Experiments run with full,
 unrestricted access, use Thunderbird internals that can change in any
 release, and Thunderbird is disabling Experiment add-ons on the monthly
 Release channel (planned for 153, reportedly moved to summer 2027). ESR
@@ -25,6 +25,7 @@ ESR-only and every ESR move needs a live re-check of these internals.
 | same: "OceanMail Status" Sent column | Adds a native message-list column with Station-derived evidence, only in OceanMail Sent folders | `ThreadPaneColumns.addCustomColumn`, `about3Pane.js` column-state restore | None stable. Upstream bug 1615801 (columns API) is open; Thunderbird added the internal column hook (bug 1817682) and lets add-ons use it through Experiments | Keep; switch to Thunderbird's public columns API if one ships (bug 1615801) |
 | `oceanmailStationTrust` (`experiment/station-trust.js`) | Trusts or restores the pinned Station CA during pairing. Checks the profile trust store and journals pending trust changes until released or rolled back. | `nsIX509CertDB`, `nsIX509Cert`, TLS certificate chains and `NetUtil` channels, profile preferences | No MailExtension API for managing the profile certificate database | Keep. Run `scripts/station-pairing-integration.mjs` on the new ESR and verify fingerprint and hostname rejection, successful pairing, and trust restoration or removal. |
 | `oceanmailDockIcon.applyDockIcon` (`experiment/dock-icon.js`) | macOS only: sets the running app's Dock icon to the launcher bundle's `oceanmail.icns` at startup (desktop #303) | js-ctypes (`resource://gre/modules/ctypes.sys.mjs`) calling the Objective-C runtime (`libobjc`: `NSApplication setApplicationIconImage:`), `XREExeF` from the directory service | None: no MailExtension API sets the app icon | Keep. On each ESR move check that `ctypes.sys.mjs` still exists and that the `macos` CI job's `oceanmail-dock.png` shows OceanMail's icon. |
+| `oceanmailNotifyAppName.applyNotificationAppName` (`experiment/notify-app-name.js`) | Linux only: sets libnotify's app name in OceanMail's process to `OceanMail Desktop` at startup, so desktop notifications stop carrying `Thunderbird` (desktop #320) | js-ctypes calling `libnotify.so.4` (`notify_is_initted`, `notify_init`, `notify_set_app_name`, `notify_get_app_name`), and Gecko's use of libnotify for alerts | None: no MailExtension API sets the notification app name | Keep. On each ESR move check that Gecko still sends Linux alerts through libnotify and that the `linux` CI job's notification record (desktop #305) shows `app_name` `OceanMail Desktop`. |
 
 ## Next steps
 

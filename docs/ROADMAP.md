@@ -28,7 +28,7 @@ Initial OceanMail Desktop work should:
 4. bootstrap OceanMail accounts against the Station's SMTP/IMAP interfaces;
 5. connect the extension to the authenticated Station API;
 6. implement the accepted 0.1-derived OceanMail shell and Mail information architecture (*Superseded* for the shell by Decision 0007; the Mail hierarchy is now Decision 0008's) using `design/desktop-interface-inheritance.md` as the translation guide;
-7. implement OceanMail-aware compose controls for Important metadata, attachment representations, estimates, budgets, and Emergency around Thunderbird's native compose machinery;
+7. implement OceanMail-aware compose controls for Important metadata, attachment representations, estimates, and budgets around Thunderbird's native compose machinery;
 8. implement the persistent communications status surface and Dashboard;
 9. define the custom OceanMail installer/branding/policy/update model; and
 10. continuously validate the shared extension/application layer on Windows, macOS, and Linux Thunderbird foundations without allowing one development host to become product architecture.
@@ -63,7 +63,7 @@ Do not begin Android/iOS implementation during current Desktop tranches. Mobile 
 - byte/airtime/time estimates and budget controls;
 - deferred attachments and image/representation choices;
 - deduplication so already-held messages are not fetched again;
-- prominent Emergency workflow and safeguards; and
+- prominent Emergency workflow and safeguards (*Superseded* by [Project ADR-030](https://github.com/OceanMail/oceanmail-project/blob/main/docs/decisions/ADR-030-oceanmail-emergency-separate-app.md): a separate app in 2.0, not part of Desktop); and
 - background Internet synchronization when cheap connectivity appears.
 
 ### OceanMail Desktop application shell
@@ -99,7 +99,7 @@ Do not begin Android/iOS implementation during current Desktop tranches. Mobile 
 
 ### Safety/security/accessibility
 
-- Emergency OMail product behavior and clear non-replacement boundary with regulated distress systems;
+- OceanMail Emergency (a separate app in 2.0) and its clear non-replacement boundary with regulated distress systems;
 - best-known position/time source/freshness for emergency use;
 - signed/reconcilable security/regulatory policy state where implemented;
 - accessibility baseline, keyboard/screen-reader operation, scalable text, dark/night mode, and non-color-only state;

@@ -68,9 +68,10 @@ OceanMail owns the visible product experience and constrained-communications sem
 - send/receive budget management;
 - evidence-based queue/transmission/delivery state;
 - Station/Grid/link/gateway/relay status;
-- Station dashboard and permitted controls;
-- prominent Emergency behavior; and
+- Station dashboard and permitted controls; and
 - OChat when implemented.
+
+Emergency is not part of Desktop. It is a separate app under [Project ADR-030](https://github.com/OceanMail/oceanmail-project/blob/main/docs/decisions/ADR-030-oceanmail-emergency-separate-app.md).
 
 There is no OceanMail user-facing Outbox. Transport work may exist in Station/Postfix/Taylor stores, but Desktop must present truthful Sent/status evidence rather than inventing a conventional Outbox surface that is not part of the accepted information architecture.
 

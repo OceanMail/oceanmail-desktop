@@ -19,7 +19,7 @@ Current 0.2 decisions always override historical implementation assumptions.
 Use three categories when translating the prototype:
 
 1. **Reuse Thunderbird natively** — ordinary email-client behavior Thunderbird already provides well.
-2. **Own in OceanMail UI** — constrained-link, Station, Grid, budget, availability, evidence, and Emergency concepts Thunderbird does not model.
+2. **Own in OceanMail UI** — constrained-link, Station, Grid, budget, availability, and evidence concepts Thunderbird does not model.
 3. **Defer** — accepted product areas not yet important enough to distract from making Mail and Station excellent.
 
 Do not reproduce the old egui widget tree merely because a screenshot looked a certain way. Preserve the workflow, hierarchy, information, and operator decisions.
@@ -152,7 +152,7 @@ The user deals with:
 - recipients;
 - subject;
 - plain-text OMail body;
-- Ordinary mail and separate authorized Emergency behavior;
+- Ordinary mail;
 - attachments and representation choices;
 - expected bytes/time;
 - send-budget effect; and
@@ -182,7 +182,7 @@ Direction words, by direction and stage (DT-10; owner decision Q44, #310; `deskt
 - **INCOMING** (↓): inbound and queued or offered. The manifest or notice is here, but no bytes are moving yet, such as an approved message waiting for the link.
 - **RECEIVING** (⇣): inbound and bytes moving now, such as an approved message downloading.
 
-The words never say what kind of traffic it is: mail for someone aboard and a chart or software update read the same way, and the kind is shown separately (for example the item name). Inbound work whose stage is not reported reads INCOMING, because RECEIVING is shown only when bytes are known to be moving. The arrow repeats the word and is hidden from screen readers; colour never carries direction alone. A direction Desktop does not know reads "Direction not reported" and is never guessed.
+The words never say what kind of traffic it is: mail for someone aboard and a chart or software update read the same way. The kind is its own short label beside the direction (#332; `desktop/extension/space/lib/transfer-kind.js`): **Mail**, **Charts** or **Software update**, or "Kind not reported" when the transfer does not say, never guessed from the item name. The Dashboard transfer and the Station preview approvals rows show it. Inbound work whose stage is not reported reads INCOMING, because RECEIVING is shown only when bytes are known to be moving. The arrow repeats the word and is hidden from screen readers; colour never carries direction alone. A direction Desktop does not know reads "Direction not reported" and is never guessed.
 
 Useful row information includes:
 
@@ -225,13 +225,9 @@ Vessel-wide queue/traffic management remains in Station operational surfaces. It
 
 ## Emergency
 
-Preserve the owner's intent that Emergency be visually prominent, quickly reachable, and independent of ordinary mailbox navigation/collapse.
+Do not carry forward the 0.1 Emergency action. Emergency is no longer part of the mail client; it is a separate app under [Project ADR-030](https://github.com/OceanMail/oceanmail-project/blob/main/docs/decisions/ADR-030-oceanmail-emergency-separate-app.md). See `emergency-behavior.md`.
 
-The 0.1 prototype used a large distinct Emergency action. The exact chrome may adapt to Thunderbird, but Emergency must not become a buried menu item.
-
-Emergency compose/confirmation follows current `emergency-behavior.md`, including the boundary that OceanMail does not replace regulated maritime distress systems.
-
-Do not add a generic `make this emergency` override to Available OMail retrieval; incoming Emergency behavior is governed by system policy.
+Do not add a generic `make this emergency` override to Available OMail retrieval.
 
 ## Persistent communications status
 

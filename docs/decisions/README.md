@@ -2,6 +2,8 @@
 
 Accepted decisions preserve rationale. Later decisions may supersede earlier ones; history is not rewritten.
 
+**Emergency left the Desktop client on 2026-12-23.** [Project ADR-030](https://github.com/OceanMail/oceanmail-project/blob/main/docs/decisions/ADR-030-oceanmail-emergency-separate-app.md) makes it a separate app. Wherever decisions 0005 to 0009 call for an Emergency action, view or compose behavior in Desktop, ADR-030 supersedes them. Emergency still outranks all ordinary traffic at the Station.
+
 Organization-level decisions are now authoritative in [`OceanMail/oceanmail-project`](https://github.com/OceanMail/oceanmail-project). This index remains the historical/current index for Desktop/client decisions recorded here.
 
 | Decision | Status | Summary |

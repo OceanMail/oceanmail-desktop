@@ -37,6 +37,7 @@ import { parseEvidenceTrail, TRAIL_STEP_RECORD_MAX } from "../../station/status-
 import { trailStepLabel } from "./link-status-format.js";
 import { buildStationOverview } from "../models/station-overview-model.js";
 import { directionNode } from "../lib/transfer-direction.js";
+import { kindNode } from "../lib/transfer-kind.js";
 import { claimContainer, whileLive } from "../lib/mount-guard.js";
 
 export const STATION_PREVIEW_SCREENS = Object.freeze([
@@ -395,6 +396,9 @@ function itemTable(items, nowUnix, approvalEvidence, withActions) {
       // It comes first, so the buttons and their labels are unchanged.
       third.appendChild(directionNode("incoming", "offered"));
       third.appendChild(el("span", "", " "));
+      // Q44 (#332): the kind is its own label; these rows are always mail.
+      third.appendChild(kindNode("mail"));
+      third.appendChild(el("span", "", " "));
       for (const label of ["Approve", "Decline"]) {
         const b = el("button", label === "Approve" ? "btn btn-sm btn-primary" : "btn btn-sm", label);
         b.setAttribute("type", "button");
@@ -408,6 +412,8 @@ function itemTable(items, nowUnix, approvalEvidence, withActions) {
       // arrow. Q44 (#310): by stage, so an approved message still waiting
       // for the link reads INCOMING and one downloading now reads RECEIVING.
       third.appendChild(directionNode("incoming", item.state === "download_in_progress" ? "moving" : "queued"));
+      third.appendChild(el("span", "", " "));
+      third.appendChild(kindNode("mail"));
       third.appendChild(el("span", "", ` ${itemStateText(item)}`));
     } else {
       third.textContent = itemStateText(item);

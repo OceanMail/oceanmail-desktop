@@ -613,6 +613,18 @@ export async function applyDockIcon() {
   }
 }
 
+// Never rejects, like applyDockIcon().
+export async function applyNotificationAppName() {
+  try {
+    const result = await browser.oceanmailNotifyAppName.applyNotificationAppName();
+    console.log("[OceanMail] notification app name:", result);
+    return result;
+  } catch (err) {
+    console.error("[OceanMail] notification app name:", err);
+    return "unavailable";
+  }
+}
+
 export function initializeOceanMail() {
   if (initializeOceanMailPromise) {
     return initializeOceanMailPromise;
@@ -622,6 +634,9 @@ export function initializeOceanMail() {
     // First, so the icon changes as soon after start as it can, and not
     // awaited, so nothing below waits for it.
     applyDockIcon();
+    // Linux: notifications carry the app name OceanMail Desktop instead of
+    // Thunderbird (#320). Also first and not awaited.
+    applyNotificationAppName();
 
     // Read before the steps below create Spaces or write first-run keys:
     // it must say whether an earlier OceanMail start ran in this profile.

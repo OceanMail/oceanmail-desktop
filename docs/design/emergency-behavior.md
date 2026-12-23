@@ -10,6 +10,33 @@ It is **not** a replacement for DSC, GMDSS, EPIRB, VHF/MF/HF distress procedures
 
 OceanMail should improve the chance that useful emergency information moves when OceanMail is available; it must not delay or discourage use of official distress systems.
 
+## Unofficial status and legal warning
+
+*Owner ruling, 2026-12-23: Emergency messages stay unofficial, with a false-distress law warning.*
+
+### Warning before sending
+
+Every Emergency screen shows this warning before the message is sent:
+
+> A knowingly false emergency that reaches the Coast Guard or causes a search can be a federal crime. You can be charged for the full cost of the search. OceanMail is not an official distress system. Use VHF 16, DSC or an EPIRB first.
+
+The wording is based on US law ([14 U.S.C. 521(c)](https://www.law.cornell.edu/uscode/text/14/521)). Other countries' laws differ. The warning is shown on the screen and adds no extra step. "Person overboard" still takes effect the moment it is pressed.
+
+### Instruction to the recipient
+
+Every Emergency message tells the recipient to phone the Coast Guard or local rescue center, and not to email them. It carries what the recipient needs for that call: the vessel, its position, the time and the nature of the emergency.
+
+### False alarm
+
+A sent Emergency message has a **False alarm** button. It:
+
+- sends a cancellation to everyone the message was sent to; and
+- tells the sender to notify the Coast Guard, because OceanMail does not do that for them.
+
+The cancellation travels with Emergency priority. A user on the misuse list can send it at once, without waiting for their minimum time between messages. The screen shows it as sent or received only on the evidence described under [Delivery evidence](#delivery-evidence).
+
+For person overboard, a false alarm also stops the updates. It is separate from canceling because the person has been recovered, and the final message says which one happened.
+
 ## Priority and quota
 
 Emergency OMail:

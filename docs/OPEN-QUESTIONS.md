@@ -77,6 +77,7 @@ Ordinary OMail has no size-based automatic constrained-link retrieval threshold;
 - Whether an Emergency message still waiting at the Station gets a newer position before it is sent.
 - How often person overboard updates repeat, whether their number is limited, and who aboard may cancel them.
 - The minimum time between Emergency messages for a user on the misuse list, and what puts a user on it.
+- Emergency warning text and rescue-center instructions for vessels outside US waters.
 - Exact cached emergency-routing data model and update validity/freshness rules.
 - Which official emergency-service integrations can actually be supported and monitored, with explicit authorization rather than assumption.
 - Exact emergency-contact change security/rate-limit mechanism; numeric rate limits themselves are service policy/tuning.

@@ -182,7 +182,7 @@ Direction words, by direction and stage (DT-10; owner decision Q44, #310; `deskt
 - **INCOMING** (↓): inbound and queued or offered. The manifest or notice is here, but no bytes are moving yet, such as an approved message waiting for the link.
 - **RECEIVING** (⇣): inbound and bytes moving now, such as an approved message downloading.
 
-The words never say what kind of traffic it is: mail for someone aboard and a chart or software update read the same way, and the kind is shown separately (for example the item name). Inbound work whose stage is not reported reads INCOMING, because RECEIVING is shown only when bytes are known to be moving. The arrow repeats the word and is hidden from screen readers; colour never carries direction alone. A direction Desktop does not know reads "Direction not reported" and is never guessed.
+The words never say what kind of traffic it is: mail for someone aboard and a chart or software update read the same way. The kind is its own short label beside the direction (#332; `desktop/extension/space/lib/transfer-kind.js`): **Mail**, **Charts** or **Software update**, or "Kind not reported" when the transfer does not say, never guessed from the item name. The Dashboard transfer and the Station preview approvals rows show it. Inbound work whose stage is not reported reads INCOMING, because RECEIVING is shown only when bytes are known to be moving. The arrow repeats the word and is hidden from screen readers; colour never carries direction alone. A direction Desktop does not know reads "Direction not reported" and is never guessed.
 
 Useful row information includes:
 

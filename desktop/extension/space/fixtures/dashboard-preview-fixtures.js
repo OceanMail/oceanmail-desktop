@@ -16,11 +16,12 @@ export const DASHBOARD_PREVIEW = Object.freeze({
   // "Healthy" or "last contact". 2026-12-13 06:12Z.
   grid: Object.freeze({ lastCustodyRecordUnix: 1_797_142_320 }),
   transfer: Object.freeze({
-    // Q44 (#310): inbound and bytes moving, so it reads RECEIVING. The item
-    // names the kind (a charts update); the direction words never do.
+    // Q44 (#310): inbound and bytes moving, so it reads RECEIVING. The kind
+    // is its own field and label (#332); the direction words never say it.
     direction: "incoming",
     stage: "moving",
-    item: "Charts update",
+    kind: "charts",
+    item: "Pacific region charts",
     doneBytes: 1_500,
     totalBytes: 3_200,
     rateBytesPerSecond: 120,

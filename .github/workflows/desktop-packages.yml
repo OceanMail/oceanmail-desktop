@@ -662,6 +662,24 @@ jobs:
           }
           $wsearch = (Get-Service WSearch -ErrorAction SilentlyContinue).Status
           Write-Output "::notice title=System Integration dialog (desktop #240)::user.js has mail.winsearch.firstRunDone; messenger.js keys the dialog on SearchIntegration.firstRunDone; Windows Search service: $(if ($wsearch) { $wsearch } else { 'not installed' })"
+          # desktop #327: a command line that does not fit must end in the
+          # launcher's own error box, with nothing started. .NET starts the
+          # launcher directly: its own line fits Windows' limit, and the
+          # longer one the launcher builds does not. The normal case is the
+          # headless launch above.
+          $psi = New-Object System.Diagnostics.ProcessStartInfo "$inst\OceanMail.exe", ("mailto:a@b.test?body=" + ("x" * 32500))
+          $psi.UseShellExecute = $false
+          $long = [System.Diagnostics.Process]::Start($psi)
+          for ($i = 0; $i -lt 20; $i++) {
+            Start-Sleep -Milliseconds 500
+            $long.Refresh()
+            if ($long.HasExited -or $long.MainWindowTitle) { break }
+          }
+          if ($long.HasExited) { throw "launcher exited with $($long.ExitCode) and no error box for an over-long command line (desktop #327)" }
+          if ($long.MainWindowTitle -ne "OceanMail Desktop") { throw "no launcher error box for an over-long command line, window title '$($long.MainWindowTitle)' (desktop #327)" }
+          if (Get-Process thunderbird -ErrorAction SilentlyContinue) { throw "Thunderbird was started for an over-long command line (desktop #327)" }
+          Stop-Process -Id $long.Id -Force
+          Write-Output "PASS over-long command line stops with the launcher's error box"
           # Screenshot of a real window for visual review.
           Start-Process -FilePath "$inst\OceanMail.exe"
           Start-Sleep -Seconds 45

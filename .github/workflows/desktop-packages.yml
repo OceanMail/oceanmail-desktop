@@ -290,7 +290,11 @@ jobs:
             desktop/dist/*.tar.gz
           if-no-files-found: error
 
+  # Off until Desktop 0.9 (owner decision, 2026-12-23): GitHub often has no
+  # macOS runner free. It still runs when the workflow is started by hand. To
+  # bring it back for every run, delete the `if:` line (#330).
   macos:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     timeout-minutes: 30
     defaults:

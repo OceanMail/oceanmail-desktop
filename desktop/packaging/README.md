@@ -235,6 +235,12 @@ Tests: `packaging/make-update-xml.test.js`, against
   every top-level window's `WM_CLASS` with `xprop`, and fails if the
   installed `.desktop` file's `StartupWMClass` is not `OceanMail` or no
   window has that class. The notice lists each window's instance and class.
+- Debian 13: the `debian-13` CI job runs `linux/ci-debian-smoke.sh` in a
+  clean `debian:trixie` container on the tarball the `linux` job built. It
+  installs and starts OceanMail as an ordinary user, headless and in a
+  window, then uninstalls. A bare Debian 13 needs `libgtk-3-0t64`,
+  `libasound2t64` and `libx11-xcb1`; Debian's desktop installs normally have
+  them already. The screenshot is in the `screenshot-debian-13` artifact.
 - Linux menu entry and software centres: `install.sh` puts
   `oceanmail-desktop.desktop` in `~/.local/share/applications` and the
   AppStream metadata `oceanmail-desktop.metainfo.xml` (component id

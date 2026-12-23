@@ -235,11 +235,22 @@ Tests: `packaging/make-update-xml.test.js`, against
   every top-level window's `WM_CLASS` with `xprop`, and fails if the
   installed `.desktop` file's `StartupWMClass` is not `OceanMail` or no
   window has that class. The notice lists each window's instance and class.
+- Debian 13: the `debian-13` CI job runs `linux/ci-debian-smoke.sh` in a
+  clean `debian:trixie` container on the tarball the `linux` job built. It
+  installs and starts OceanMail as an ordinary user, headless and in a
+  window, then uninstalls. A bare Debian 13 needs `libgtk-3-0t64`,
+  `libasound2t64` and `libx11-xcb1`; Debian's desktop installs normally have
+  them already. The screenshot is in the `screenshot-debian-13` artifact.
 - Linux menu entry and software centres: `install.sh` puts
   `oceanmail-desktop.desktop` in `~/.local/share/applications` and the
   AppStream metadata `oceanmail-desktop.metainfo.xml` (component id
   `dev.oceanmail.desktop`, the macOS bundle identifier) in
-  `~/.local/share/metainfo`; `uninstall.sh` removes both (desktop #304). The
+  `~/.local/share/metainfo`; `uninstall.sh` removes both (desktop #304) and,
+  like `install.sh`, refreshes the menu cache with `update-desktop-database`
+  (desktop #325). The `linux` job lists every file and link `install.sh`
+  writes under `~/.local` and fails if `uninstall.sh` leaves any of them,
+  so a file `install.sh` gains later is covered without editing the check;
+  the shared `mimeinfo.cache` must only stop naming OceanMail's entry. The
   `linux` job validates the installed files with `desktop-file-validate`
   and `appstreamcli validate --no-net`: errors fail, other messages go in
   a notice.

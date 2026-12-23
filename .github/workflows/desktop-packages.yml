@@ -53,7 +53,14 @@ jobs:
       - name: Smoke test tarball (per-user install, headless launch, screenshots, uninstall)
         run: |
           mkdir -p /tmp/om && tar -C /tmp/om -xzf dist/oceanmail-desktop-*-linux-x86_64.tar.gz
+          # desktop #325: list every file and link install.sh writes under
+          # ~/.local, so the uninstall check below covers whatever it adds.
+          mkdir -p "$HOME/.local"
+          find "$HOME/.local" \( -type f -o -type l \) | sort > /tmp/om-local-before.txt
           /tmp/om/oceanmail-desktop-*/install.sh
+          find "$HOME/.local" \( -type f -o -type l \) | sort > /tmp/om-local-after.txt
+          comm -13 /tmp/om-local-before.txt /tmp/om-local-after.txt > /tmp/om-installed.txt
+          echo "::notice title=Linux install files (desktop #325)::install.sh wrote $(wc -l < /tmp/om-installed.txt) files and links under ~/.local"
           test -x "$HOME/.local/bin/oceanmail-desktop"
           test -f "$HOME/.local/share/applications/oceanmail-desktop.desktop"
           # desktop #304: the installed .desktop file and AppStream metadata
@@ -245,6 +252,25 @@ jobs:
           test ! -e "$HOME/.local/lib/oceanmail-desktop"
           test ! -e "$HOME/.local/share/metainfo/oceanmail-desktop.metainfo.xml"
           test -d "$HOME/.local/share/oceanmail-desktop/profile"
+          # desktop #325: nothing install.sh wrote may be left. The one
+          # exception is update-desktop-database's shared cache
+          # (share/applications/mimeinfo.cache), which other apps' entries
+          # also use; uninstall.sh refreshes it, so it must no longer name
+          # OceanMail's entry.
+          left=""
+          while IFS= read -r f; do
+            case $f in "$HOME/.local/share/applications/mimeinfo.cache") continue ;; esac
+            if [ -e "$f" ] || [ -L "$f" ]; then left="$left ${f#"$HOME"/}"; fi
+          done < /tmp/om-installed.txt
+          if [ -n "$left" ]; then
+            echo "::error title=Linux uninstall (desktop #325)::uninstall.sh left files install.sh wrote:$left"
+            exit 1
+          fi
+          if grep -qs 'oceanmail-desktop\.desktop' "$HOME/.local/share/applications/mimeinfo.cache"; then
+            echo "::error title=Linux uninstall (desktop #325)::mimeinfo.cache still names oceanmail-desktop.desktop after uninstall"
+            exit 1
+          fi
+          echo "::notice title=Linux uninstall (desktop #325)::all $(wc -l < /tmp/om-installed.txt) files and links install.sh wrote are gone; the profile is kept"
           /tmp/om/oceanmail-desktop-*/uninstall.sh --purge
           test ! -e "$HOME/.local/share/oceanmail-desktop"
           test ! -e "$HOME/.oceanmail-desktop"
@@ -264,7 +290,11 @@ jobs:
             desktop/dist/*.tar.gz
           if-no-files-found: error
 
+  # Off until Desktop 0.9 (owner decision, 2026-12-23): GitHub often has no
+  # macOS runner free. It still runs when the workflow is started by hand. To
+  # bring it back for every run, delete the `if:` line (#330).
   macos:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     timeout-minutes: 30
     defaults:
@@ -816,4 +846,31 @@ jobs:
             ${{ runner.temp }}/oceanmail-windows.png
             ${{ runner.temp }}/oceanmail-taskbar.png
             ${{ runner.temp }}/oceanmail-installer.png
+          if-no-files-found: warn
+
+  # The tarball the `linux` job built on Ubuntu, installed and started on a
+  # clean Debian 13 as an ordinary user.
+  debian-13:
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: oceanmail-desktop-*-linux-x86_64
+          path: dist
+          merge-multiple: true
+      - name: Install, launch, check, uninstall on Debian 13
+        run: |
+          mkdir -p evidence
+          docker run --rm --init -v "$PWD/desktop:/src:ro" -v "$PWD/dist:/dist:ro" -v "$PWD/evidence:/evidence" \
+            debian:trixie bash -c 'exec bash /src/packaging/linux/ci-debian-smoke.sh /dist/*.tar.gz /evidence'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screenshot-debian-13
+          path: evidence/
           if-no-files-found: warn

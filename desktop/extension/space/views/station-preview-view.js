@@ -390,6 +390,11 @@ function itemTable(items, nowUnix, approvalEvidence, withActions) {
     row.appendChild(el("td", "is-nowrap", sizeText(item.notice)));
     const third = el("td");
     if (withActions) {
+      // Q44 (#310, #323): a message waiting for approval is offered inbound
+      // mail (the notice is here, no bytes are moving), so it reads INCOMING.
+      // It comes first, so the buttons and their labels are unchanged.
+      third.appendChild(directionNode("incoming", "offered"));
+      third.appendChild(el("span", "", " "));
       for (const label of ["Approve", "Decline"]) {
         const b = el("button", label === "Approve" ? "btn btn-sm btn-primary" : "btn btn-sm", label);
         b.setAttribute("type", "button");

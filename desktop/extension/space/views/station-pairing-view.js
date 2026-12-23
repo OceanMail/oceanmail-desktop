@@ -81,6 +81,13 @@ export async function mountStationPairing(container, { service, onClient, defaul
   // pairing or forgetting actions of this card are running.
   let shown = null;
   let busy = 0;
+  let missed = false;
+  function done() {
+    busy -= 1;
+    if (busy || !missed) return;
+    missed = false;
+    pairingChanged().catch(() => {});
+  }
   const samePairing = (a, b) => (a && b ? a.origin === b.origin && a.deviceId === b.deviceId : !a && !b);
 
   async function showPaired(state) {
@@ -146,7 +153,7 @@ export async function mountStationPairing(container, { service, onClient, defaul
         forgetBtn.disabled = false;
         return;
       } finally {
-        busy -= 1;
+        done();
       }
       onClient(null);
       showForm();
@@ -201,7 +208,7 @@ export async function mountStationPairing(container, { service, onClient, defaul
           status.textContent = pairingErrorText(err);
           pairBtn.disabled = false;
         })
-        .finally(() => { busy -= 1; });
+        .finally(done);
     }));
   }
 
@@ -210,14 +217,17 @@ export async function mountStationPairing(container, { service, onClient, defaul
   if (restored) await showPaired(restored);
   else showForm();
 
-  // This card's own pairing and forgetting also change the stored pairing;
-  // those are skipped (busy, or the same pairing as shown), so a half-filled
-  // form or a running attempt is never replaced by its own event.
+  // This card's own pairing and forgetting also change the stored pairing. A
+  // change that comes while one of them runs may be another tab's, so it is
+  // looked at when that action ends (done()). A pairing the card already shows
+  // changes nothing, so a half-filled form stays.
   async function pairingChanged() {
-    if (busy || !isLive()) return;
+    if (!isLive()) return;
+    if (busy) { missed = true; return; }
     let state;
     try { state = await service.restore(); } catch { return; }
-    if (busy || !isLive() || samePairing(state?.record, shown)) return;
+    if (busy) { missed = true; return; }
+    if (!isLive() || samePairing(state?.record, shown)) return;
     if (state) {
       await showPaired(state);
     } else {

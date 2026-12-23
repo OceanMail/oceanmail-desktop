@@ -518,3 +518,24 @@ test("#328 an event with nothing changed keeps a half-filled form", async () => 
   await card.pairingChanged();
   assert.equal(inputs(root)["Station address"].value, "10.0.0.5:8443");
 });
+
+test("#328 forgotten in another tab while this card's permission check runs: followed once the check ends", async () => {
+  let stored = null;
+  let answer;
+  const client = fakeClient(() => new Promise((resolve) => { answer = resolve; }));
+  const service = fakeService({
+    restore: async () => stored,
+    pair: async () => (stored = { record: RECORD, client, problem: null })
+  });
+  const { root, clients, card } = await mountCard(service);
+  fill(root);
+  button(root, "Pair").click();
+  await settle();
+  assert.equal(badge(root).textContent, "Paired");
+  stored = null;
+  await card.pairingChanged();
+  answer({ permissions: [] });
+  await settle();
+  assert.deepEqual(clients, [client, null]);
+  assert.equal(badge(root).textContent, "Not paired");
+});

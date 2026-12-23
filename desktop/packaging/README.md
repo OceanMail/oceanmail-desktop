@@ -257,16 +257,24 @@ Tests: `packaging/make-update-xml.test.js`, against
   not shipped). The notice and `oceanmail-notify.jsonl` in the
   `screenshot-linux` artifact list every `Notify` call. It's a record, not a
   check.
-- Linux window icon (known gap, desktop #299): window lists, Alt-Tab and
-  taskbars that use a window's own `_NET_WM_ICON` show Thunderbird's blue
-  bird, not the OceanMail emblem. Gecko sets that icon from Mozilla's
-  `chrome/icons/default/` files. During the windowed launch the `linux` job
-  saves the largest size of each viewable OceanMail window's icon as
+- Linux dock and taskbar icon (desktop #307, owner decision Q64): the
+  installed `oceanmail-desktop.desktop` has `Icon=oceanmail-desktop` and
+  `StartupWMClass=OceanMail`, and `install.sh` puts the OceanMail icon
+  under that name in `~/.local/share/icons/hicolor` (scalable SVG and each
+  PNG size). Docks and taskbars that group the window by its class show
+  that icon. The `linux` job checks that `Icon=` names it and that every
+  installed size is byte-identical to the package's own icon; the window
+  class check is above (#291).
+- Linux window icon (accepted, desktop #299, owner decision Q64): window
+  lists, Alt-Tab and title bars that use a window's own `_NET_WM_ICON` show
+  Thunderbird's blue bird, not the OceanMail emblem. Gecko sets that icon
+  from Mozilla's `chrome/icons/default/` files, which OceanMail does not
+  edit (ADR-018). During the windowed launch the `linux` job saves the
+  largest size of each viewable OceanMail window's icon as
   `oceanmail-window-icon-<id>.png` in the `screenshot-linux` artifact, and a
   notice lists the sizes (`packaging/linux/net-wm-icon.mjs`, not shipped). A
   window without the property is reported, not failed. Checked by eye in run
-  50744302764: both windows carry one 256x256 Thunderbird icon. #307 asks
-  how to set OceanMail's own icon without editing Mozilla's files.
+  50744302764: both windows carry one 256x256 Thunderbird icon.
 - No System Integration ("Set as Default") dialog on Windows either
   (desktop #240): `windows-smoke` checks that the profile's `user.js` has
   `mail.winsearch.firstRunDone` and that the bundled `messenger.js` still

@@ -1322,7 +1322,8 @@ test("one To: a second To address moves to the end of Cc", async () => {
   assert.deepEqual(limitToOneRecipient({ to: ["a@station.test", "B <b@station.test>"], cc: ["c@x.test"] }), {
     to: ["a@station.test"],
     cc: ["c@x.test", "B <b@station.test>"],
-    moved: ["B <b@station.test>"]
+    moved: ["B <b@station.test>"],
+    dropped: []
   });
 });
 
@@ -1330,13 +1331,42 @@ test("one To: many To addresses keep their order in Cc; one already in Cc or To 
   installBrowserMock({ existingAccounts: [] });
   const { limitToOneRecipient } = await freshImport();
   const result = limitToOneRecipient({
-    to: ["a@s.test", "b@s.test", "C <C@S.test>", "d@s.test", "e@s.test", "A <A@s.test>"],
+    to: ["a@s.test", "b@s.test", "C <c@S.TEST>", "d@s.test", "e@s.test", "A <a@s.Test>"],
     cc: ["c@s.test", "f@s.test"]
   });
   assert.deepEqual(result.to, ["a@s.test"]);
   assert.deepEqual(result.cc, ["c@s.test", "f@s.test", "b@s.test", "d@s.test", "e@s.test"]);
-  assert.deepEqual(result.moved, ["b@s.test", "C <C@S.test>", "d@s.test", "e@s.test", "A <A@s.test>"]);
+  // #326: only what really went to Cc is "moved"; the two already there are "dropped".
+  assert.deepEqual(result.moved, ["b@s.test", "d@s.test", "e@s.test"]);
+  assert.deepEqual(result.dropped, ["C <c@S.TEST>", "A <a@s.Test>"]);
   assert.ok(!("bcc" in result), "Bcc is not part of the result");
+});
+
+test("#326: addresses that differ only in the local part's case are two recipients", async () => {
+  installBrowserMock({ existingAccounts: [] });
+  const { limitToOneRecipient, recipientKey } = await freshImport();
+  assert.notEqual(recipientKey("A@x.test"), recipientKey("a@x.test"));
+  assert.equal(recipientKey("Ann <Ann@X.Test>"), "Ann@x.test");
+  assert.equal(recipientKey("Ann@x.TEST"), recipientKey("Ann <Ann@X.test>"));
+  assert.equal(recipientKey("no-at-sign"), "no-at-sign");
+  assert.equal(recipientKey('"a@b" <Q@R.test>'), "Q@r.test");
+  assert.deepEqual(limitToOneRecipient({ to: ["A@x.test", "a@x.test"] }), {
+    to: ["A@x.test"],
+    cc: ["a@x.test"],
+    moved: ["a@x.test"],
+    dropped: []
+  });
+});
+
+test("#326: an exact duplicate in To is left out and not listed as moved", async () => {
+  installBrowserMock({ existingAccounts: [] });
+  const { limitToOneRecipient } = await freshImport();
+  assert.deepEqual(limitToOneRecipient({ to: ["a@x.test", "a@X.test"] }), {
+    to: ["a@x.test"],
+    cc: [],
+    moved: [],
+    dropped: ["a@X.test"]
+  });
 });
 
 test("one To: a string with several addresses counts each; a quoted comma does not split", async () => {
@@ -1350,7 +1380,8 @@ test("one To: a string with several addresses counts each; a quoted comma does n
   assert.deepEqual(limitToOneRecipient({ to: "a@s.test, b@s.test", cc: "c@s.test" }), {
     to: ["a@s.test"],
     cc: ["c@s.test", "b@s.test"],
-    moved: ["b@s.test"]
+    moved: ["b@s.test"],
+    dropped: []
   });
 });
 
@@ -1359,8 +1390,8 @@ test("one To: a mailing list is never the one To recipient", async () => {
   const { limitToOneRecipient } = await freshImport();
   const list = { id: "l1", type: "mailingList" };
   const contact = { id: "c1", type: "contact" };
-  assert.deepEqual(limitToOneRecipient({ to: [list, contact] }), { to: [contact], cc: [list], moved: [list] });
-  assert.deepEqual(limitToOneRecipient({ to: [list] }), { to: [], cc: [list], moved: [list] });
+  assert.deepEqual(limitToOneRecipient({ to: [list, contact] }), { to: [contact], cc: [list], moved: [list], dropped: [] });
+  assert.deepEqual(limitToOneRecipient({ to: [list] }), { to: [], cc: [list], moved: [list], dropped: [] });
 });
 
 function installOneToMock({ identityAccountId = "acct-ship@station.test", setFails = false } = {}) {
@@ -1412,6 +1443,30 @@ test("one To: many To addresses all move to Cc and the notice lists each", async
   assert.deepEqual(result, { cancel: true });
   assert.deepEqual(state.set, [{ tabId: 7, to: ["a@s.test"], cc: ["x@s.test", "b@s.test", "c@s.test", "d@s.test", "e@s.test"] }]);
   assert.deepEqual(noticeParams(state.windows[0]).getAll("moved"), ["b@s.test", "c@s.test", "d@s.test", "e@s.test"]);
+});
+
+test("#326: when every To entry is a mailing list, the notice is told To is empty", async () => {
+  const state = installOneToMock();
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+  const lists = [{ id: "l1", type: "mailingList" }, { id: "l2", type: "mailingList" }];
+  const result = await state.beforeSend({ id: 7 }, { identityId: "id-1", to: lists, cc: [] });
+  assert.deepEqual(result, { cancel: true });
+  assert.deepEqual(state.set, [{ tabId: 7, to: [], cc: lists }]);
+  const params = noticeParams(state.windows[0]);
+  assert.equal(params.get("to"), "empty");
+  assert.deepEqual(params.getAll("moved"), ["a mailing list", "a mailing list"]);
+});
+
+test("#326: a duplicate left out goes to the notice as dropped, not moved", async () => {
+  const state = installOneToMock();
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+  await state.beforeSend({ id: 7 }, { identityId: "id-1", to: ["a@s.test", "b@s.test", "b@S.test"], cc: [] });
+  const params = noticeParams(state.windows[0]);
+  assert.deepEqual(params.getAll("moved"), ["b@s.test"]);
+  assert.deepEqual(params.getAll("dropped"), ["b@S.test"]);
+  assert.equal(params.get("to"), null);
 });
 
 test("one To: one To recipient with any Cc and Bcc sends unchanged", async () => {

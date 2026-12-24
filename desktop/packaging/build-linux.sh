@@ -27,6 +27,11 @@ cp -a "$DESKTOP_DIR/.vendor/thunderbird-$TB_VERSION/thunderbird" "$APP/thunderbi
 # only (never machine-wide) points it at the OceanMail update server.
 mkdir -p "$APP/thunderbird/distribution"
 cp "$PKG_DIR/common/policies.json" "$APP/thunderbird/distribution/policies.json"
+# desktop #335: AutoConfig sets the notification app name before the first
+# alert. Two new files beside Mozilla's own; none of Mozilla's is changed.
+mkdir -p "$APP/thunderbird/defaults/pref"
+cp "$PKG_DIR/linux/autoconfig/oceanmail-autoconfig.js" "$APP/thunderbird/defaults/pref/"
+cp "$PKG_DIR/linux/autoconfig/oceanmail.cfg" "$APP/thunderbird/"
 
 mkdir -p "$APP/extension"
 (cd "$DESKTOP_DIR/extension" && find . -type f ! -name '*.test.js' ! -path '*/test-support/*' -exec cp --parents {} "$APP/extension/" \;)

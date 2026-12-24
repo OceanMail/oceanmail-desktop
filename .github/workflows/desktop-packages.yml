@@ -244,13 +244,18 @@ jobs:
             /usr/bin/python3 scripts/fake-notification-server.py /tmp/oceanmail-notify.jsonl & srv=$!
             sleep 2
             "$HOME/.local/bin/oceanmail-desktop" -marionette -remote-allow-system-access & sleep 30
-            node scripts/show-test-notification.mjs || true
+            node scripts/show-test-notification.mjs > /tmp/oceanmail-notify-test.txt 2>&1 || true
             sleep 5
             pkill -f "[o]ceanmail-desktop/thunderbird/" || true
             kill "$srv" || true' || true
           sleep 3
           notify=$(tr '\n' ' ' < /tmp/oceanmail-notify.jsonl 2>/dev/null || true)
           echo "::notice title=Linux notification identity (desktop #305)::${notify:-no Notify call reached the notification server}"
+          # desktop #335, also a record: the AutoConfig outcome, and the app
+          # name of every Notify call (the launch-time alert included).
+          early=$(sed -n 's/^early app name (AutoConfig): //p' /tmp/oceanmail-notify-test.txt 2>/dev/null || true)
+          names=$(python3 -c 'import json,sys; print(", ".join(json.loads(l)["app_name"] for l in open(sys.argv[1]) if l.strip()))' /tmp/oceanmail-notify.jsonl 2>/dev/null || true)
+          echo "::notice title=Linux early notification app name (desktop #335)::AutoConfig: ${early:-not read}; app names of every Notify call: ${names:-none}"
           "$HOME/.local/lib/oceanmail-desktop/uninstall.sh"
           test ! -e "$HOME/.local/lib/oceanmail-desktop"
           test ! -e "$HOME/.local/share/metainfo/oceanmail-desktop.metainfo.xml"

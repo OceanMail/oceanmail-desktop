@@ -3,7 +3,9 @@
 // `-marionette -remote-allow-system-access`, to show one desktop
 // notification through Gecko's own alerts service, the path every
 // OceanMail notification takes. The `linux` job records what reaches the
-// notification server. Not part of the product and not packaged.
+// notification server. It also prints what the Linux package's AutoConfig
+// recorded in `oceanmail.notifyAppName.early` (desktop #335), or "absent".
+// Not part of the product and not packaged.
 //
 // Usage: node scripts/show-test-notification.mjs [port]
 
@@ -21,11 +23,14 @@ alerts.showAlert(alert);
 return "shown";
 `;
 
+const EARLY = `return Services.prefs.getStringPref("oceanmail.notifyAppName.early", "absent");`;
+
 const client = await connect({ port });
 try {
   await client.newSession();
   await client.setContext("chrome");
   console.log(`test notification: ${await client.executeScript(SCRIPT)}`);
+  console.log(`early app name (AutoConfig): ${await client.executeScript(EARLY)}`);
   await client.deleteSession().catch(() => {});
 } finally {
   client.close();

@@ -269,16 +269,26 @@ Tests: `packaging/make-update-xml.test.js`, against
   OceanMail's process to `OceanMail Desktop` through js-ctypes, so
   notifications shown after that carry it. Desktops that look up the
   `desktop-entry` (GNOME, KDE) show OceanMail's name and icon from
-  `oceanmail-desktop.desktop` either way. Known gap: an alert that Gecko
-  shows before the extension starts, such as Thunderbird's own refused
-  mail-server connection at launch, still has app name and summary
-  "Thunderbird". Recorded in run 51205043917: the test alert carried
-  `OceanMail Desktop`, and the earlier connection alert carried
-  `Thunderbird`. The `linux` job shows one alert on a private session bus
+  `oceanmail-desktop.desktop` either way. An alert that Gecko shows before
+  the extension starts, such as Thunderbird's own refused mail-server
+  connection at launch, carried app name "Thunderbird" (run 51205043917).
+  So the Linux package also sets the name earlier, through AutoConfig
+  (desktop #335): `thunderbird/defaults/pref/oceanmail-autoconfig.js`
+  points Gecko at `thunderbird/oceanmail.cfg`, which runs while
+  preferences load, before any window, account or alert, and makes the
+  same libnotify call as the Experiment. Both are new files beside
+  Mozilla's own (sources in `linux/autoconfig/`); no Mozilla file changes
+  (ADR-018). The `.cfg` runs with chrome privileges
+  (`general.config.sandbox_enabled` is off, because it needs js-ctypes)
+  and does only this. It records its outcome in the default preference
+  `oceanmail.notifyAppName.early`. Still Thunderbird's: the summary of
+  Thunderbird's own alerts ("Thunderbird"), which is their text from
+  Mozilla's files. The `linux` job shows one alert on a private session bus
   with a stand-in notification server (`scripts/fake-notification-server.py`,
   `scripts/show-test-notification.mjs`, not shipped). The notice and
   `oceanmail-notify.jsonl` in the `screenshot-linux` artifact list every
-  `Notify` call. It's a record, not a check.
+  `Notify` call, and a second notice gives the AutoConfig outcome and the
+  app name of each call (#335). It's a record, not a check.
 - Linux dock and taskbar icon (desktop #307, owner decision Q64): the
   installed `oceanmail-desktop.desktop` has `Icon=oceanmail-desktop` and
   `StartupWMClass=OceanMail`, and `install.sh` puts the OceanMail icon

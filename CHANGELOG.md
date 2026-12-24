@@ -8,6 +8,7 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 
 ### Added
 
+- Windows package CI: `windows-smoke` lists every file the installer writes (under `%LOCALAPPDATA%\Programs`, the Start menu and the Desktop) and every HKCU registry value it writes (uninstall entry, `TaskBarIDs`), and fails if the uninstaller leaves any of them. A notice gives the counts (#339).
 - Linux package CI: a `debian-13` job installs the tarball the `linux` job built on a clean Debian 13, as an ordinary user. It checks that every shared library is found, that OceanMail stays running headless with the extension and theme active, that a window opens, and that uninstall works. `packaging/README.md` lists the three packages a bare Debian 13 needs.
 - Linux package CI: the `linux` job lists every file and link `install.sh` writes under `~/.local`, and fails if `uninstall.sh` leaves any of them. The menu's shared `mimeinfo.cache` is the one exception: it must only stop naming OceanMail's entry. `uninstall.sh` now refreshes that cache with `update-desktop-database`, as `install.sh` does (#325).
 - Linux package CI: the `linux` job checks that the installed `.desktop` file's `Icon=` names the OceanMail icon and that every size `install.sh` put in `~/.local/share/icons/hicolor` is the package's own icon, so docks and taskbars that group by `StartupWMClass=OceanMail` show OceanMail. The window's own `_NET_WM_ICON` stays Thunderbird's, as the owner accepted (Q64); `packaging/README.md` records both (#307).

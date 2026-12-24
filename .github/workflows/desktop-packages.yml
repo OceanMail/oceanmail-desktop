@@ -606,7 +606,25 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $setup = Get-ChildItem dist\*-setup.exe | Select-Object -First 1
+          # desktop #339: list every file and HKCU registry value the
+          # installer writes, so the uninstall check below covers whatever it
+          # adds. Files: under %LOCALAPPDATA%\Programs, the Start menu and the
+          # Desktop. Registry: the keys installer.nsi writes to.
+          $omFileRoots = @((Join-Path $env:LOCALAPPDATA "Programs"), (Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"), [Environment]::GetFolderPath("Desktop"))
+          $omRegKeys = @("HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\OceanMailDesktop", "HKCU:\Software\Mozilla\Thunderbird\TaskBarIDs")
+          function Get-OmFiles {
+            @(foreach ($r in $omFileRoots) { if (Test-Path -LiteralPath $r) { Get-ChildItem -LiteralPath $r -Recurse -Force -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName } } })
+          }
+          function Get-OmRegValues {
+            @(foreach ($k in $omRegKeys) { if (Test-Path -LiteralPath $k) { foreach ($n in (Get-Item -LiteralPath $k).GetValueNames()) { "$k\$n" } } })
+          }
+          $filesBefore = [System.Collections.Generic.HashSet[string]]::new([string[]]@(Get-OmFiles), [StringComparer]::OrdinalIgnoreCase)
+          $regBefore = [System.Collections.Generic.HashSet[string]]::new([string[]]@(Get-OmRegValues), [StringComparer]::OrdinalIgnoreCase)
           Start-Process -FilePath $setup.FullName -ArgumentList "/S" -Wait
+          $installedFiles = @(Get-OmFiles | Where-Object { -not $filesBefore.Contains($_) })
+          $installedReg = @(Get-OmRegValues | Where-Object { -not $regBefore.Contains($_) })
+          Write-Output "::notice title=Windows install files (desktop #339)::the installer wrote $($installedFiles.Count) files and $($installedReg.Count) HKCU registry values"
+          if ($installedFiles.Count -eq 0 -or $installedReg.Count -eq 0) { throw "the installer's files or registry values were not found, so the uninstall check would prove nothing (desktop #339)" }
           $inst = Join-Path $env:LOCALAPPDATA "Programs\OceanMail Desktop"
           if (-not (Test-Path "$inst\OceanMail.exe")) { throw "OceanMail.exe not installed" }
           if (-not (Test-Path "$inst\thunderbird\thunderbird.exe")) { throw "bundled Thunderbird missing" }
@@ -855,6 +873,15 @@ jobs:
           if (Test-Path ([Environment]::GetFolderPath("Desktop") + "\OceanMail Desktop.lnk")) { throw "uninstall left the desktop shortcut" }
           $left = (Get-ItemProperty "HKCU:\Software\Mozilla\Thunderbird\TaskBarIDs" -ErrorAction SilentlyContinue)."$inst\thunderbird"
           if ($left) { throw "uninstall left the TaskBarIDs value for $inst\thunderbird" }
+          # desktop #339: nothing the installer wrote may be left.
+          $regAfter = [System.Collections.Generic.HashSet[string]]::new([string[]]@(Get-OmRegValues), [StringComparer]::OrdinalIgnoreCase)
+          $leftFiles = @($installedFiles | Where-Object { Test-Path -LiteralPath $_ })
+          $leftReg = @($installedReg | Where-Object { $regAfter.Contains($_) })
+          if ($leftFiles.Count -gt 0 -or $leftReg.Count -gt 0) {
+            Write-Output ("::error title=Windows uninstall (desktop #339)::the uninstaller left what the installer wrote: " + (($leftFiles + $leftReg) -join '; '))
+            throw "uninstall left $($leftFiles.Count) files and $($leftReg.Count) registry values the installer wrote"
+          }
+          Write-Output "::notice title=Windows uninstall (desktop #339)::all $($installedFiles.Count) files and $($installedReg.Count) HKCU registry values the installer wrote are gone; the profile is kept"
           Write-Output "PASS install / launch / uninstall"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

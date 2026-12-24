@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "OceanMail",
   "version": "0.3.6",
-  "description": "OceanMail Desktop alpha: transforms Thunderbird's native shell into OceanMail — account-scoped Available pseudo-folder, per-account Saved folder, native Sent with a truthful Status column, compose-time Important toggle, and Station/Emergency Spaces.",
+  "description": "OceanMail Desktop alpha: transforms Thunderbird's native shell into OceanMail — account-scoped Available pseudo-folder, per-account Saved folder, native Sent with a truthful Status column, compose-time Important toggle, and a Station Space.",
   "browser_specific_settings": {
     "gecko": {
       "id": "oceanmail@oceanmail.dev",
@@ -19,7 +19,6 @@
     "accountsRead",
     "accountsFolders",
     "management",
-    "notifications",
     "storage"
   ],
   "optional_host_permissions": [

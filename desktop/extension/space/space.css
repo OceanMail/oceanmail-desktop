@@ -44,9 +44,9 @@
   --info: #01457f;
   --info-soft: #e0f1f5;
 
-  --emergency: #c62828;
-  --emergency-strong: #9c1f1f;
-  --emergency-contrast: #ffffff;
+  --danger-fill: #c62828;
+  --danger-fill-strong: #9c1f1f;
+  --danger-fill-contrast: #ffffff;
 
   --fixture: #7d5ba6;
   --fixture-soft: #f1e9f8;
@@ -91,9 +91,9 @@
     --info: #2cc6d3;
     --info-soft: #0e3440;
 
-    --emergency: #ef5350;
-    --emergency-strong: #ff7a77;
-    --emergency-contrast: #1a0505;
+    --danger-fill: #ef5350;
+    --danger-fill-strong: #ff7a77;
+    --danger-fill-contrast: #1a0505;
 
     --fixture: #b28fdb;
     --fixture-soft: #241a34;
@@ -127,9 +127,9 @@
   --info: #2cc6d3;
   --info-soft: #0e3440;
 
-  --emergency: #ef5350;
-  --emergency-strong: #ff7a77;
-  --emergency-contrast: #1a0505;
+  --danger-fill: #ef5350;
+  --danger-fill-strong: #ff7a77;
+  --danger-fill-contrast: #1a0505;
 
   --fixture: #b28fdb;
   --fixture-soft: #241a34;
@@ -415,11 +415,11 @@ a { color: var(--brand); }
 .btn-primary:hover { background: var(--brand-strong); border-color: var(--brand-strong); }
 
 .btn-danger {
-  background: var(--emergency);
-  border-color: var(--emergency);
-  color: var(--emergency-contrast);
+  background: var(--danger-fill);
+  border-color: var(--danger-fill);
+  color: var(--danger-fill-contrast);
 }
-.btn-danger:hover { background: var(--emergency-strong); }
+.btn-danger:hover { background: var(--danger-fill-strong); }
 
 .btn-sm { padding: 4px 9px; font-size: 0.78rem; border-radius: var(--radius-sm); }
 
@@ -495,7 +495,6 @@ table.data-table {
 .data-table th { white-space: nowrap; }
 .data-table tbody tr:hover td { background: var(--bg-elevated); }
 .data-table td.is-nowrap { white-space: nowrap; }
-.emergency-copy-btn { margin: 8px 0 4px; }
 
 .data-table tr.is-blocked { opacity: 0.6; }
 .data-table tr.is-fixture-row td:first-child { border-left: 3px solid var(--fixture); }
@@ -524,51 +523,6 @@ table.data-table {
 .progress-fill {
   height: 100%;
   background: var(--brand);
-}
-
-/* ==========================================================================
-   Emergency view
-   ========================================================================== */
-
-.emergency-banner {
-  background: var(--emergency);
-  color: var(--emergency-contrast);
-  border-radius: var(--radius-lg);
-  padding: 14px 16px;
-  font-weight: 600;
-  margin-bottom: 16px;
-  line-height: 1.5;
-}
-
-.emergency-disclaimer {
-  margin: 0 0 6px;
-  font-size: 1.05em;
-  font-weight: 700;
-}
-
-.emergency-templates {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  gap: 8px;
-  margin: 12px 0 16px;
-}
-
-.emergency-template-btn {
-  padding: 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  color: var(--text);
-  cursor: pointer;
-  text-align: left;
-  font-weight: 600;
-}
-
-.emergency-template-btn:hover { border-color: var(--emergency); }
-.emergency-template-btn[aria-pressed="true"] {
-  border-color: var(--emergency);
-  background: var(--danger-soft);
-  color: var(--emergency);
 }
 
 /* ==========================================================================

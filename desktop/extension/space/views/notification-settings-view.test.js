@@ -6,7 +6,7 @@ import { elementRefusingMarkup, elements, installDocument } from "./test-support
 
 // STATIC / UNIT: the shared fake DOM (test-support/fake-dom.js, #288)
 // checks the DT-15 settings page: one labelled checkbox per category, Grid
-// status on by default, Emergency locked on, and that a change is saved (or
+// status on by default, no Emergency category (#340), and that a change is saved (or
 // rolled back when saving fails). Not layout or Thunderbird behaviour.
 // Writing innerHTML throws in this fake, so a page that went back to markup
 // would fail every test.
@@ -30,7 +30,7 @@ async function mount(store = createPreferencesStore(createInMemoryStorageArea())
 test("each category has a checkbox with a label and a description", async () => {
   const { root } = await mount();
   const boxes = checkboxes(root);
-  assert.deepEqual(boxes.map((b) => b.attributes.id), ["notify-emergency", "notify-grid-status", "notify-arrival", "notify-weather"]);
+  assert.deepEqual(boxes.map((b) => b.attributes.id), ["notify-grid-status", "notify-arrival", "notify-weather"]);
   for (const b of boxes) {
     const id = b.attributes.id;
     const label = all(root).find((n) => n.tag === "label" && n.attributes.for === id);
@@ -46,13 +46,14 @@ test("on a fresh profile Grid status is on", async () => {
   assert.equal(box(root, "grid-status").checked, true);
 });
 
-test("Emergency is shown checked and cannot be changed", async () => {
+test("there is no Emergency setting, and every checkbox can be changed (#340)", async () => {
   const { root } = await mount();
-  const emergency = box(root, "emergency");
-  assert.equal(emergency.checked, true);
-  assert.equal(emergency.disabled, true);
-  assert.equal((emergency.listeners.change ?? []).length, 0);
-  assert.match(all(root).map((n) => n.textContent).join("\n"), /always on/);
+  assert.equal(box(root, "emergency"), undefined);
+  assert.doesNotMatch(all(root).map((n) => n.textContent).join("\n"), /always on|Emergency notices/);
+  for (const b of checkboxes(root)) {
+    assert.notEqual(b.disabled, true, b.attributes.id);
+    assert.equal((b.listeners.change ?? []).length, 1, b.attributes.id);
+  }
 });
 
 test("the page shows what is saved", async () => {

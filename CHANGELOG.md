@@ -79,6 +79,7 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 
 ### Removed
 
+- The Emergency view (#340, ADR-030: Emergency becomes a separate app). Desktop no longer has an Emergency button in the Spaces toolbar, an Emergency page, its two icons, its preview entry or its CSS. The view's ordinary-mail fallback compose is gone too, so no OceanMail page opens compose on its own any more. A profile that already has the Emergency button loses it on the next start. `NotYetAvailable.emergencySubmit` is removed from `station/station-client.js`. Desktop also shows no Emergency notice: the notifier keeps every notice quietly, the Emergency category is gone from the Notifications page, and the extension no longer asks for the `notifications` permission. The welcome page's third card is now "Safety" and still says OceanMail is not distress equipment. The `emergency` transport class in Sent status rows stays.
 - Station client: the unused unauthenticated loopback reads `Implemented.outboundQueue`, `outboundQueueHistory`, `outboundQueueObserver` and `storageSecurity` (#110). No view called them since the Dashboard, Watch view and status bar moved to the paired device client. `Implemented.health` and `Implemented.station` stay only for the Station page's opt-in "Development: check a Station on this computer" panel, and a test fails if any other module uses them. The module header now names the paired device client (ADR-013) as the normal path.
 
 ### Fixed

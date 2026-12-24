@@ -3,10 +3,10 @@
 // Per Decision 0007 (native Thunderbird shell) and Decision 0008
 // (account-scoped Mail views and native iconography): Thunderbird's own
 // native Spaces toolbar carries only application-level destinations —
-// Mail, Calendar, Address Book, Chat (all native, untouched), Station, and
-// Emergency. Available/Saved/Outbox are account-scoped and therefore live
-// under each OceanMail account in the native Mail folder pane, not as
-// top-level Spaces (see experiment/mail-folders.js for that integration).
+// Mail, Calendar, Address Book, Chat (all native, untouched) and Station.
+// Emergency is not part of Desktop (ADR-030, #340). Available/Saved/Outbox
+// are account-scoped and therefore live under each OceanMail account in the
+// native Mail folder pane, not as top-level Spaces (see experiment/mail-folders.js for that integration).
 // Also provisions the native OceanMail IMAP/SMTP accounts on every startup
 // (Tranche 2: no generic Thunderbird account wizard should be necessary for
 // normal OceanMail startup) via the oceanmailAccounts Experiment API — two
@@ -50,20 +50,15 @@ const OCEANMAIL_SPACES = [
     title: "Station",
     page: "station",
     icon: { light: "icons/spaces-station-light.svg", dark: "icons/spaces-station-dark.svg" }
-  },
-  {
-    name: "oceanmail_emergency",
-    title: "Emergency",
-    page: "emergency",
-    icon: { light: "icons/spaces-emergency-light.svg", dark: "icons/spaces-emergency-dark.svg" }
   }
 ];
 
 // Stale top-level spaces from earlier, since-rejected iterations of the
 // application shell (a single big "oceanmail" space with its own rail, then
-// separate global Available/Outbox spaces) — removed from any profile that
-// still has them.
-const STALE_SPACE_NAMES = ["oceanmail", "oceanmail_available", "oceanmail_outbox"];
+// separate global Available/Outbox spaces), and the Emergency space, which
+// left Desktop with ADR-030 (#340) — removed from any profile that still
+// has them.
+export const STALE_SPACE_NAMES = ["oceanmail", "oceanmail_available", "oceanmail_outbox", "oceanmail_emergency"];
 
 // Lab mail-boundary facts (loopback-only, no SMTP auth, plaintext IMAP,
 // station.test domain, oceanmail-lab password) — shared by both the
@@ -483,9 +478,9 @@ let currentOceanMailLogins = [];
 let currentSavedFolderNames = {};
 
 // local verification workstation live-defect correction (PR #7): a fresh/cold `dev-launch.sh`
-// launch left Station, Emergency, Available, and the Sent column all
-// absent for 10+ minutes, until opening New Message caused them to
-// suddenly appear. Root cause, confirmed by reading the pinned
+// launch left Station, Emergency (since removed, #340), Available, and the
+// Sent column all absent for 10+ minutes, until opening New Message caused
+// them to suddenly appear. Root cause, confirmed by reading the pinned
 // 140.14.0esr build's own extension-lifecycle manager
 // (toolkit/content/extensions/parent/ext-backgroundPage.js): on
 // APP_STARTUP, an MV3 background page is only started immediately if it
@@ -558,10 +553,10 @@ export async function ensureWelcomeShown() {
   return "shown";
 }
 
-// DT-14 (UI-57): only Emergency interrupts. Every notice OceanMail raises
-// goes through this one notifier: an Emergency notice gets a system
-// notification, everything else is kept quietly for a view to show (see
-// space/lib/notice-policy.js). Thunderbird's own new-mail alert and sound
+// DT-14 (UI-57): every notice OceanMail raises goes through this one
+// notifier, which keeps it quietly for a view to show and never raises a
+// system notification (see space/lib/notice-policy.js). Desktop shows no
+// Emergency notice (#340). Thunderbird's own new-mail alert and sound
 // are turned off in the OceanMail profile (packaging/common/oceanmail-user.js
 // and scripts/dev-launch.sh), so an ordinary arrival shows only as the
 // unread count and badge. The Station serves no notice feed yet, so nothing
@@ -573,11 +568,9 @@ export function notifyNotice(notice) {
     const storageArea = browser.storage && browser.storage.local;
     const preferences = storageArea ? createPreferencesStore(storageArea) : null;
     oceanMailNotifier = createNotifier({
-      notifications: browser.notifications,
-      // DT-15: notification categories, read for each ordinary notice.
-      // Without storage every category counts as on.
-      loadPreferences: preferences ? () => preferences.load() : undefined,
-      iconUrl: browser.runtime.getURL ? browser.runtime.getURL("icons/oceanmail-32.svg") : undefined
+      // DT-15: notification categories, read for each notice. Without
+      // storage every category counts as on.
+      loadPreferences: preferences ? () => preferences.load() : undefined
     });
   }
   return oceanMailNotifier.notify(notice);

@@ -15,7 +15,7 @@ The manifest `description` is capped at AMO's 250-character limit, so the
 full feature overview lives here instead:
 
 OceanMail Desktop alpha transforms Thunderbird's native shell into OceanMail —
-reliable cold-start initialization (Station, Emergency, Available, and Sent
+reliable cold-start initialization (Station, Available, and Sent
 integration are present before any user interaction), native Mail with an
 account-scoped Available pseudo-folder (explicit accessible reorder controls),
 a real per-account Saved folder positioned after Available, native Sent
@@ -23,7 +23,7 @@ augmented with a native OceanMail Status delivery column (truthful for real
 messages, hidden outside OceanMail accounts) and a view-mode-aware
 Sent-details banner, a compose-time Important toggle backed by native
 message-priority metadata, native Local Folders hidden from the folder pane,
-plus native Spaces-toolbar destinations for Station and Emergency — scoped
+plus a native Spaces-toolbar destination for Station — scoped
 only to explicitly provisioned OceanMail accounts, with the Station API
 integration boundary.
 
@@ -34,7 +34,7 @@ desktop/
   extension/            mandatory OceanMail MailExtension (manifest_version 3)
     background.js        creates the OceanMail Space, provisions the OceanMail account
     experiment/            oceanmailAccounts Experiment API (native account provisioning)
-    space/                OceanMail Space UI (Inbox/Available/Outbox/Sent/Compose/Manifest/Station/Emergency)
+    space/                OceanMail Space UI (Available/Sent/Station/Welcome/Notifications)
     station/               Station API client boundary (station-client.js + station-client.test.js)
   lab/
     mail-lab/Dockerfile   self-contained stock Postfix+Dovecot lab, independent of oceanmail-station
@@ -122,7 +122,6 @@ navigation (Decision 0007), and the real destinations still open from it.
 | Available | Placeholder (demo data) | Fixture rows for a sample account (`preview@example.test`). The Station has no Available/manifest API yet. The reorder and selection controls work on the fixture rows only. |
 | Sent status | Placeholder here (demo data) | In the preview, fixture rows for the sample account. The real Sent page, opened for an OceanMail account, reads that account's own rows through this computer's pairing (`GET /api/v1/accounts/{account_id}/sent`, #82) and shows marked demo rows only when that read isn't possible (not paired, refused, no answer). |
 | Notifications | Preview only | The real Notifications page (`?page=settings`) saves to preferences on this computer. In the preview each visit gets a fresh in-memory store, so changes are not saved. |
-| Emergency draft | Real, local only | Builds a read-only draft on this computer. It does not send Emergency OMail; the separate ordinary-mail fallback opens native compose in Thunderbird only. |
 
 Outside the preview, the native "OceanMail Status" column in an OceanMail
 account's Sent folder is real (#221, #237). It matches each message by
@@ -166,8 +165,7 @@ npm run preview   # prints http://127.0.0.1:8765/space/index.html?page=preview
 ```
 
 Outside Thunderbird there is no `browser` API: the night-mode choice is
-not kept, the ordinary-mail fallback in Emergency does nothing, and the
-status pill reads "not reported" and the Dashboard shows "Not paired".
+not kept, and the status pill reads "not reported" and the Dashboard shows "Not paired".
 Add `#<screen>` to open one screen directly, for example
 `#available` or `#station-evidence`.
 

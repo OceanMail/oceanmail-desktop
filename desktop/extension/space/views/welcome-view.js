@@ -18,8 +18,8 @@ const CARDS = [
     text: "The Station button in the left toolbar shows whether your boat's OceanMail Station is answering and what the radio link is doing. Each account's Sent folder shows what happened to the mail you sent."
   },
   {
-    title: "Emergency",
-    text: "The Emergency button helps you prepare a distress-related message. OceanMail is not distress equipment: if you are in danger, use your vessel's DSC, EPIRB or radio first."
+    title: "Safety",
+    text: "OceanMail is not distress equipment: if you are in danger, use your vessel's DSC, EPIRB or radio first."
   }
 ];
 

@@ -243,9 +243,10 @@ jobs:
           xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- sh -c '
             /usr/bin/python3 scripts/fake-notification-server.py /tmp/oceanmail-notify.jsonl & srv=$!
             sleep 2
-            "$HOME/.local/bin/oceanmail-desktop" -marionette -remote-allow-system-access & sleep 30
-            node scripts/show-test-notification.mjs > /tmp/oceanmail-notify-test.txt 2>&1 || true
+            "$HOME/.local/bin/oceanmail-desktop" -marionette -remote-allow-system-access > /tmp/oceanmail-notify-tb.log 2>&1 & sleep 30
+            timeout 120 node scripts/show-test-notification.mjs > /tmp/oceanmail-notify-test.txt 2>&1 || echo "show-test-notification exit $?" >> /tmp/oceanmail-notify-test.txt
             sleep 5
+            pgrep -af "[o]ceanmail-desktop/thunderbird/thunderbird" > /tmp/oceanmail-notify-procs.txt || echo "no Thunderbird main process" > /tmp/oceanmail-notify-procs.txt
             pkill -f "[o]ceanmail-desktop/thunderbird/" || true
             kill "$srv" || true' || true
           sleep 3
@@ -256,6 +257,13 @@ jobs:
           early=$(sed -n 's/^early app name (AutoConfig): //p' /tmp/oceanmail-notify-test.txt 2>/dev/null || true)
           names=$(python3 -c 'import json,sys; print(", ".join(json.loads(l)["app_name"] for l in open(sys.argv[1]) if l.strip()))' /tmp/oceanmail-notify.jsonl 2>/dev/null || true)
           echo "::notice title=Linux early notification app name (desktop #335)::AutoConfig: ${early:-not read}; app names of every Notify call: ${names:-none}"
+          # desktop #335 diagnosis: was Thunderbird still running, what did
+          # it and the test script print, and did it leave a crash report?
+          crashes=$(find "$HOME/.oceanmail-desktop/Crash Reports" -name '*.extra' 2>/dev/null | head -5 | while read -r f; do python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(sys.argv[1].rsplit("/",1)[-1], d.get("MozCrashReason") or d.get("ProcessType") or "", d.get("ThreadIdNameMapping","")[:200])' "$f" 2>/dev/null; done | tr '\n' ';')
+          echo "::notice title=Linux notification run state (desktop #335)::procs: $(tr '\n' ' ' < /tmp/oceanmail-notify-procs.txt 2>/dev/null | cut -c1-200); script: $(tr '\n' ' ' < /tmp/oceanmail-notify-test.txt 2>/dev/null | cut -c1-600); crash reports: ${crashes:-none}"
+          echo "::group::Thunderbird output during the notification run (desktop #335)"
+          grep -v '^ALSA lib' /tmp/oceanmail-notify-tb.log 2>/dev/null | tail -80 || true
+          echo "::endgroup::"
           "$HOME/.local/lib/oceanmail-desktop/uninstall.sh"
           test ! -e "$HOME/.local/lib/oceanmail-desktop"
           test ! -e "$HOME/.local/share/metainfo/oceanmail-desktop.metainfo.xml"

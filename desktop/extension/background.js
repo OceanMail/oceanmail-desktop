@@ -600,11 +600,44 @@ export async function hadPriorOceanMailRun() {
   return Boolean(stored && (stored[WELCOME_SHOWN_KEY] || stored[THEME_DEFAULT_KEY]));
 }
 
+// Never rejects: the Experiment reports every outcome as a string, and a
+// missing Experiment is logged, not thrown.
+export async function applyDockIcon() {
+  try {
+    const result = await browser.oceanmailDockIcon.applyDockIcon();
+    console.log("[OceanMail] dock icon:", result);
+    return result;
+  } catch (err) {
+    console.error("[OceanMail] dock icon:", err);
+    return "unavailable";
+  }
+}
+
+// Never rejects, like applyDockIcon().
+export async function applyNotificationAppName() {
+  try {
+    const result = await browser.oceanmailNotifyAppName.applyNotificationAppName();
+    console.log("[OceanMail] notification app name:", result);
+    return result;
+  } catch (err) {
+    console.error("[OceanMail] notification app name:", err);
+    return "unavailable";
+  }
+}
+
 export function initializeOceanMail() {
   if (initializeOceanMailPromise) {
     return initializeOceanMailPromise;
   }
   initializeOceanMailPromise = (async () => {
+    // macOS: OceanMail's icon in the Dock instead of Thunderbird's (#303).
+    // First, so the icon changes as soon after start as it can, and not
+    // awaited, so nothing below waits for it.
+    applyDockIcon();
+    // Linux: notifications carry the app name OceanMail Desktop instead of
+    // Thunderbird (#320). Also first and not awaited.
+    applyNotificationAppName();
+
     // Read before the steps below create Spaces or write first-run keys:
     // it must say whether an earlier OceanMail start ran in this profile.
     // null: unknown on this start (see recordAccountOrigins()). Tried

@@ -26,7 +26,7 @@ bundle also breaks its signature (#227).
 
 ## Trial of option A
 
-`desktop/scripts/macos-dock-icon-trial.mjs` runs in the `macos` job after the
+`desktop/scripts/macos-dock-icon-trial.mjs` (removed again with #303) ran in the `macos` job after the
 smoke launches. It starts OceanMail Desktop with `-marionette
 -remote-allow-system-access`, and in the
 chrome context calls, through js-ctypes and the Objective-C runtime:
@@ -59,4 +59,8 @@ follow, Cmd-Tab) then shows OceanMail's icon a moment after start. What
 stays Thunderbird's is recorded in the README: the icon for the first moment
 after start, the menu bar name and notifications. Only F gets the menu bar
 name right, and F needs the owner to revisit ADR-018 together with signing
-(#227). The implementation is a follow-up issue.
+(#227).
+
+Implemented in #303: the extension's `oceanmailDockIcon` Experiment
+(`experiment/dock-icon.js`) makes the call at startup, and the trial step is
+gone. The `macos` job's normal `oceanmail-dock.png` is the evidence.

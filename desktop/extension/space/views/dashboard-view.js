@@ -9,6 +9,7 @@
 import { buildDashboardModel } from "../models/dashboard-model.js";
 import { formatBytes, formatDuration } from "../lib/freshness.js";
 import { directionNode, transferDirection } from "../lib/transfer-direction.js";
+import { kindNode } from "../lib/transfer-kind.js";
 import { readWithLastKnown, lastKnownNote } from "../lib/last-known.js";
 import { gridValue } from "../lib/grid-wording.js";
 import { errorKind } from "./watch-view.js";
@@ -528,15 +529,20 @@ export function freshnessBucket(kind, label, hint, count = null) {
   return bucket;
 }
 
-// DT-10: "↑ OUTGOING Charts update"; with no known direction the item comes
-// first and the gap is said after it, so the two never run together.
+// DT-10: "⇣ RECEIVING Charts Pacific region charts" (the words follow
+// direction and stage, Q44; the kind is its own label, #332); with no known
+// direction the item comes first and the gap is said after it, so the two
+// never run together.
 function transferHead(t) {
   const head = el("span");
-  if (transferDirection(t.direction).arrow) {
-    head.appendChild(directionNode(t.direction, document));
+  if (transferDirection(t.direction, t.stage).arrow) {
+    head.appendChild(directionNode(t.direction, t.stage, document));
+    head.appendChild(document.createTextNode(" "));
+    head.appendChild(kindNode(t.kind, document));
     head.appendChild(document.createTextNode(` ${t.item}`));
   } else {
-    head.appendChild(document.createTextNode(`${t.item} (direction not reported)`));
+    head.appendChild(kindNode(t.kind, document));
+    head.appendChild(document.createTextNode(` ${t.item} (direction not reported)`));
   }
   head.appendChild(document.createTextNode(" "));
   head.appendChild(demoBadge());

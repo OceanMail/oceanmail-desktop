@@ -59,6 +59,22 @@
         "script": "experiment/station-trust.js",
         "paths": [["oceanmailStationTrust"]]
       }
+    },
+    "oceanmailDockIcon": {
+      "schema": "experiment/dock-icon-schema.json",
+      "parent": {
+        "scopes": ["addon_parent"],
+        "script": "experiment/dock-icon.js",
+        "paths": [["oceanmailDockIcon"]]
+      }
+    },
+    "oceanmailNotifyAppName": {
+      "schema": "experiment/notify-app-name-schema.json",
+      "parent": {
+        "scopes": ["addon_parent"],
+        "script": "experiment/notify-app-name.js",
+        "paths": [["oceanmailNotifyAppName"]]
+      }
     }
   },
   "icons": {

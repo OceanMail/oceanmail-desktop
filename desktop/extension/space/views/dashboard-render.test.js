@@ -295,15 +295,32 @@ test("renderDashboard shows both mockup entry points disabled, with and without 
 // and still does with colour (every class and style) removed.
 test("transferProgress shows the direction as arrow plus word, readable with colour removed", () => {
   const head = (node) => text(one(node, "transfer-progress-head").children[0]);
-  assert.equal(head(transferProgress(DASHBOARD_PREVIEW.transfer)), "⇣ RECEIVING Charts update Demo data");
-  for (const [direction, shown] of [["outgoing", "↑ OUTGOING"], ["incoming", "↓ INCOMING"], ["receiving", "⇣ RECEIVING"]]) {
-    const node = transferProgress({ ...DASHBOARD_PREVIEW.transfer, direction });
-    assert.ok(head(node).startsWith(shown), direction);
+  assert.equal(head(transferProgress(DASHBOARD_PREVIEW.transfer)), "⇣ RECEIVING Charts Pacific region charts Demo data");
+  for (const [direction, stage, shown] of [
+    ["outgoing", "moving", "↑ OUTGOING"],
+    ["incoming", "queued", "↓ INCOMING"],
+    ["incoming", "offered", "↓ INCOMING"],
+    ["incoming", "moving", "⇣ RECEIVING"]
+  ]) {
+    const node = transferProgress({ ...DASHBOARD_PREVIEW.transfer, direction, stage });
+    assert.ok(head(node).startsWith(shown), `${direction} ${stage}`);
     assert.equal(one(node, "transfer-arrow").attributes["aria-hidden"], "true");
   }
   const unknown = transferProgress({ ...DASHBOARD_PREVIEW.transfer, direction: "<b>x" });
-  assert.equal(head(unknown), "Charts update (direction not reported) Demo data");
+  assert.equal(head(unknown), "Charts Pacific region charts (direction not reported) Demo data");
   assert.equal(byClass(unknown, "transfer-arrow").length, 0);
+});
+
+// Q44 (#332): the kind is its own label beside the direction and item, and
+// never changes the direction words.
+test("transferProgress shows the kind as its own label; it never changes the direction words", () => {
+  const head = (node) => text(one(node, "transfer-progress-head").children[0]);
+  for (const [kind, label] of [["mail", "Mail"], ["charts", "Charts"], ["update", "Software update"], ["weather", "Kind not reported"], [undefined, "Kind not reported"]]) {
+    const node = transferProgress({ ...DASHBOARD_PREVIEW.transfer, kind });
+    assert.equal(one(node, "transfer-kind").textContent, label, String(kind));
+    assert.ok(head(node).startsWith(`⇣ RECEIVING ${label} `), String(kind));
+  }
+  assert.equal(DASHBOARD_PREVIEW.transfer.kind, "charts");
 });
 
 test("transferProgress keeps the item name as text", () => {

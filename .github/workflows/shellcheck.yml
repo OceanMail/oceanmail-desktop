@@ -1,0 +1,73 @@
+name: Shell scripts (shellcheck)
+
+# Lints the Desktop shell scripts with a pinned ShellCheck (desktop #315, as
+# station's shellcheck.yml). Informational: this job is not a required check;
+# whether it becomes one is the owner's branch-protection decision. Fix a
+# finding, or suppress it on the line with a reason:
+#   # shellcheck disable=SCnnnn # why
+#
+# The files are every tracked *.sh plus every tracked file whose first line is
+# a sh, bash or dash shebang (the two packaging/*/oceanmail-desktop
+# launchers), so a new script is checked without editing this list. The
+# `paths` filters below cover the same files.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "desktop/**/*.sh"
+      - "desktop/packaging/*/oceanmail-desktop"
+      - ".github/workflows/shellcheck.yml"
+  push:
+    branches: [main]
+    paths:
+      - "desktop/**/*.sh"
+      - "desktop/packaging/*/oceanmail-desktop"
+      - ".github/workflows/shellcheck.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shellcheck-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shellcheck:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned ShellCheck
+        env:
+          # v0.12.0, newer than station's v0.10.0: it adds SC2336 (cp -r is
+          # implementation-defined), which found two lines here (desktop #315).
+          SHELLCHECK_VERSION: v0.12.0
+          SHELLCHECK_SHA256: 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --proto '=https' --tlsv1.2 -fsSLo shellcheck.tar.xz \
+            "https://github.com/koalaman/shellcheck/releases/download/${SHELLCHECK_VERSION}/shellcheck-${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
+          printf '%s  shellcheck.tar.xz\n' "$SHELLCHECK_SHA256" | sha256sum -c -
+          tar -xJf shellcheck.tar.xz
+          printf '%s\n' "$RUNNER_TEMP/shellcheck-${SHELLCHECK_VERSION}" >> "$GITHUB_PATH"
+      - name: ShellCheck the Desktop scripts
+        run: |
+          shellcheck --version
+          shebang='^#!.*[/ ](ba|da)?sh([[:space:]]|$)'
+          files=()
+          while IFS= read -r -d '' f; do
+            first=''
+            case "$f" in
+              *.sh) files+=("$f") ;;
+              *) IFS= read -r first < "$f" || true
+                 [[ $first =~ $shebang ]] && files+=("$f") ;;
+            esac
+          done < <(git ls-files -z -- desktop ':!:desktop/node_modules')
+          printf 'Checking %s files\n' "${#files[@]}"
+          printf '  %s\n' "${files[@]}"
+          shellcheck --format=gcc "${files[@]}"

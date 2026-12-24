@@ -210,6 +210,12 @@ Tests: `packaging/make-update-xml.test.js`, against
   `policies.json` for account setup in development because the dev setup
   shares no app directory; in a package the copy is OceanMail's alone.
 - Per-user Windows install (no admin rights), HKCU uninstall entry only.
+  `windows-smoke` lists every file the installer writes, under
+  `%LOCALAPPDATA%\Programs`, the Start menu and the Desktop, and every value
+  it writes under the HKCU uninstall and `TaskBarIDs` keys. It fails if the
+  uninstaller leaves any of them, so a file or value the installer gains
+  later is covered without editing the check. The profile is still kept
+  (desktop #339).
 - Windows taskbar identity: the installer writes
   `HKCU\Software\Mozilla\Thunderbird\TaskBarIDs`, value
   `<install dir>\thunderbird` = `OceanMail.Desktop`, which Gecko reads as

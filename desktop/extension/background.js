@@ -1119,12 +1119,16 @@ function recipientList(field) {
   return entries.flatMap((entry) => (typeof entry === "string" ? splitRecipientString(entry) : [entry]));
 }
 
-// A comparable key for one recipient: the lower-cased address of a string,
-// or the type and id of a contact or mailing list.
-function recipientKey(recipient) {
+// A comparable key for one recipient: for a string, its address with the
+// domain lower-cased and the local part as written (only the domain is
+// case-insensitive by standard, so A@x and a@x may be two people, #326);
+// for a contact or mailing list, its type and id. Exported for tests.
+export function recipientKey(recipient) {
   if (typeof recipient === "string") {
     const angled = recipient.match(/<([^<>]*)>\s*$/);
-    return (angled ? angled[1] : recipient).trim().toLowerCase();
+    const address = (angled ? angled[1] : recipient).trim();
+    const at = address.lastIndexOf("@");
+    return at === -1 ? address : address.slice(0, at) + address.slice(at).toLowerCase();
   }
   return `${recipient?.type}:${recipient?.id}`;
 }
@@ -1141,41 +1145,56 @@ function recipientLabel(recipient) {
 
 /**
  * Applies D1 to compose details. Returns null when `To` already holds at
- * most one recipient; otherwise the new `to` and `cc` and the recipients
- * moved. Pure; exported for tests.
+ * most one recipient; otherwise the new `to` and `cc`, the recipients
+ * `moved` to Cc, and the ones `dropped` because the same address was
+ * already in To or Cc (#326: those are left out, not listed as moved).
+ * Pure; exported for tests.
  *
  * @param {{to?: any, cc?: any}} details
- * @returns {null | {to: any[], cc: any[], moved: any[]}}
+ * @returns {null | {to: any[], cc: any[], moved: any[], dropped: any[]}}
  */
 export function limitToOneRecipient(details) {
   const to = recipientList(details?.to);
   const keepIndex = to.findIndex((recipient) => !isMailingList(recipient));
   const keep = keepIndex === -1 ? [] : [to[keepIndex]];
-  const moved = to.filter((_, i) => i !== keepIndex);
-  if (moved.length === 0) {
+  const extra = to.filter((_, i) => i !== keepIndex);
+  if (extra.length === 0) {
     return null;
   }
   const cc = recipientList(details?.cc);
   const seen = new Set([...cc, ...keep].map(recipientKey));
-  for (const recipient of moved) {
+  const moved = [];
+  const dropped = [];
+  for (const recipient of extra) {
     const key = recipientKey(recipient);
-    if (!seen.has(key)) {
+    if (seen.has(key)) {
+      dropped.push(recipient);
+    } else {
       seen.add(key);
       cc.push(recipient);
+      moved.push(recipient);
     }
   }
-  return { to: keep, cc, moved };
+  return { to: keep, cc, moved, dropped };
 }
 
 export const ONE_TO_NOTICE_PAGE = "compose-notice/one-to.html";
 
-async function showOneToNotice(moved, { notMoved = false } = {}) {
+async function showOneToNotice({ moved, dropped = [], toEmpty = false }, { notMoved = false } = {}) {
   const params = new URLSearchParams();
   if (notMoved) {
     params.set("result", "not-moved");
+    // Nothing changed, so every extra To recipient is still there.
+    moved = [...moved, ...dropped];
+    dropped = [];
+  } else if (toEmpty) {
+    params.set("to", "empty");
   }
   for (const recipient of moved) {
     params.append("moved", recipientLabel(recipient));
+  }
+  for (const recipient of dropped) {
+    params.append("dropped", recipientLabel(recipient));
   }
   const url = browser.runtime.getURL(`${ONE_TO_NOTICE_PAGE}?${params}`);
   try {
@@ -1207,7 +1226,10 @@ export async function enforceOneToRecipient(tab, details) {
     console.error("[OceanMail] could not move extra To recipients to Cc:", err);
     notMoved = true;
   }
-  await showOneToNotice(limited.moved, { notMoved });
+  await showOneToNotice(
+    { moved: limited.moved, dropped: limited.dropped, toEmpty: limited.to.length === 0 },
+    { notMoved }
+  );
   return { cancel: true };
 }
 

@@ -70,10 +70,15 @@ Remaining architectural/UX questions include:
 
 Ordinary OMail has no size-based automatic constrained-link retrieval threshold; recipient approval/selection is required regardless of ordinary message size.
 
-## Emergency OMail
+## OceanMail Emergency
 
-- Exact authorization/UI guardrails for declaring Emergency OMail while preserving offline availability.
-- Exact cached emergency-routing data model and update validity/freshness rules.
+The app is not part of Desktop. [Project ADR-030](https://github.com/OceanMail/oceanmail-project/blob/main/docs/decisions/ADR-030-oceanmail-emergency-separate-app.md) lists the open items on forwarding, overhearing and alarms. These concern the behavior in `design/emergency-behavior.md`:
+
+- How far apart two onboard position sources may be before an Emergency message reports a disagreement, and which one it then leads with.
+- Whether an Emergency message still waiting at the Station gets a newer position before it is sent.
+- How often person overboard updates repeat, whether their number is limited, and who aboard may cancel them.
+- The minimum time between Emergency messages for a boat on the misuse list, what puts a boat on it, and whether the Station's budget still resets while it is listed.
+- Emergency warning text and rescue-center instructions for vessels outside US waters.
 - Which official emergency-service integrations can actually be supported and monitored, with explicit authorization rather than assumption.
 - Exact emergency-contact change security/rate-limit mechanism; numeric rate limits themselves are service policy/tuning.
 - Retention semantics and evidence requirements for emergency traffic; exact retention durations and abuse thresholds are service policy/tuning.

@@ -978,6 +978,8 @@ table.data-table {
    no colour is used for it, so it reads the same with colour removed. */
 .transfer-direction { font-weight: 700; letter-spacing: 0.02em; white-space: nowrap; }
 .transfer-arrow { display: inline-block; min-width: 1em; margin-right: 0.25em; font-size: 1.1em; line-height: 1; text-align: center; }
+/* Q44 (#332): the kind of a transfer, a separate plain label. */
+.transfer-kind { display: inline-block; padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; font-size: 0.85em; white-space: nowrap; color: var(--text-muted); }
 
 /* Notification settings (DT-15) */
 .notification-categories { border: 1px solid var(--border); }

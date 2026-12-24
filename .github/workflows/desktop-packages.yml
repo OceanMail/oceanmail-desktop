@@ -41,16 +41,67 @@ jobs:
       # nothing here comes from it (desktop #6).
       - run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
-          sudo apt-get update && sudo apt-get install -y librsvg2-bin xvfb imagemagick x11-utils
+          sudo apt-get update && sudo apt-get install -y librsvg2-bin xvfb imagemagick x11-utils desktop-file-utils appstream dbus python3-dbus python3-gi libnotify4
+      - name: Download file name (version, build number, date)
+        id: dl
+        run: echo "name=$(packaging/common/download-name.sh "$(node -p "require('./extension/manifest.json').version")")" >> "$GITHUB_OUTPUT"
+        env:
+          OCEANMAIL_BUILD: ${{ github.run_number }}
       - run: packaging/build-linux.sh
         env:
           OCEANMAIL_BUILD: ${{ github.run_number }}
       - name: Smoke test tarball (per-user install, headless launch, screenshots, uninstall)
         run: |
           mkdir -p /tmp/om && tar -C /tmp/om -xzf dist/oceanmail-desktop-*-linux-x86_64.tar.gz
+          # desktop #325: list every file and link install.sh writes under
+          # ~/.local, so the uninstall check below covers whatever it adds.
+          mkdir -p "$HOME/.local"
+          find "$HOME/.local" \( -type f -o -type l \) | sort > /tmp/om-local-before.txt
           /tmp/om/oceanmail-desktop-*/install.sh
+          find "$HOME/.local" \( -type f -o -type l \) | sort > /tmp/om-local-after.txt
+          comm -13 /tmp/om-local-before.txt /tmp/om-local-after.txt > /tmp/om-installed.txt
+          echo "::notice title=Linux install files (desktop #325)::install.sh wrote $(wc -l < /tmp/om-installed.txt) files and links under ~/.local"
           test -x "$HOME/.local/bin/oceanmail-desktop"
           test -f "$HOME/.local/share/applications/oceanmail-desktop.desktop"
+          # desktop #304: the installed .desktop file and AppStream metadata
+          # are valid. Errors fail (desktop-file-validate exits non-zero only
+          # on errors; appstreamcli also on warnings and infos, so its "E:"
+          # lines decide); everything else is listed in the notice.
+          dfv=$(desktop-file-validate "$HOME/.local/share/applications/oceanmail-desktop.desktop" 2>&1) || { echo "$dfv"; echo "::error title=Linux .desktop file (desktop #304)::desktop-file-validate failed"; exit 1; }
+          mi="$HOME/.local/share/metainfo/oceanmail-desktop.metainfo.xml"
+          test -f "$mi"
+          asv=$(appstreamcli validate --no-net --pedantic --no-color "$mi" 2>&1 || true)
+          echo "$asv"
+          if grep -q '^E:' <<< "$asv"; then
+            echo "::error title=Linux AppStream metadata (desktop #304)::appstreamcli reported errors"
+            exit 1
+          fi
+          echo "::notice title=Linux desktop and AppStream files (desktop #304)::desktop-file-validate: ${dfv:-no messages}; appstreamcli: $(printf '%s' "$asv" | tr '\n' ' ')"
+          # The metainfo names the .desktop file it describes.
+          grep -qF '<launchable type="desktop-id">oceanmail-desktop.desktop</launchable>' "$mi"
+          # desktop #307 (owner decision Q64): docks and taskbars that group
+          # the window by StartupWMClass (checked below, #291) show the
+          # .desktop file's icon. It must name the icon install.sh put in
+          # hicolor, and every installed size must be the package's own
+          # OceanMail icon. The window's _NET_WM_ICON stays Thunderbird's
+          # (accepted, Q64); its capture below is unchanged.
+          apps="$HOME/.local/share/applications/oceanmail-desktop.desktop"
+          hicolor="$HOME/.local/share/icons/hicolor"
+          pkg_icons="$HOME/.local/lib/oceanmail-desktop/icons"
+          icon=$(sed -n 's/^Icon=//p' "$apps")
+          if [ "$icon" != "oceanmail-desktop" ]; then
+            echo "::error title=Linux .desktop icon (desktop #307)::Icon= in the installed .desktop file is '${icon}', not 'oceanmail-desktop'"
+            exit 1
+          fi
+          checked="scalable"
+          cmp -s "$hicolor/scalable/apps/$icon.svg" "$pkg_icons/oceanmail-desktop.svg" || { echo "::error title=Linux .desktop icon (desktop #307)::hicolor/scalable/apps/$icon.svg is not the package's OceanMail icon"; exit 1; }
+          for png in "$pkg_icons"/oceanmail-*.png; do
+            size=$(basename "$png" .png | sed 's/oceanmail-//')
+            cmp -s "$hicolor/${size}x${size}/apps/$icon.png" "$png" || { echo "::error title=Linux .desktop icon (desktop #307)::hicolor/${size}x${size}/apps/$icon.png is not the package's OceanMail icon"; exit 1; }
+            checked="$checked ${size}"
+          done
+          [ "$checked" != "scalable" ] || { echo "::error title=Linux .desktop icon (desktop #307)::the package has no PNG icons"; exit 1; }
+          echo "::notice title=Linux .desktop icon (desktop #307)::Icon=$icon, StartupWMClass=$(sed -n 's/^StartupWMClass=//p' "$apps"); installed OceanMail icon sizes: $checked"
           # ADR-018: Mozilla's updater stays and the policy points it at OceanMail.
           test -x "$HOME/.local/lib/oceanmail-desktop/thunderbird/updater"
           grep -q '"AppUpdateURL": "https://updates.oceanmail.fyi/' "$HOME/.local/lib/oceanmail-desktop/thunderbird/distribution/policies.json"
@@ -177,9 +228,49 @@ jobs:
           fi
           if [ -f "$HOME/.oceanmail-desktop/Crash Reports/glean/db/data.safe.bin" ]; then glean=present; else glean="not flushed yet"; fi
           echo "PASS Gecko wrote its app data under ~/.oceanmail-desktop (Crash Reports, Pending Pings; Glean database $glean)"
+          # desktop #305, a record, not a check: which app name and icon do
+          # OceanMail's desktop notifications carry? On a private session
+          # bus, scripts/fake-notification-server.py stands in for the
+          # desktop's notification server and logs every Notify call;
+          # OceanMail runs with -marionette and scripts/show-test-notification.mjs
+          # shows one alert through Gecko's alerts service, the path every
+          # OceanMail notification takes. Nothing here fails the job.
+          rm -f /tmp/oceanmail-notify.jsonl
+          # shellcheck disable=SC2016 # single quotes on purpose: the inner sh expands $HOME and $!
+          xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- sh -c '
+            /usr/bin/python3 scripts/fake-notification-server.py /tmp/oceanmail-notify.jsonl & srv=$!
+            sleep 2
+            "$HOME/.local/bin/oceanmail-desktop" -marionette -remote-allow-system-access & sleep 30
+            node scripts/show-test-notification.mjs || true
+            sleep 5
+            pkill -f "[o]ceanmail-desktop/thunderbird/" || true
+            kill "$srv" || true' || true
+          sleep 3
+          notify=$(tr '\n' ' ' < /tmp/oceanmail-notify.jsonl 2>/dev/null || true)
+          echo "::notice title=Linux notification identity (desktop #305)::${notify:-no Notify call reached the notification server}"
           "$HOME/.local/lib/oceanmail-desktop/uninstall.sh"
           test ! -e "$HOME/.local/lib/oceanmail-desktop"
+          test ! -e "$HOME/.local/share/metainfo/oceanmail-desktop.metainfo.xml"
           test -d "$HOME/.local/share/oceanmail-desktop/profile"
+          # desktop #325: nothing install.sh wrote may be left. The one
+          # exception is update-desktop-database's shared cache
+          # (share/applications/mimeinfo.cache), which other apps' entries
+          # also use; uninstall.sh refreshes it, so it must no longer name
+          # OceanMail's entry.
+          left=""
+          while IFS= read -r f; do
+            case $f in "$HOME/.local/share/applications/mimeinfo.cache") continue ;; esac
+            if [ -e "$f" ] || [ -L "$f" ]; then left="$left ${f#"$HOME"/}"; fi
+          done < /tmp/om-installed.txt
+          if [ -n "$left" ]; then
+            echo "::error title=Linux uninstall (desktop #325)::uninstall.sh left files install.sh wrote:$left"
+            exit 1
+          fi
+          if grep -qs 'oceanmail-desktop\.desktop' "$HOME/.local/share/applications/mimeinfo.cache"; then
+            echo "::error title=Linux uninstall (desktop #325)::mimeinfo.cache still names oceanmail-desktop.desktop after uninstall"
+            exit 1
+          fi
+          echo "::notice title=Linux uninstall (desktop #325)::all $(wc -l < /tmp/om-installed.txt) files and links install.sh wrote are gone; the profile is kept"
           /tmp/om/oceanmail-desktop-*/uninstall.sh --purge
           test ! -e "$HOME/.local/share/oceanmail-desktop"
           test ! -e "$HOME/.oceanmail-desktop"
@@ -190,15 +281,20 @@ jobs:
           path: |
             /tmp/oceanmail-linux.png
             /tmp/oceanmail-window-icon-*.png
+            /tmp/oceanmail-notify.jsonl
           if-no-files-found: warn
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: oceanmail-desktop-linux-x86_64
+          name: oceanmail-desktop-${{ steps.dl.outputs.name }}-linux-x86_64
           path: |
             desktop/dist/*.tar.gz
           if-no-files-found: error
 
+  # Off until Desktop 0.9 (owner decision, 2026-12-23): GitHub often has no
+  # macOS runner free. It still runs when the workflow is started by hand. To
+  # bring it back for every run, delete the `if:` line (#330).
   macos:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     timeout-minutes: 30
     defaults:
@@ -232,6 +328,11 @@ jobs:
             exit 1
           fi
           echo "PASS pin matches Mozilla's SHA256SUMS: $pin"
+      - name: Download file name (version, build number, date)
+        id: dl
+        run: echo "name=$(packaging/common/download-name.sh "$(node -p "require('./extension/manifest.json').version")")" >> "$GITHUB_OUTPUT"
+        env:
+          OCEANMAIL_BUILD: ${{ github.run_number }}
       - run: packaging/build-macos.sh
         env:
           OCEANMAIL_BUILD: ${{ github.run_number }}
@@ -325,7 +426,7 @@ jobs:
           screencapture -x /tmp/oceanmail-macos.png || true
           # Dock crop at full resolution (desktop #286, #125), taken while
           # OceanMail runs, so the running app's Dock icon can be checked by
-          # eye. CI does not judge the icon. The Dock's side comes from its
+          # eye: OceanMail's emblem once the extension has set it (#303). CI does not judge the icon. The Dock's side comes from its
           # own defaults (bottom when unset); the strip is 12% of the screen
           # on that side. `screencapture -R` takes the strip directly (the
           # sips crop in #290 returned the whole screen on macos-15), and the
@@ -402,30 +503,6 @@ jobs:
           # for review.
           om_files=$(find "$HOME/Library/OceanMail Desktop" -type f 2>/dev/null | sed "s|^$HOME/|~/|" | sort)
           echo "::notice title=macOS Gecko app data (desktop #27)::files: $(printf '%s' "$om_files" | head -20 | tr '\n' ';')"
-          # desktop #292 trial, not a check: can the Dock show OceanMail's
-          # icon at run time without editing Mozilla's files? A third launch
-          # with -marionette lets scripts/macos-dock-icon-trial.mjs call
-          # [NSApp setApplicationIconImage:] through js-ctypes, as the
-          # extension's experiment could. Dock crops before and after are in
-          # the screenshot-macos artifact; the result is judged by eye.
-          # Nothing here fails the job.
-          if [ -n "${crop:-}" ] && [ "${dock_hide:-0}" != "1" ]; then
-            # Gecko 153 lets Marionette into the chrome context only with
-            # -remote-allow-system-access.
-            "$APP/Contents/MacOS/oceanmail-desktop" -marionette -remote-allow-system-access &
-            sleep 45
-            screencapture -x -R"$crop" /tmp/oceanmail-dock-trial-before.png || true
-            trial=$(node scripts/macos-dock-icon-trial.mjs "$RES/oceanmail.icns" 2>&1) || true
-            printf '%s\n' "$trial"
-            trial=$(printf '%s\n' "$trial" | grep -E '^(dock icon trial:|Error)' | tr '\n' ' ')
-            sleep 5
-            screencapture -x -R"$crop" /tmp/oceanmail-dock-trial-after.png || true
-            echo "::notice title=macOS Dock icon trial (desktop #292)::${trial:-no output}; oceanmail-dock-trial-before.png and -after.png in the screenshot-macos artifact"
-            pkill -f "[O]ceanMail Desktop.app/Contents/Resources/Thunderbird.app" || true
-            sleep 3
-          else
-            echo "::warning title=macOS Dock icon trial (desktop #292)::skipped: no Dock region to crop"
-          fi
           "$RES/uninstall.sh"
           test ! -e "$APP"
           test -d "$HOME/Library/Application Support/OceanMail Desktop/Profile"
@@ -441,18 +518,18 @@ jobs:
           path: |
             /tmp/oceanmail-macos.png
             /tmp/oceanmail-dock.png
-            /tmp/oceanmail-dock-trial-before.png
-            /tmp/oceanmail-dock-trial-after.png
           if-no-files-found: warn
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: oceanmail-desktop-macos
+          name: oceanmail-desktop-${{ steps.dl.outputs.name }}-macos
           path: |
             desktop/dist/*-macos.zip
           if-no-files-found: error
 
   windows-build:
     runs-on: ubuntu-24.04
+    outputs:
+      name: ${{ steps.dl.outputs.name }}
     timeout-minutes: 30
     defaults:
       run:
@@ -474,12 +551,17 @@ jobs:
         run: |
           curl -fsSL --retry 3 --retry-delay 5 --retry-connrefused -o "$RUNNER_TEMP/SHA256SUMS" https://ftp.mozilla.org/pub/thunderbird/releases/153.9.0esr/SHA256SUMS
           grep -F "win64/en-US/Thunderbird Setup 153.9.0esr.exe" "$RUNNER_TEMP/SHA256SUMS"
+      - name: Download file name (version, build number, date)
+        id: dl
+        run: echo "name=$(packaging/common/download-name.sh "$(node -p "require('./extension/manifest.json').version")")" >> "$GITHUB_OUTPUT"
+        env:
+          OCEANMAIL_BUILD: ${{ github.run_number }}
       - run: packaging/build-windows.sh
         env:
           OCEANMAIL_BUILD: ${{ github.run_number }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: oceanmail-desktop-windows-x64
+          name: oceanmail-desktop-${{ steps.dl.outputs.name }}-windows-x64
           path: |
             desktop/dist/*-setup.exe
             desktop/dist/*.zip
@@ -498,7 +580,7 @@ jobs:
           node-version: "22"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: oceanmail-desktop-windows-x64
+          name: oceanmail-desktop-${{ needs.windows-build.outputs.name }}-windows-x64
           path: dist
       - name: Screenshot the installer's welcome page
         shell: pwsh
@@ -524,7 +606,25 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $setup = Get-ChildItem dist\*-setup.exe | Select-Object -First 1
+          # desktop #339: list every file and HKCU registry value the
+          # installer writes, so the uninstall check below covers whatever it
+          # adds. Files: under %LOCALAPPDATA%\Programs, the Start menu and the
+          # Desktop. Registry: the keys installer.nsi writes to.
+          $omFileRoots = @((Join-Path $env:LOCALAPPDATA "Programs"), (Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"), [Environment]::GetFolderPath("Desktop"))
+          $omRegKeys = @("HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\OceanMailDesktop", "HKCU:\Software\Mozilla\Thunderbird\TaskBarIDs")
+          function Get-OmFiles {
+            @(foreach ($r in $omFileRoots) { if (Test-Path -LiteralPath $r) { Get-ChildItem -LiteralPath $r -Recurse -Force -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName } } })
+          }
+          function Get-OmRegValues {
+            @(foreach ($k in $omRegKeys) { if (Test-Path -LiteralPath $k) { foreach ($n in (Get-Item -LiteralPath $k).GetValueNames()) { "$k\$n" } } })
+          }
+          $filesBefore = [System.Collections.Generic.HashSet[string]]::new([string[]]@(Get-OmFiles), [StringComparer]::OrdinalIgnoreCase)
+          $regBefore = [System.Collections.Generic.HashSet[string]]::new([string[]]@(Get-OmRegValues), [StringComparer]::OrdinalIgnoreCase)
           Start-Process -FilePath $setup.FullName -ArgumentList "/S" -Wait
+          $installedFiles = @(Get-OmFiles | Where-Object { -not $filesBefore.Contains($_) })
+          $installedReg = @(Get-OmRegValues | Where-Object { -not $regBefore.Contains($_) })
+          Write-Output "::notice title=Windows install files (desktop #339)::the installer wrote $($installedFiles.Count) files and $($installedReg.Count) HKCU registry values"
+          if ($installedFiles.Count -eq 0 -or $installedReg.Count -eq 0) { throw "the installer's files or registry values were not found, so the uninstall check would prove nothing (desktop #339)" }
           $inst = Join-Path $env:LOCALAPPDATA "Programs\OceanMail Desktop"
           if (-not (Test-Path "$inst\OceanMail.exe")) { throw "OceanMail.exe not installed" }
           if (-not (Test-Path "$inst\thunderbird\thunderbird.exe")) { throw "bundled Thunderbird missing" }
@@ -580,6 +680,24 @@ jobs:
           }
           $wsearch = (Get-Service WSearch -ErrorAction SilentlyContinue).Status
           Write-Output "::notice title=System Integration dialog (desktop #240)::user.js has mail.winsearch.firstRunDone; messenger.js keys the dialog on SearchIntegration.firstRunDone; Windows Search service: $(if ($wsearch) { $wsearch } else { 'not installed' })"
+          # desktop #327: a command line that does not fit must end in the
+          # launcher's own error box, with nothing started. .NET starts the
+          # launcher directly: its own line fits Windows' limit, and the
+          # longer one the launcher builds does not. The normal case is the
+          # headless launch above.
+          $psi = New-Object System.Diagnostics.ProcessStartInfo "$inst\OceanMail.exe", ("mailto:a@b.test?body=" + ("x" * 32500))
+          $psi.UseShellExecute = $false
+          $long = [System.Diagnostics.Process]::Start($psi)
+          for ($i = 0; $i -lt 20; $i++) {
+            Start-Sleep -Milliseconds 500
+            $long.Refresh()
+            if ($long.HasExited -or $long.MainWindowTitle) { break }
+          }
+          if ($long.HasExited) { throw "launcher exited with $($long.ExitCode) and no error box for an over-long command line (desktop #327)" }
+          if ($long.MainWindowTitle -ne "OceanMail Desktop") { throw "no launcher error box for an over-long command line, window title '$($long.MainWindowTitle)' (desktop #327)" }
+          if (Get-Process thunderbird -ErrorAction SilentlyContinue) { throw "Thunderbird was started for an over-long command line (desktop #327)" }
+          Stop-Process -Id $long.Id -Force
+          Write-Output "PASS over-long command line stops with the launcher's error box"
           # Screenshot of a real window for visual review.
           Start-Process -FilePath "$inst\OceanMail.exe"
           Start-Sleep -Seconds 45
@@ -755,6 +873,15 @@ jobs:
           if (Test-Path ([Environment]::GetFolderPath("Desktop") + "\OceanMail Desktop.lnk")) { throw "uninstall left the desktop shortcut" }
           $left = (Get-ItemProperty "HKCU:\Software\Mozilla\Thunderbird\TaskBarIDs" -ErrorAction SilentlyContinue)."$inst\thunderbird"
           if ($left) { throw "uninstall left the TaskBarIDs value for $inst\thunderbird" }
+          # desktop #339: nothing the installer wrote may be left.
+          $regAfter = [System.Collections.Generic.HashSet[string]]::new([string[]]@(Get-OmRegValues), [StringComparer]::OrdinalIgnoreCase)
+          $leftFiles = @($installedFiles | Where-Object { Test-Path -LiteralPath $_ })
+          $leftReg = @($installedReg | Where-Object { $regAfter.Contains($_) })
+          if ($leftFiles.Count -gt 0 -or $leftReg.Count -gt 0) {
+            Write-Output ("::error title=Windows uninstall (desktop #339)::the uninstaller left what the installer wrote: " + (($leftFiles + $leftReg) -join '; '))
+            throw "uninstall left $($leftFiles.Count) files and $($leftReg.Count) registry values the installer wrote"
+          }
+          Write-Output "::notice title=Windows uninstall (desktop #339)::all $($installedFiles.Count) files and $($installedReg.Count) HKCU registry values the installer wrote are gone; the profile is kept"
           Write-Output "PASS install / launch / uninstall"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -764,4 +891,31 @@ jobs:
             ${{ runner.temp }}/oceanmail-windows.png
             ${{ runner.temp }}/oceanmail-taskbar.png
             ${{ runner.temp }}/oceanmail-installer.png
+          if-no-files-found: warn
+
+  # The tarball the `linux` job built on Ubuntu, installed and started on a
+  # clean Debian 13 as an ordinary user.
+  debian-13:
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: oceanmail-desktop-*-linux-x86_64
+          path: dist
+          merge-multiple: true
+      - name: Install, launch, check, uninstall on Debian 13
+        run: |
+          mkdir -p evidence
+          docker run --rm --init -v "$PWD/desktop:/src:ro" -v "$PWD/dist:/dist:ro" -v "$PWD/evidence:/evidence" \
+            debian:trixie bash -c 'exec bash /src/packaging/linux/ci-debian-smoke.sh /dist/*.tar.gz /evidence'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screenshot-debian-13
+          path: evidence/
           if-no-files-found: warn

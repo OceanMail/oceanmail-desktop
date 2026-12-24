@@ -40,7 +40,7 @@ jobs:
       - run: npm test
 
   # The unit tests and the extension lint do not depend on the operating
-  # system, so they also run on hosted Windows and macOS (issue #12). This
+  # system, so they also run on hosted Windows (issue #12). This
   # checks portability of the code and tooling only. It is not live
   # Thunderbird acceptance on those platforms: the Windows installer smoke
   # test lives in desktop-packages.yml, and macOS packaging is not built yet.
@@ -51,7 +51,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-15]
+        # macos-15 is off until Desktop 0.9 (owner decision, 2026-12-23):
+        # GitHub often has no macOS runner free. To bring it back, add it here
+        # and make "portable (macos-15)" a required check on main again (#330).
+        os: [windows-2025]
     defaults:
       run:
         shell: bash

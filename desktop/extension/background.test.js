@@ -54,7 +54,9 @@ function installBrowserMock({
     foldersCreate: [],
     syncFolders: [],
     syncFolderNames: [],
-    syncSentStatus: []
+    syncSentStatus: [],
+    applyDockIcon: 0,
+    applyNotificationAppName: 0
   };
   const existingSpaces = existingSpaceNames.map((name) => ({ id: `space-${name}`, name }));
   const startupListeners = [];
@@ -138,6 +140,18 @@ function installBrowserMock({
         }
       }
     },
+    oceanmailDockIcon: {
+      async applyDockIcon() {
+        calls.applyDockIcon++;
+        return "not_macos";
+      }
+    },
+    oceanmailNotifyAppName: {
+      async applyNotificationAppName() {
+        calls.applyNotificationAppName++;
+        return "not_linux";
+      }
+    },
     oceanmailMailFolders: {
       async syncFolders(ids, savedFolderNames, sentStatusByLogin) {
         calls.syncFolders.push(ids);
@@ -167,6 +181,64 @@ function freshImport() {
   importCounter += 1;
   return import(`./background.js?test-case=${importCounter}`);
 }
+
+test("#303: initializeOceanMail sets the Dock icon once, first", async () => {
+  const { calls } = installBrowserMock({
+    existingAccounts: [{ id: "acct-ship@station.test", name: "Ship", rootFolder: { id: "root-ship" } }]
+  });
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+  await mod.initializeOceanMail();
+  assert.equal(calls.applyDockIcon, 1);
+});
+
+test("#303: a failing or missing Dock icon Experiment never stops startup", async () => {
+  const { calls } = installBrowserMock({
+    existingAccounts: [{ id: "acct-ship@station.test", name: "Ship", rootFolder: { id: "root-ship" } }]
+  });
+  globalThis.browser.oceanmailDockIcon.applyDockIcon = async () => { throw new Error("no experiment"); };
+  const originalError = console.error;
+  const errors = [];
+  console.error = (...args) => errors.push(args);
+  try {
+    const mod = await freshImport();
+    await mod.initializeOceanMail();
+    assert.equal(await mod.applyDockIcon(), "unavailable");
+  } finally {
+    console.error = originalError;
+  }
+  assert.ok(calls.ensureAccount.length > 0, "accounts are still provisioned");
+  assert.ok(errors.some((args) => args[0] === "[OceanMail] dock icon:"));
+});
+
+test("#320: initializeOceanMail sets the notification app name once", async () => {
+  const { calls } = installBrowserMock({
+    existingAccounts: [{ id: "acct-ship@station.test", name: "Ship", rootFolder: { id: "root-ship" } }]
+  });
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+  await mod.initializeOceanMail();
+  assert.equal(calls.applyNotificationAppName, 1);
+});
+
+test("#320: a failing or missing notification app name Experiment never stops startup", async () => {
+  const { calls } = installBrowserMock({
+    existingAccounts: [{ id: "acct-ship@station.test", name: "Ship", rootFolder: { id: "root-ship" } }]
+  });
+  globalThis.browser.oceanmailNotifyAppName.applyNotificationAppName = async () => { throw new Error("no experiment"); };
+  const originalError = console.error;
+  const errors = [];
+  console.error = (...args) => errors.push(args);
+  try {
+    const mod = await freshImport();
+    await mod.initializeOceanMail();
+    assert.equal(await mod.applyNotificationAppName(), "unavailable");
+  } finally {
+    console.error = originalError;
+  }
+  assert.ok(calls.ensureAccount.length > 0, "accounts are still provisioned");
+  assert.ok(errors.some((args) => args[0] === "[OceanMail] notification app name:"));
+});
 
 test("initializeOceanMail is idempotent: a second call performs no additional API work", async () => {
   const { calls } = installBrowserMock({

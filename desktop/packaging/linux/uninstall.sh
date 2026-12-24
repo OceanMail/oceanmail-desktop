@@ -21,11 +21,14 @@ while [ $# -gt 0 ]; do
     shift
 done
 
-rm -f "$PREFIX/bin/oceanmail-desktop" "$PREFIX/share/applications/oceanmail-desktop.desktop"
+rm -f "$PREFIX/bin/oceanmail-desktop" "$PREFIX/share/applications/oceanmail-desktop.desktop" \
+    "$PREFIX/share/metainfo/oceanmail-desktop.metainfo.xml"
 for d in "$PREFIX"/share/icons/hicolor/*/apps; do
     rm -f "$d/oceanmail-desktop.png" "$d/oceanmail-desktop.svg"
 done
 rm -rf "$PREFIX/lib/oceanmail-desktop"
+# Refresh the menu's cache, as install.sh does, so it drops OceanMail's entry.
+command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$PREFIX/share/applications" || true
 echo "Removed OceanMail Desktop application files."
 
 if [ "$PURGE" = 1 ]; then

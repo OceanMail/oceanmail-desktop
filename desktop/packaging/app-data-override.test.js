@@ -62,11 +62,22 @@ test("build scripts ship the override file beside the launcher, outside thunderb
 
 test("Windows launcher checks for the file and passes -override before -profile", () => {
   const source = read("./windows/launcher.c");
-  assert.ok(source.includes('swprintf(override_ini, BUF, L"%ls\\\\oceanmail-app.ini", app_dir);'));
+  assert.ok(source.includes('format(override_ini, BUF, L"%ls\\\\oceanmail-app.ini", app_dir))'));
   assert.match(source, /GetFileAttributesW\(override_ini\)[\s\S]*?return fail\(/);
   assert.match(source, /L"\\"%ls\\" -override \\"%ls\\" -no-remote -profile \\"%ls\\" %ls",\s*path, override_ini, profile,/);
   // The check comes before anything is written into the profile.
   assert.ok(source.indexOf("GetFileAttributesW(override_ini)") < source.indexOf("SHCreateDirectoryExW"));
+});
+
+test("Windows launcher stops when a path or the command line does not fit (#327)", () => {
+  const source = read("./windows/launcher.c");
+  const main = source.slice(source.indexOf("int WINAPI wWinMain("));
+  // Every formatted text in wWinMain goes through the checked helper.
+  assert.doesNotMatch(main, /\bv?swprintf\(/);
+  assert.equal(main.match(/\bformat\(/g).length, 11);
+  assert.match(source, /#define CMDLINE_MAX 32767\b/);
+  assert.match(main, /if \(!format\(cmdline, CMDLINE_MAX,[\s\S]*?return too_long\(/);
+  assert.ok(main.indexOf("format(cmdline") < main.indexOf("CreateProcessW("));
 });
 
 test("Windows uninstall removes the override file", () => {

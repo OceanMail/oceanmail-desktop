@@ -13,6 +13,16 @@ Thunderbird.
 | Windows | `OceanMail-Desktop-<v>-windows-x64.zip` | portable folder; run `OceanMail.exe` |
 | macOS | `OceanMail-Desktop-<v>-macos.zip` | unpack, `./install.sh` (per user, `~/Applications/OceanMail Desktop.app`); `uninstall.sh [--purge]` |
 
+`<v>` is the download name from `common/download-name.sh`, in the style of
+Windows ISO names: before 1.0.0 it is `X.Y.Z.BUILD.YYMMDD-HHMM`, for example
+`OceanMail-Desktop-0.3.6.842.261221-1113-windows-x64-setup.exe`; from 1.0.0
+on the date is dropped (`X.Y.Z.BUILD`). BUILD is the CI run number
+(`OCEANMAIL_BUILD`), the date is HEAD's commit time in UTC
+(`OCEANMAIL_BUILD_DATE` overrides it), so one CI run gives every platform
+the same name. The CI artifacts carry the same name. Inside the Windows
+package the version stays four-part (`X.Y.Z.BUILD`, Settings > Apps and
+`OceanMail.exe`).
+
 CI (`.github/workflows/desktop-packages.yml`) builds all four, installs each
 one, launches it headless, checks `extensions.json` (extension and theme
 active), takes a screenshot of a real window, uninstalls, and uploads the
@@ -95,12 +105,17 @@ Profiles: Linux `~/.local/share/oceanmail-desktop/profile`, Windows
   their own issue. A development-preview tester can clear the quarantine on
   their own copy (`xattr -dr com.apple.quarantine "OceanMail Desktop"`
   before `./install.sh`). The package never does this itself.
-- The Dock and menu bar show Thunderbird's name and icon while it runs,
-  because the running process is Mozilla's `Thunderbird.app`. The launcher
-  bundle's icon and name apply only in Finder and Launchpad. The `macos`
-  CI job saves a full-resolution crop of the Dock, taken while OceanMail
-  runs, as `oceanmail-dock.png` in the `screenshot-macos` artifact, so the
-  icon can be checked by eye (desktop #286).
+- The running process is Mozilla's `Thunderbird.app`, so macOS takes its
+  name and icon from that bundle. The extension's `oceanmailDockIcon`
+  Experiment sets the running app's icon to the launcher's
+  `oceanmail.icns` at startup (desktop #303, `docs/MACOS_DOCK_ICON.md`), so
+  the Dock shows OceanMail's icon. Still Thunderbird's: the Dock icon for
+  the moment before the extension starts, the menu bar name, and the icon
+  on notifications. The launcher bundle's own icon and name apply in Finder
+  and Launchpad. The `macos` CI job saves a full-resolution crop of the
+  Dock, taken while OceanMail runs, as `oceanmail-dock.png` in the
+  `screenshot-macos` artifact, so the icon can be checked by eye (desktop
+  #286).
 - Gecko's folders, as observed in CI (macos-15): app data in
   `~/Library/OceanMail Desktop` (`Crash Reports/`, `Pending Pings/`), cache
   in `~/Library/Caches/OceanMail Desktop`; no `~/Library/Thunderbird`.
@@ -195,6 +210,12 @@ Tests: `packaging/make-update-xml.test.js`, against
   `policies.json` for account setup in development because the dev setup
   shares no app directory; in a package the copy is OceanMail's alone.
 - Per-user Windows install (no admin rights), HKCU uninstall entry only.
+  `windows-smoke` lists every file the installer writes, under
+  `%LOCALAPPDATA%\Programs`, the Start menu and the Desktop, and every value
+  it writes under the HKCU uninstall and `TaskBarIDs` keys. It fails if the
+  uninstaller leaves any of them, so a file or value the installer gains
+  later is covered without editing the check. The profile is still kept
+  (desktop #339).
 - Windows taskbar identity: the installer writes
   `HKCU\Software\Mozilla\Thunderbird\TaskBarIDs`, value
   `<install dir>\thunderbird` = `OceanMail.Desktop`, which Gecko reads as
@@ -220,16 +241,62 @@ Tests: `packaging/make-update-xml.test.js`, against
   every top-level window's `WM_CLASS` with `xprop`, and fails if the
   installed `.desktop` file's `StartupWMClass` is not `OceanMail` or no
   window has that class. The notice lists each window's instance and class.
-- Linux window icon (known gap, desktop #299): window lists, Alt-Tab and
-  taskbars that use a window's own `_NET_WM_ICON` show Thunderbird's blue
-  bird, not the OceanMail emblem. Gecko sets that icon from Mozilla's
-  `chrome/icons/default/` files. During the windowed launch the `linux` job
-  saves the largest size of each viewable OceanMail window's icon as
+- Debian 13: the `debian-13` CI job runs `linux/ci-debian-smoke.sh` in a
+  clean `debian:trixie` container on the tarball the `linux` job built. It
+  installs and starts OceanMail as an ordinary user, headless and in a
+  window, then uninstalls. A bare Debian 13 needs `libgtk-3-0t64`,
+  `libasound2t64` and `libx11-xcb1`; Debian's desktop installs normally have
+  them already. The screenshot is in the `screenshot-debian-13` artifact.
+- Linux menu entry and software centres: `install.sh` puts
+  `oceanmail-desktop.desktop` in `~/.local/share/applications` and the
+  AppStream metadata `oceanmail-desktop.metainfo.xml` (component id
+  `dev.oceanmail.desktop`, the macOS bundle identifier) in
+  `~/.local/share/metainfo`; `uninstall.sh` removes both (desktop #304) and,
+  like `install.sh`, refreshes the menu cache with `update-desktop-database`
+  (desktop #325). The `linux` job lists every file and link `install.sh`
+  writes under `~/.local` and fails if `uninstall.sh` leaves any of them,
+  so a file `install.sh` gains later is covered without editing the check;
+  the shared `mimeinfo.cache` must only stop naming OceanMail's entry. The
+  `linux` job validates the installed files with `desktop-file-validate`
+  and `appstreamcli validate --no-net`: errors fail, other messages go in
+  a notice.
+- Linux notifications (desktop #305, #320): Gecko sends them through
+  libnotify over D-Bus, with no app icon and the hint
+  `desktop-entry=oceanmail-desktop`, which comes from the launcher's
+  `--name`. Gecko's own app name is its brand name, `Thunderbird`, from
+  Mozilla's files. At startup the `oceanmailNotifyAppName` Experiment
+  (`extension/experiment/notify-app-name.js`) sets libnotify's app name in
+  OceanMail's process to `OceanMail Desktop` through js-ctypes, so
+  notifications shown after that carry it. Desktops that look up the
+  `desktop-entry` (GNOME, KDE) show OceanMail's name and icon from
+  `oceanmail-desktop.desktop` either way. Known gap: an alert that Gecko
+  shows before the extension starts, such as Thunderbird's own refused
+  mail-server connection at launch, still has app name and summary
+  "Thunderbird". Recorded in run 51205043917: the test alert carried
+  `OceanMail Desktop`, and the earlier connection alert carried
+  `Thunderbird`. The `linux` job shows one alert on a private session bus
+  with a stand-in notification server (`scripts/fake-notification-server.py`,
+  `scripts/show-test-notification.mjs`, not shipped). The notice and
+  `oceanmail-notify.jsonl` in the `screenshot-linux` artifact list every
+  `Notify` call. It's a record, not a check.
+- Linux dock and taskbar icon (desktop #307, owner decision Q64): the
+  installed `oceanmail-desktop.desktop` has `Icon=oceanmail-desktop` and
+  `StartupWMClass=OceanMail`, and `install.sh` puts the OceanMail icon
+  under that name in `~/.local/share/icons/hicolor` (scalable SVG and each
+  PNG size). Docks and taskbars that group the window by its class show
+  that icon. The `linux` job checks that `Icon=` names it and that every
+  installed size is byte-identical to the package's own icon; the window
+  class check is above (#291).
+- Linux window icon (accepted, desktop #299, owner decision Q64): window
+  lists, Alt-Tab and title bars that use a window's own `_NET_WM_ICON` show
+  Thunderbird's blue bird, not the OceanMail emblem. Gecko sets that icon
+  from Mozilla's `chrome/icons/default/` files, which OceanMail does not
+  edit (ADR-018). During the windowed launch the `linux` job saves the
+  largest size of each viewable OceanMail window's icon as
   `oceanmail-window-icon-<id>.png` in the `screenshot-linux` artifact, and a
   notice lists the sizes (`packaging/linux/net-wm-icon.mjs`, not shipped). A
   window without the property is reported, not failed. Checked by eye in run
-  50744302764: both windows carry one 256x256 Thunderbird icon. #307 asks
-  how to set OceanMail's own icon without editing Mozilla's files.
+  50744302764: both windows carry one 256x256 Thunderbird icon.
 - No System Integration ("Set as Default") dialog on Windows either
   (desktop #240): `windows-smoke` checks that the profile's `user.js` has
   `mail.winsearch.firstRunDone` and that the bundled `messenger.js` still

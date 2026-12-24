@@ -613,15 +613,29 @@ export async function applyDockIcon() {
   }
 }
 
-// Never rejects, like applyDockIcon().
-export async function applyNotificationAppName() {
-  try {
-    const result = await browser.oceanmailNotifyAppName.applyNotificationAppName();
-    console.log("[OceanMail] notification app name:", result);
-    return result;
-  } catch (err) {
-    console.error("[OceanMail] notification app name:", err);
-    return "unavailable";
+// #335: the Experiment sets libnotify's app name only once Gecko has
+// initialised libnotify itself, at Thunderbird's first alert; initialising
+// it first would turn Gecko's desktop notifications off. Until then the
+// Experiment answers "not_initted" and this asks again every `retryMs`.
+// Thunderbird's own alerts shown before that still say "Thunderbird".
+export const NOTIFY_APP_NAME_RETRY_MS = 60_000;
+
+// Never rejects, like applyDockIcon(). Resolves with the first answer that
+// is not "not_initted" (or the last one, after `maxTries`).
+export async function applyNotificationAppName({ retryMs = NOTIFY_APP_NAME_RETRY_MS, maxTries = Infinity } = {}) {
+  for (let tries = 1; ; tries++) {
+    let result;
+    try {
+      result = await browser.oceanmailNotifyAppName.applyNotificationAppName();
+    } catch (err) {
+      console.error("[OceanMail] notification app name:", err);
+      return "unavailable";
+    }
+    if (result !== "not_initted" || tries >= maxTries) {
+      console.log("[OceanMail] notification app name:", result);
+      return result;
+    }
+    await new Promise((resolve) => setTimeout(resolve, retryMs));
   }
 }
 
@@ -635,7 +649,8 @@ export function initializeOceanMail() {
     // awaited, so nothing below waits for it.
     applyDockIcon();
     // Linux: notifications carry the app name OceanMail Desktop instead of
-    // Thunderbird (#320). Also first and not awaited.
+    // Thunderbird (#320), once Gecko has initialised libnotify (#335). Also
+    // first and not awaited: it may keep asking for a while.
     applyNotificationAppName();
 
     // Read before the steps below create Spaces or write first-run keys:

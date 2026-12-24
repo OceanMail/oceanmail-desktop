@@ -252,13 +252,13 @@ jobs:
           sleep 3
           notify=$(tr '\n' ' ' < /tmp/oceanmail-notify.jsonl 2>/dev/null || true)
           echo "::notice title=Linux notification identity (desktop #305)::${notify:-no Notify call reached the notification server}"
-          # desktop #335, also a record: the AutoConfig outcome, and the app
-          # name of every Notify call (the launch-time alert included).
-          early=$(sed -n 's/^early app name (AutoConfig): //p' /tmp/oceanmail-notify-test.txt 2>/dev/null || true)
+          # desktop #335, also a record: the app name of every Notify call,
+          # in order (Thunderbird's launch-time alert included).
           names=$(python3 -c 'import json,sys; print(", ".join(json.loads(l)["app_name"] for l in open(sys.argv[1]) if l.strip()))' /tmp/oceanmail-notify.jsonl 2>/dev/null || true)
-          echo "::notice title=Linux early notification app name (desktop #335)::AutoConfig: ${early:-not read}; app names of every Notify call: ${names:-none}"
-          # desktop #335 diagnosis: was Thunderbird still running, what did
-          # it and the test script print, and did it leave a crash report?
+          echo "::notice title=Linux notification app names (desktop #335)::${names:-none}"
+          # If the test notification stalls (desktop #335): was Thunderbird
+          # still running, what did the script print, and is there a crash
+          # report?
           crashes=$(find "$HOME/.oceanmail-desktop/Crash Reports" -name '*.extra' 2>/dev/null | head -5 | while read -r f; do python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(sys.argv[1].rsplit("/",1)[-1], d.get("MozCrashReason") or d.get("ProcessType") or "", d.get("ThreadIdNameMapping","")[:200])' "$f" 2>/dev/null; done | tr '\n' ';')
           echo "::notice title=Linux notification run state (desktop #335)::procs: $(tr '\n' ' ' < /tmp/oceanmail-notify-procs.txt 2>/dev/null | cut -c1-200); script: $(tr '\n' ' ' < /tmp/oceanmail-notify-test.txt 2>/dev/null | cut -c1-600); crash reports: ${crashes:-none}"
           echo "::group::Thunderbird output during the notification run (desktop #335)"

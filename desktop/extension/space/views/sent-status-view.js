@@ -34,9 +34,8 @@
 // view (with the Important indicator) reached from that folder.
 //
 // Priority-model correction (docs/MAIL_MODEL_CORRECTION.md): there is no
-// user-selectable transport Priority any more. Emergency remains a wholly
-// separate submission path (views/emergency-view.js), never a value chosen
-// here. Ordinary mail may instead carry an "Important" metadata flag,
+// user-selectable transport Priority any more. Emergency is not a Desktop
+// path at all (ADR-030, #340), and never a value chosen here. Ordinary mail may instead carry an "Important" metadata flag,
 // rendered below as a plain ★ via the normalization adapter
 // (../lib/importance.js) — it never affects the State column, sort order,
 // or anything Station-scheduling-related. There is no toggle control for it

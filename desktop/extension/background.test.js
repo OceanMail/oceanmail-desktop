@@ -256,7 +256,7 @@ test("initializeOceanMail is idempotent: a second call performs no additional AP
 
   const afterFirstRun = JSON.parse(JSON.stringify(calls));
   assert.equal(afterFirstRun.ensureAccount.length, 2, "both accounts provisioned once");
-  assert.equal(afterFirstRun.spacesCreate.length, 2, "both Spaces created once");
+  assert.deepEqual(afterFirstRun.spacesCreate, ["oceanmail_station"], "the Station Space created once");
   assert.equal(afterFirstRun.foldersCreate.length, 2, "Saved created once per account");
   assert.equal(afterFirstRun.syncFolders.length, 1, "folder sync run exactly once");
 
@@ -273,6 +273,23 @@ test("runtime.onStartup is registered — the exact signal that makes Thunderbir
   await mod.initializeOceanMail();
   assert.equal(startupListeners.length, 1);
   assert.equal(typeof startupListeners[0], "function");
+});
+
+// #340: Emergency left Desktop (ADR-030). Desktop registers no Emergency
+// Space, and a profile that has one from an earlier version loses it.
+test("Desktop registers no Emergency Space, and an installed profile's Emergency Space is removed (#340)", async () => {
+  const { calls } = installBrowserMock({ existingAccounts: [], existingSpaceNames: ["oceanmail_station", "oceanmail_emergency"] });
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+  assert.ok(mod.STALE_SPACE_NAMES.includes("oceanmail_emergency"));
+  assert.deepEqual(calls.spacesCreate, [], "the Station Space already exists; nothing else is created");
+  assert.deepEqual(calls.spacesRemove, ["space-oceanmail_emergency"]);
+
+  const fresh = installBrowserMock({ existingAccounts: [] });
+  const mod2 = await freshImport();
+  await mod2.initializeOceanMail();
+  assert.deepEqual(fresh.calls.spacesCreate, ["oceanmail_station"]);
+  assert.ok(!fresh.calls.spacesCreate.some((name) => /emergency/i.test(name)));
 });
 
 test("ensureOceanMailSpaces does not duplicate-create a Space that already exists", async () => {
@@ -773,7 +790,7 @@ test("startup: if the prior-run check fails twice in a pre-existing account, the
   assert.deepEqual(mock.storage.oceanmailAccountOrigins, { [SHIP.id]: "reused", [BOB.id]: "reused" });
   assert.deepEqual(mock.calls.foldersCreate, [{ rootFolderId: "root-ship", name: "OceanMail Saved" }]);
   assert.deepEqual(mock.storage.oceanmailSavedFolderMarkers, { [SHIP_OWN_KEY]: true }, "the user's Saved stays unmarked");
-  assert.equal(mock.calls.spacesCreate.length, 2, "Spaces created on the next start");
+  assert.deepEqual(mock.calls.spacesCreate, ["oceanmail_station"], "Spaces created on the next start");
 });
 
 test("startup: one failed prior-run read is retried before anything is skipped", async () => {
@@ -789,7 +806,7 @@ test("startup: one failed prior-run read is retried before anything is skipped",
   };
   const mod = await freshImport();
   await mod.initializeOceanMail();
-  assert.equal(mock.calls.spacesCreate.length, 2);
+  assert.deepEqual(mock.calls.spacesCreate, ["oceanmail_station"]);
   assert.deepEqual(mock.storage.oceanmailAccountOrigins, { [SHIP.id]: "reused", [BOB.id]: "reused" });
 });
 
@@ -1565,30 +1582,27 @@ test("background refresh and sync: no focus() call, no windows.update({focused})
   assert.deepEqual(raised, [], "no window, tab or Space is opened, raised or switched");
 });
 
-// DT-14 (UI-57): only Emergency interrupts. notifyNotice() is the one path
-// for OceanMail notices; an ordinary arrival never reaches
-// browser.notifications, an Emergency notice raises exactly one.
+// DT-14 (UI-57): notifyNotice() is the one path for OceanMail notices, and
+// none of them reaches browser.notifications. Desktop shows no Emergency
+// notice (#340).
 test("notifyNotice: an ordinary arrival raises no system notification", async () => {
   installBrowserMock({ existingAccounts: [] });
   const created = [];
   globalThis.browser.notifications = { async create(id, options) { created.push({ id, options }); return id; } };
   const { notifyNotice } = await freshImport();
   const result = await notifyNotice({ kind: "arrival", title: "New mail", message: "From Alice" });
-  assert.equal(result.delivery, "quiet");
+  assert.deepEqual(result, { kept: true });
   assert.deepEqual(created, []);
 });
 
-test("notifyNotice: an Emergency notice raises one system notification", async () => {
+test("notifyNotice: a notice that calls itself Emergency raises no system notification (#340)", async () => {
   installBrowserMock({ existingAccounts: [] });
   const created = [];
-  globalThis.browser.runtime.getURL = (path) => `moz-extension://test/${path}`;
   globalThis.browser.notifications = { async create(id, options) { created.push({ id, options }); return id; } };
   const { notifyNotice } = await freshImport();
   const result = await notifyNotice({ kind: "emergency", title: "Emergency from Windward", message: "Man overboard" });
-  assert.equal(result.delivery, "interrupt");
-  assert.equal(created.length, 1);
-  assert.equal(created[0].options.title, "Emergency from Windward");
-  assert.equal(created[0].options.iconUrl, "moz-extension://test/icons/oceanmail-32.svg");
+  assert.deepEqual(result, { kept: true });
+  assert.deepEqual(created, []);
 });
 
 test("notifyNotice: an arrival is dropped when New mail notifications are off (DT-15)", async () => {
@@ -1604,14 +1618,14 @@ test("notifyNotice: an arrival is dropped when New mail notifications are off (D
   assert.equal(off.reason, "category_off");
   stored.notifyArrival = true;
   const on = await notifyNotice({ kind: "arrival", title: "New mail" });
-  assert.equal(on.reason, undefined);
-  assert.equal(on.delivery, "quiet");
+  assert.deepEqual(on, { kept: true });
 });
 
-test("manifest asks for the notifications permission Emergency needs", async () => {
+test("manifest no longer asks for the notifications permission, which only Emergency used (#340)", async () => {
   const { readFile } = await import("node:fs/promises");
   const manifest = JSON.parse(await readFile(new URL("./manifest.json", import.meta.url), "utf8"));
-  assert.ok(manifest.permissions.includes("notifications"));
+  assert.ok(!manifest.permissions.includes("notifications"));
+  assert.doesNotMatch(manifest.description, /emergency/i);
 });
 
 test("both OceanMail profiles turn off Thunderbird's new-mail alert and sound", async () => {

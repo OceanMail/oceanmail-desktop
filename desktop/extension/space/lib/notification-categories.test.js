@@ -22,13 +22,9 @@ test("Grid status is on by default (UI-59)", () => {
   assert.equal(categoryAllows(undefined, "grid-status"), true);
 });
 
-test("every category except Emergency has its own preference key and a boolean default", () => {
+test("every category has its own preference key and a boolean default", () => {
   const keys = new Set();
   for (const c of NOTIFICATION_CATEGORIES) {
-    if (c.locked) {
-      assert.equal(c.prefKey, null);
-      continue;
-    }
     assert.match(c.prefKey, /^notify[A-Z]/);
     assert.ok(!keys.has(c.prefKey), `${c.prefKey} is unique`);
     keys.add(c.prefKey);
@@ -42,7 +38,7 @@ test("category ids are exactly DT-14's notice kinds", () => {
   // A kind renamed on one side only would count as "unknown, allowed" and
   // its setting would silently stop working.
   assert.deepEqual(NOTIFICATION_CATEGORIES.map((c) => c.id).sort(), Object.values(NOTICE_KINDS).sort());
-  assert.deepEqual(NOTIFICATION_CATEGORIES.map((c) => c.id).sort(), ["arrival", "emergency", "grid-status", "weather"]);
+  assert.deepEqual(NOTIFICATION_CATEGORIES.map((c) => c.id).sort(), ["arrival", "grid-status", "weather"]);
 });
 
 test("a category turned off blocks its kind and nothing else", () => {
@@ -52,10 +48,11 @@ test("a category turned off blocks its kind and nothing else", () => {
   assert.equal(categoryAllows(prefs, "weather"), true);
 });
 
-test("Emergency cannot be turned off, whatever is stored", () => {
-  assert.equal(categoryById("emergency").locked, true);
-  const prefs = mergeWithDefaults({ notifyEmergency: false, emergency: false });
-  assert.equal(categoryAllows(prefs, "emergency"), true);
+// #340: Desktop shows no Emergency notice, so it has no Emergency category.
+test("there is no Emergency category and no locked category", () => {
+  assert.equal(categoryById("emergency"), undefined);
+  assert.ok(NOTIFICATION_CATEGORIES.every((c) => !("locked" in c)));
+  assert.equal("notifyEmergency" in DEFAULT_NOTIFICATION_PREFERENCES, false);
 });
 
 test("an unknown kind is allowed, so settings never hide what the user did not choose", () => {

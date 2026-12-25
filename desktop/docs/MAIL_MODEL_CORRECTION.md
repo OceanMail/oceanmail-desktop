@@ -303,6 +303,15 @@ what follows (the 0.1 documents themselves are not rewritten).
   workflow (`views/emergency-view.js`), highest scheduling precedence, and
   the previously accepted quota/accountability/safety behavior. It remains
   the *only* user-originated thing that changes transport precedence.
+
+  > **Superseded (desktop #340, [Project ADR-030](https://github.com/OceanMail/oceanmail-project/blob/main/docs/decisions/ADR-030-oceanmail-emergency-separate-app.md)):**
+  > Emergency is no longer part of OceanMail Desktop; it becomes a separate
+  > app. The Emergency view (`views/emergency-view.js`), its Spaces-toolbar
+  > button and icons, its ordinary-mail fallback and the Emergency notice
+  > were removed. Desktop shows no Emergency notice: the alarm appears on
+  > the Station, a helm tablet or a connected NMEA device only. The
+  > `emergency` transport class in `models/sent-status-model.js` is still
+  > read from Station rows.
 - **Important** — new: ordinary message *metadata*, not a transport class.
   It may affect display, sorting/filtering, and later notification
   behavior, but it MUST NOT change RF scheduling order, Station transport
@@ -472,8 +481,9 @@ Inbox/Drafts/Sent and its own Available pseudo-folder/Sent-status fixtures.
 
 Replaced the fixed-color blue-circle SVGs with monochrome assets:
 
-- `icons/spaces-station-{light,dark}.svg`, `icons/spaces-emergency-{light,dark}.svg`
-  — used via `spaces.create()`'s `themeIcons` (the documented public
+- `icons/spaces-station-{light,dark}.svg` (and
+  `icons/spaces-emergency-{light,dark}.svg`, removed with the Emergency
+  space in desktop #340) — used via `spaces.create()`'s `themeIcons` (the documented public
   mechanism for Spaces-button light/dark variants; `defaultIcons` alone
   doesn't adapt to theme).
 - `icons/folder-available.svg` — set directly as the pseudo-row's `<img
@@ -517,7 +527,8 @@ Replaced the fixed-color blue-circle SVGs with monochrome assets:
 ## Top-level native Spaces toolbar after this pass
 
 Native, untouched: Mail, Address Book, Calendar, Tasks, Chat, Settings.
-OceanMail-added: Station, Emergency. No Available, no Outbox, no Sent —
+OceanMail-added: Station (Emergency was also here until desktop #340
+removed it, ADR-030). No Available, no Outbox, no Sent —
 those are account-scoped and live in the folder pane / native Sent folder
 as described above.
 

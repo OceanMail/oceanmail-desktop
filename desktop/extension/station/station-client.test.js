@@ -147,10 +147,11 @@ test("NotYetAvailable functions all reject without calling fetch", async () => {
     "authenticate",
     "availableManifest",
     "submitOutboundMessage",
-    "budgets",
-    "emergencySubmit"
+    "budgets"
   ];
 
+  // #340: Emergency left Desktop, and with it the Emergency submission.
+  assert.deepEqual(Object.keys(NotYetAvailable).sort(), [...capabilities].sort());
   for (const capability of capabilities) {
     await assert.rejects(
       () => NotYetAvailable[capability](),

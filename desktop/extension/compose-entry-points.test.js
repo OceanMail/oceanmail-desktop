@@ -1,13 +1,10 @@
-// #13 (M-11 / DT-07): an unimplemented Emergency path can never open a
-// send-capable compose window. The Emergency view's own tests
-// (space/views/emergency-view.test.js, #100) show that the view opens compose
-// only through its ordinary-mail fallback, labelled as ordinary mail. This
-// test closes the rest of the extension: it reads every product source file
-// and allows exactly one call that opens, sends or saves a message through
-// compose, the fallback's `browser.compose.beginNew` in emergency-view.js.
-// Any other way to open or send compose (another view, the background, or
-// the privileged Experiments through Thunderbird's compose service) fails
-// here and needs its own Emergency review.
+// #13 (M-11 / DT-07): no OceanMail page opens, sends or saves a message
+// through compose on its own. The one entry point there was, the Emergency
+// view's ordinary-mail fallback, left with the Emergency view (#340,
+// ADR-030). This test reads every product source file and allows no call
+// that opens, sends or saves a message through compose. A new one (in a
+// view, the background, or the privileged Experiments through
+// Thunderbird's compose service) fails here and needs its own review.
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -48,14 +45,14 @@ export function composeEntries(source) {
   return found;
 }
 
-test("the only compose entry point in the extension is the Emergency view's ordinary fallback", async () => {
+test("no product file opens, sends or saves a message through compose", async () => {
   const entries = [];
   for (const file of await productFiles(ROOT)) {
     for (const call of composeEntries(await readFile(file, "utf8"))) {
       entries.push(`${relative(ROOT, file).split(sep).join("/")}: ${call}`);
     }
   }
-  assert.deepEqual(entries, ["space/views/emergency-view.js: compose.beginNew"]);
+  assert.deepEqual(entries, []);
 });
 
 test("the scan finds the other ways to open or send compose", () => {

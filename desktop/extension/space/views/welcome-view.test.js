@@ -25,7 +25,8 @@ function mount(options) {
 test("welcome page names the three places and the safety limit", () => {
   const root = mount();
   const headings = all(root).filter((n) => n.tag === "h2").map((n) => n.textContent);
-  assert.deepEqual(headings, ["Mail", "Station", "Emergency"]);
+  assert.deepEqual(headings, ["Mail", "Station", "Safety"]);
+  assert.doesNotMatch(text(root), /Emergency/, "no Emergency button to point at (#340)");
   assert.match(text(root), /Welcome to OceanMail/);
   assert.match(text(root), /not distress equipment/);
 });

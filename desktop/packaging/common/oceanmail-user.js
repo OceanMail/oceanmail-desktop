@@ -33,10 +33,10 @@ user_pref("toolkit.telemetry.enabled", false);
 user_pref("mail.inappnotifications.enabled", false);
 // The (disabled) start page would otherwise point at thunderbird.net.
 user_pref("mailnews.start_page.url", "about:blank");
-// DT-14 (UI-57, UI-58): only Emergency interrupts. An ordinary arrival is
-// visible but quiet: the unread count, badge and tray icon stay, but
-// Thunderbird's new-mail alert pop-up and sound are off. OceanMail raises
-// its own system notification for an Emergency notice only.
+// DT-14 (UI-57, UI-58): an arrival is visible but quiet: the unread count,
+// badge and tray icon stay, but Thunderbird's new-mail alert pop-up and
+// sound are off. OceanMail raises no system notification of its own
+// (Desktop shows no Emergency notice, #340).
 user_pref("mail.biff.show_alert", false);
 user_pref("mail.biff.play_sound", false);
 // desktop #25: on macOS, Thunderbird's built-in "Mac OS X Address Book"

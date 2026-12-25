@@ -13,6 +13,12 @@
 // How emergency weather notices reach the user is owner question Q21
 // (station-ui-traceability.md). Until Q21 is answered a weather notice is
 // delivered quietly, like any other notice.
+//
+// A notice whose kind this module does not know, "emergency" included, is
+// kept quietly like any other. Nothing calls the notifier yet (the Station
+// has no notice feed). When Q21 is answered, the first caller that can
+// receive emergency weather must decide its path there, not let it fall
+// through to this quiet default (#340 review).
 
 import { categoryAllows } from "./notification-categories.js";
 

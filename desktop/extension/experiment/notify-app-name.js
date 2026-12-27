@@ -5,17 +5,22 @@
 // every notification carries the app name "Thunderbird". Notification
 // daemons that show the app name (dunst, mako, Xfce and others) then say
 // Thunderbird. ADR-018 rules out editing Mozilla's brand files, so this sets
-// libnotify's app name in OceanMail's own process instead, once at startup,
-// through js-ctypes:
+// libnotify's app name in OceanMail's own process instead, through
+// js-ctypes:
 //
-//   notify_is_initted() ? notify_set_app_name(NAME) : notify_init(NAME)
+//   notify_is_initted() ? notify_set_app_name(NAME) : leave it alone
 //
-// If Gecko has not initialised libnotify yet, notify_init(NAME) does it
-// first; libnotify ignores a later notify_init, so Gecko's own call then
-// leaves the name as it is. The library stays open for the life of the
-// process, so that state is not lost if Gecko has not loaded it yet.
-// Verified in CI by the #305 notification record (trial in #320: an alert
-// shown after notify_set_app_name reached the server with this app name).
+// It never calls notify_init (desktop #335). Gecko initialises libnotify
+// itself, at its first alert, and asks the notification server for its
+// capabilities only when it is the one that initialises it. If anyone else
+// initialises libnotify first, Gecko treats the server as missing, and
+// every alert falls back to Thunderbird's own window instead of a desktop
+// notification. CI showed exactly that when an AutoConfig file called
+// notify_init before Gecko: no alert reached the notification server.
+// So until Gecko has initialised libnotify this returns "not_initted", and
+// background.js asks again later. Verified in CI by the #305 notification
+// record (trial in #320: an alert shown after notify_set_app_name reached
+// the server with this app name).
 //
 // The hint desktop-entry=oceanmail-desktop is unchanged; the summary of
 // Thunderbird's own alerts is not (it is their text, not the app name).
@@ -25,10 +30,10 @@
 const APP_NAME = "OceanMail Desktop";
 const LIBNOTIFY = "libnotify.so.4";
 
-// Kept open for the life of the process (see above).
+// Opened once and reused by later calls.
 let libnotify = null;
 
-// set | initialized | not_linux | no_libnotify | init_failed | not_applied | failed
+// set | not_initted | not_linux | no_libnotify | not_applied | failed
 function applyNotificationAppName() {
   try {
     const os = Cc["@mozilla.org/xre/app-info;1"].getService(Ci.nsIXULRuntime).OS;
@@ -43,21 +48,14 @@ function applyNotificationAppName() {
     }
     const abi = ctypes.default_abi;
     const isInitted = libnotify.declare("notify_is_initted", abi, ctypes.bool);
-    const init = libnotify.declare("notify_init", abi, ctypes.bool, ctypes.char.ptr);
     const setName = libnotify.declare("notify_set_app_name", abi, ctypes.void_t, ctypes.char.ptr);
     const getName = libnotify.declare("notify_get_app_name", abi, ctypes.char.ptr);
 
-    let result;
-    if (isInitted()) {
-      setName(APP_NAME);
-      result = "set";
-    } else {
-      if (!init(APP_NAME)) return "init_failed";
-      result = "initialized";
-    }
+    if (!isInitted()) return "not_initted";
+    setName(APP_NAME);
     const now = getName();
     if (now.isNull() || now.readString() !== APP_NAME) return "not_applied";
-    return result;
+    return "set";
   } catch (err) {
     console.error("[OceanMail] could not set the notification app name:", err);
     return "failed";

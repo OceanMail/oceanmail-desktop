@@ -81,23 +81,28 @@ test("Gecko already initialised libnotify: the app name is set to OceanMail Desk
   assert.deepEqual(errors, []);
 });
 
-test("not initialised yet: notify_init with OceanMail's name, which Gecko's later notify_init keeps", async () => {
-  const ctypes = fakeCtypes();
-  const { api, log, state } = load({ ctypes });
-  assert.equal(await api.applyNotificationAppName(), "initialized");
-  assert.deepEqual(log.calls.slice(0, 2), [["notify_is_initted"], ["notify_init", "OceanMail Desktop"]]);
-  assert.equal(state.name, "OceanMail Desktop");
-  // What Gecko does next under libnotify's rules: its own notify_init is a no-op.
-  assert.equal(state.initted, true);
+// #335: initialising libnotify before Gecko does makes Gecko skip its
+// server-capability probe and treat desktop notifications as unavailable.
+test("not initialised yet: libnotify is left alone and the result says to ask again", async () => {
+  const { api, log, state, errors } = load();
+  assert.equal(await api.applyNotificationAppName(), "not_initted");
+  assert.deepEqual(log.calls, [["notify_is_initted"]]);
+  assert.equal(state.initted, false, "notify_init is never called");
+  assert.equal(state.name, null);
+  assert.deepEqual(errors, []);
 });
 
-test("the library stays open, so the name survives until Gecko loads libnotify", async () => {
-  const { api, log } = load();
-  await api.applyNotificationAppName();
-  assert.equal(log.closed, 0);
-  // A second call reuses the open library.
+test("asked again after Gecko initialised libnotify, it sets the name with the same open library", async () => {
+  const { api, log, state } = load();
+  assert.equal(await api.applyNotificationAppName(), "not_initted");
+  // Gecko's first alert: its own notify_init with the brand name.
+  state.initted = true;
+  state.name = "Thunderbird";
   assert.equal(await api.applyNotificationAppName(), "set");
+  assert.equal(state.name, "OceanMail Desktop");
+  assert.equal(log.closed, 0);
   assert.deepEqual(log.opened, ["libnotify.so.4"]);
+  assert.ok(!log.calls.some(([s]) => s === "notify_init"));
 });
 
 test("not Linux: nothing is loaded or called", async () => {
@@ -114,12 +119,6 @@ test("no libnotify on the system: does nothing and logs nothing", async () => {
   assert.deepEqual(errors, []);
 });
 
-test("a failed notify_init is reported, not retried with another name", async () => {
-  const { api, log } = load({ ctypes: fakeCtypes({ initFails: true }) });
-  assert.equal(await api.applyNotificationAppName(), "init_failed");
-  assert.equal(log.calls.filter(([s]) => s === "notify_set_app_name").length, 0);
-});
-
 test("a name that does not stick reads not_applied", async () => {
   const { api } = load({ ctypes: fakeCtypes({ initted: true, ignoreSetName: true }) });
   assert.equal(await api.applyNotificationAppName(), "not_applied");
@@ -129,4 +128,8 @@ test("a native failure is reported as failed and logged, never thrown", async ()
   const { api, errors } = load({ ctypes: fakeCtypes({ throwOnDeclare: true }) });
   assert.equal(await api.applyNotificationAppName(), "failed");
   assert.equal(errors.length, 1);
+});
+
+test("the Experiment never declares notify_init (#335)", () => {
+  assert.doesNotMatch(SOURCE, /declare\(\s*["']notify_init["']/);
 });

@@ -221,6 +221,34 @@ test("#320: initializeOceanMail sets the notification app name once", async () =
   assert.equal(calls.applyNotificationAppName, 1);
 });
 
+test("#335: while libnotify is not initialised yet, it asks again until the name is set", async () => {
+  installBrowserMock({ existingAccounts: [] });
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+  const answers = ["not_initted", "not_initted", "set"];
+  let asked = 0;
+  globalThis.browser.oceanmailNotifyAppName.applyNotificationAppName = async () => answers[asked++];
+  assert.equal(await mod.applyNotificationAppName({ retryMs: 1 }), "set");
+  assert.equal(asked, 3);
+  assert.equal(mod.NOTIFY_APP_NAME_RETRY_MS, 60_000);
+});
+
+test("#335: any other answer ends the asking at once, and maxTries bounds it", async () => {
+  installBrowserMock({ existingAccounts: [] });
+  const mod = await freshImport();
+  await mod.initializeOceanMail();
+  for (const answer of ["not_linux", "no_libnotify", "not_applied", "failed"]) {
+    let asked = 0;
+    globalThis.browser.oceanmailNotifyAppName.applyNotificationAppName = async () => { asked++; return answer; };
+    assert.equal(await mod.applyNotificationAppName({ retryMs: 1 }), answer);
+    assert.equal(asked, 1, answer);
+  }
+  let asked = 0;
+  globalThis.browser.oceanmailNotifyAppName.applyNotificationAppName = async () => { asked++; return "not_initted"; };
+  assert.equal(await mod.applyNotificationAppName({ retryMs: 1, maxTries: 4 }), "not_initted");
+  assert.equal(asked, 4);
+});
+
 test("#320: a failing or missing notification app name Experiment never stops startup", async () => {
   const { calls } = installBrowserMock({
     existingAccounts: [{ id: "acct-ship@station.test", name: "Ship", rootFolder: { id: "root-ship" } }]

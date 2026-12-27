@@ -63,4 +63,8 @@ name right, and F needs the owner to revisit ADR-018 together with signing
 
 Implemented in #303: the extension's `oceanmailDockIcon` Experiment
 (`experiment/dock-icon.js`) makes the call at startup, and the trial step is
-gone. The `macos` job's normal `oceanmail-dock.png` is the evidence.
+gone. The `macos` job's normal `oceanmail-dock.png` is the evidence. Until
+Desktop 0.9 (#330) that job runs only when "Desktop packages" is started by
+hand ("Run workflow"), not on pull requests or pushes (#341), so the crop
+comes from a run started by hand. The last run that produced it is run
+51257974473 (main ee7dae9, 2026-12-23), before that change.

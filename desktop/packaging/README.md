@@ -115,7 +115,10 @@ Profiles: Linux `~/.local/share/oceanmail-desktop/profile`, Windows
   and Launchpad. The `macos` CI job saves a full-resolution crop of the
   Dock, taken while OceanMail runs, as `oceanmail-dock.png` in the
   `screenshot-macos` artifact, so the icon can be checked by eye (desktop
-  #286).
+  #286). Until Desktop 0.9 (#330) that job runs only when "Desktop
+  packages" is started by hand ("Run workflow"), not on pull requests or
+  pushes (#341). The last run that produced the crop is run 51257974473
+  (main ee7dae9, 2026-12-23), before that change.
 - Gecko's folders, as observed in CI (macos-15): app data in
   `~/Library/OceanMail Desktop` (`Crash Reports/`, `Pending Pings/`), cache
   in `~/Library/Caches/OceanMail Desktop`; no `~/Library/Thunderbird`.
@@ -129,8 +132,8 @@ Profiles: Linux `~/.local/share/oceanmail-desktop/profile`, Windows
   which Thunderbird writes when it skips that directory. The first headless
   run didn't show lab-account provisioning in `prefs.js` within 75 s; on
   the GH #218 run it was there within 75 s, so the first run's miss was
-  timing, not a macOS difference. CI still waits up to 180 s and records
-  when it appears.
+  timing, not a macOS difference. The `macos` job, when started by hand,
+  still waits up to 180 s and records when it appears.
 - With the Contacts prompt gone, the screenshot showed Thunderbird's
   **System Integration** dialog ("Set as Default"), despite
   `mail.shell.checkDefaultClient` false: `messenger.js` also opens it until

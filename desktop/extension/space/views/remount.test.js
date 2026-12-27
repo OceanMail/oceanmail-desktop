@@ -14,7 +14,6 @@ import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { mountAvailableView } from "./available-view.js";
 import { mountDashboardView } from "./dashboard-view.js";
-import { mountEmergencyView } from "./emergency-view.js";
 import { mountNotificationSettingsView } from "./notification-settings-view.js";
 import { mountPreviewShell } from "./preview-shell.js";
 import { mountSentStatusView } from "./sent-status-view.js";
@@ -130,10 +129,6 @@ let kept = 0;
 
 test("Welcome", async () => {
   kept += await assertRemountClean("Welcome", (c, log) => mountWelcomeView(c, { closePage: () => log.push("closePage") }));
-});
-
-test("Emergency", async () => {
-  kept += await assertRemountClean("Emergency", (c) => mountEmergencyView(c));
 });
 
 test("Available", async () => {

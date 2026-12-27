@@ -9,14 +9,11 @@
 // merges by top-level key (see createPreferencesStore).
 //
 // Category ids are the notice kinds of DT-14's notice policy
-// (NOTICE_KINDS in lib/notice-policy.js: "emergency", "arrival",
-// "grid-status", "weather"; a test keeps the two lists equal). The
-// notifier asks `categoryAllows(prefs, notice.kind)` before it keeps a
-// non-Emergency notice, and drops the notice when its category is off.
-//
-// Emergency cannot be turned off. It is listed so the settings page says
-// so, but it has no preference key, and `categoryAllows` always lets an
-// Emergency notice through, whatever is stored.
+// (NOTICE_KINDS in lib/notice-policy.js: "arrival", "grid-status",
+// "weather"; a test keeps the two lists equal). The notifier asks
+// `categoryAllows(prefs, notice.kind)` before it keeps a notice, and drops
+// the notice when its category is off. Desktop has no Emergency category:
+// it shows no Emergency notice (#340, ADR-030).
 //
 // Weather notices: how emergency weather reaches the user is owner
 // question Q21. This setting only turns ordinary weather notices on or off
@@ -27,18 +24,9 @@
 
 export const NOTIFICATION_CATEGORIES = Object.freeze([
   Object.freeze({
-    id: "emergency",
-    label: "Emergency",
-    description: "Emergency notices from the Station. These are always on and may interrupt you.",
-    locked: true,
-    prefKey: null,
-    defaultOn: true
-  }),
-  Object.freeze({
     id: "grid-status",
     label: "Grid status",
     description: "When this Station's Grid contact starts, stops or goes stale.",
-    locked: false,
     prefKey: "notifyGridStatus",
     defaultOn: true
   }),
@@ -46,7 +34,6 @@ export const NOTIFICATION_CATEGORIES = Object.freeze([
     id: "arrival",
     label: "New mail",
     description: "New mail in Available or your Inbox.",
-    locked: false,
     prefKey: "notifyArrival",
     defaultOn: true
   }),
@@ -54,7 +41,6 @@ export const NOTIFICATION_CATEGORIES = Object.freeze([
     id: "weather",
     label: "Weather notices",
     description: "Ordinary weather notices received over the Grid.",
-    locked: false,
     prefKey: "notifyWeather",
     defaultOn: true
   })
@@ -63,7 +49,7 @@ export const NOTIFICATION_CATEGORIES = Object.freeze([
 /** The preference defaults for every category that can be turned off. */
 export const DEFAULT_NOTIFICATION_PREFERENCES = Object.freeze(
   Object.fromEntries(
-    NOTIFICATION_CATEGORIES.filter((c) => !c.locked).map((c) => [c.prefKey, c.defaultOn])
+    NOTIFICATION_CATEGORIES.map((c) => [c.prefKey, c.defaultOn])
   )
 );
 
@@ -81,7 +67,7 @@ export function categoryById(id) {
  */
 export function categoryAllows(prefs, kind) {
   const category = categoryById(kind);
-  if (!category || category.locked) {
+  if (!category) {
     return true;
   }
   const value = prefs ? prefs[category.prefKey] : undefined;

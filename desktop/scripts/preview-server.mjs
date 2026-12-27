@@ -6,8 +6,7 @@
 //   PORT=9000 npm run preview
 //
 // Outside Thunderbird there is no `browser` API: theme preferences stay in
-// memory, the native-compose button in Emergency does nothing, and the
-// status pill reads "not reported" and the Dashboard shows "Not paired".
+// memory, and the status pill reads "not reported" and the Dashboard shows "Not paired".
 // Thunderbird behaviour still needs a pass in the pinned
 // build (scripts/dev-launch.sh). Binds to loopback only; read-only; serves
 // nothing outside extension/.

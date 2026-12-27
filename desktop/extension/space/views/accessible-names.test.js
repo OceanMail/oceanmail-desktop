@@ -9,7 +9,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { mountAvailableView } from "./available-view.js";
 import { mountDashboardView } from "./dashboard-view.js";
-import { mountEmergencyView } from "./emergency-view.js";
 import { mountNotificationSettingsView } from "./notification-settings-view.js";
 import { mountPreviewShell } from "./preview-shell.js";
 import { mountSentStatusView } from "./sent-status-view.js";
@@ -121,15 +120,6 @@ test("Welcome", () => {
   const body = installDocument();
   mountWelcomeView(body, { closePage() {} });
   assertAccessible(body, "Welcome");
-});
-
-test("Emergency, before and after a situation is picked", () => {
-  const body = installDocument();
-  mountEmergencyView(body);
-  assertAccessible(body, "Emergency");
-  body.querySelectorAll("button")[0].click();
-  assert.equal(body.getElementById("emergency-draft-text")?.hidden, false, "a pick shows the draft");
-  assertAccessible(body, "Emergency (situation picked)");
 });
 
 test("Available, with rows and for an account with none", () => {

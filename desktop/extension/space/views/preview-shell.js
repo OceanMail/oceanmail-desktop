@@ -8,8 +8,8 @@
 // native Spaces toolbar as the only primary navigation, and this page does
 // not replace it: it is one page-local table of contents, reached from a
 // link on the Station page, laid out as a strip above the screen rather than
-// a rail beside it. Real product destinations (Mail, Station, Emergency)
-// still open from native chrome.
+// a rail beside it. Real product destinations (Mail, Station) still open
+// from native chrome.
 //
 // Screens come from two places:
 //   - BUILT_IN_SCREENS: views already in this repository, mounted the same
@@ -29,7 +29,6 @@
 import { mountAvailableView } from "./available-view.js";
 import { mountSentStatusView } from "./sent-status-view.js";
 import { mountDashboardView } from "./dashboard-view.js";
-import { mountEmergencyView } from "./emergency-view.js";
 import { mountWelcomeView } from "./welcome-view.js";
 import { mountNotificationSettingsView } from "./notification-settings-view.js";
 import { createPreferencesStore, createInMemoryStorageArea } from "../lib/preferences.js";
@@ -79,13 +78,6 @@ export const BUILT_IN_SCREENS = Object.freeze([
     title: "Sent status",
     source: "sample",
     mount: (container) => mountSentStatusView(container, SAMPLE_ACCOUNT)
-  },
-  {
-    id: "emergency",
-    group: "Emergency",
-    title: "Emergency draft",
-    source: "local",
-    mount: (container) => mountEmergencyView(container)
   },
   {
     id: "settings",

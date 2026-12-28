@@ -2,9 +2,11 @@
 //
 // Per Decision 0007 (native Thunderbird shell): this file does not drive a
 // full application shell with its own primary/secondary navigation.
-// Station and Emergency are opened by their own native Spaces-toolbar
-// buttons (background.js), which set `?page=<name>` on this same
-// index.html. Per Decision 0008 (account-scoped Mail views) and the
+// Station is opened by its own native Spaces-toolbar button
+// (background.js), which sets `?page=station` on this same index.html.
+// Emergency is not part of Desktop (ADR-030, #340); an old
+// `?page=emergency` URL falls through to the Station page like any
+// unknown page. Per Decision 0008 (account-scoped Mail views) and the
 // owner's final mail-model decision (no user-facing Outbox — Sent carries
 // delivery status instead): Available and Sent-status are not Spaces at
 // all — they are opened by experiment/mail-folders.js loading this same
@@ -38,7 +40,6 @@ import {
 import { mountAvailableView } from "./views/available-view.js";
 import { mountSentStatusView } from "./views/sent-status-view.js";
 import { mountDashboardView } from "./views/dashboard-view.js";
-import { mountEmergencyView } from "./views/emergency-view.js";
 import { mountWatchView } from "./views/watch-view.js";
 import { mountStationView } from "./views/station-view.js";
 import { mountWelcomeView } from "./views/welcome-view.js";
@@ -59,7 +60,6 @@ const PAGE_TITLES = {
   available: "Available",
   sent: "Sent status",
   station: "Station",
-  emergency: "Emergency",
   welcome: "Welcome",
   settings: "Notifications",
   "station-preview": "Station preview"
@@ -149,8 +149,6 @@ async function mountPage() {
     await mountSentStatusView(root, requireAccount(), { getClient: statusBarClient });
   } else if (page === "welcome") {
     mountWelcomeView(root, { closePage: closeThisTab });
-  } else if (page === "emergency") {
-    mountEmergencyView(root);
   } else if (page === "settings") {
     // Notification categories (DT-15). Page-local settings, not navigation.
     await mountNotificationSettingsView(root, preferences);

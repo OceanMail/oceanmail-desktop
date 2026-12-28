@@ -20,7 +20,7 @@
 //   no caller and are removed (#110).
 // - `NotYetAvailable`: OceanMail concepts the docs require (see
 //   docs/design/mail-transfer-and-retrieval.md,
-//   scheduling-budgets-and-priority.md, emergency-behavior.md) that the
+//   scheduling-budgets-and-priority.md) that the
 //   Station does not expose yet. They fail loudly instead of returning
 //   invented data, so the OceanMail Space can show "not available from
 //   Station yet" rather than fabricate state. See
@@ -88,6 +88,5 @@ export const NotYetAvailable = {
   authenticate: () => notYetAvailable("authenticated Station API access"),
   availableManifest: () => notYetAvailable("Available OMail / retrieval manifest"),
   submitOutboundMessage: () => notYetAvailable("OMail compose submission"),
-  budgets: () => notYetAvailable("send/receive budget state"),
-  emergencySubmit: () => notYetAvailable("Emergency OMail submission")
+  budgets: () => notYetAvailable("send/receive budget state")
 };

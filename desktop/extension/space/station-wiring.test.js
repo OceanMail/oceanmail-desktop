@@ -190,3 +190,13 @@ test("space.js wires the pairing card's onClient through createStationClientHand
   assert.match(wiring[1], /resetLinkPanels: \(\) => stationView\.resetLinkPanels\(\)/);
   assert.match(wiring[1], /refreshStatusPill/);
 });
+
+// #340: space.js runs as a page script, so its routing is checked in its
+// source. There is no Emergency page any more, and an old `?page=emergency`
+// URL takes the final branch, the Station page, like any unknown page.
+test("#340: space.js has no Emergency page, and an unknown page mounts the Station page", () => {
+  const source = readFileSync(new URL("./space.js", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /page\s*===\s*["']emergency["']/);
+  assert.doesNotMatch(source, /emergency-view/);
+  assert.match(source, /\}\s*else\s*\{\s*await mountStationPage\(root\);\s*\}\s*\}/);
+});

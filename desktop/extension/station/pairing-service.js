@@ -181,7 +181,7 @@ export function createPairingService({ storage, idb, permissions, trust, fetchIm
 
   // Remembers that this device waits for approval and until when, or (null)
   // that it no longer does. So a pairing that is gone at the next start can
-  // be told apart: refused, or not approved in time. Does nothing if another
+  // be told from a wrong credential. Does nothing if another
   // page has replaced or forgotten the pairing.
   function noteWaiting(expected, waitingUntilUnix) {
     return exclusive(async () => {

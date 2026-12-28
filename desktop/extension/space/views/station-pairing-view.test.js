@@ -668,10 +668,11 @@ test("#342 approved without the right to read its own permissions is not shown a
   assert.match(status(root).textContent, /^Paired and approved\./);
 });
 
-test("#342 refused, and not approved in time, each say what happened and allow a new pairing", async () => {
-  for (const [now, label, words] of [
-    [UNTIL - 1, "Not approved", /^A Station admin refused this computer or removed its pairing\./],
-    [UNTIL, "Not approved in time", /^Nobody approved this computer in time/]
+test("#342 a pairing the Station no longer accepts claims no proven cause, and allows a new one", async () => {
+  for (const [now, words] of [
+    [UNTIL - 1, / A Station admin refused or removed it\./],
+    // A passed deadline doesn't prove expiry.
+    [UNTIL, / Nobody approved it in time, or a Station admin refused or removed it\./]
   ]) {
     // Found while the card is open, and found at the next start.
     const open = await mountWaiting({ now });
@@ -680,7 +681,8 @@ test("#342 refused, and not approved in time, each say what happened and allow a
     const later = await mountWaiting({ now, station: { request: codeError("unauthorized") },
       record: { ...RECORD, waitingUntilUnix: UNTIL } });
     for (const { root } of [open, later]) {
-      assert.equal(badge(root).textContent, label);
+      assert.equal(badge(root).textContent, "No longer paired");
+      assert.match(status(root).textContent, /^The Station no longer accepts this computer's pairing\./);
       assert.match(status(root).textContent, words);
       assert.match(status(root).textContent, /Forget this Station, then pair again with a new code\./);
       assert.deepEqual(boxes(root), {});

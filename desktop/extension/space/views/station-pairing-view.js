@@ -7,7 +7,7 @@
 // admin's approval after (owner amendment 2026-12-23): a newly paired
 // computer can read nothing yet. The card shows that it waits, lets the user
 // choose the access to ask for, and lets them cancel. A pairing that is
-// refused, not approved in time or cancelled says which it was.
+// refused or removed says so, without claiming a cause the Station didn't give.
 //
 // Built with DOM nodes and textContent only (no HTML string templates), so
 // nothing the Station or the user supplies is ever parsed as markup.
@@ -218,15 +218,16 @@ export async function mountStationPairing(container, { service, onClient, defaul
       }
     }
 
-    // The Station no longer knows a computer that was waiting. It doesn't say
-    // why, so an approval deadline that has passed is the only sign of expiry.
+    // The Station no longer knows a computer that was waiting, and doesn't say
+    // why. A passed deadline doesn't prove expiry: an admin may have refused
+    // it, or approved and later revoked it, while Desktop was closed.
     function showGone() {
-      const expired = nowUnix() >= waitingUntil;
+      const why = nowUnix() >= waitingUntil
+        ? "Nobody approved it in time, or a Station admin refused or removed it."
+        : "A Station admin refused or removed it.";
       waitingBox.replaceChildren();
-      setBadge("warning", expired ? "Not approved in time" : "Not approved");
-      status.textContent = expired
-        ? `Nobody approved this computer in time, so the Station removed the pairing. ${PAIR_AGAIN}`
-        : `A Station admin refused this computer or removed its pairing. ${PAIR_AGAIN}`;
+      setBadge("warning", "No longer paired");
+      status.textContent = `The Station no longer accepts this computer's pairing. ${why} ${PAIR_AGAIN}`;
     }
 
     function showWaiting(request) {

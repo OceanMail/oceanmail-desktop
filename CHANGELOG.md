@@ -8,6 +8,7 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 
 ### Added
 
+- Test (#363): the pairing card's tests now cover the waiting card's 30 s looks. After a failed "Ask for this access" or "Cancel this pairing" a new look is scheduled and shows an approval found then. A Check permissions press while waiting leaves one look due, not two. A computer that never waited keeps the revoked text when refused. Tests only; no product change.
 - Station pairing CI (project #191): the `Desktop Station pairing integration` workflow also runs daily on `main`, against Station `main`, and writes the Station commit it tested to the run summary. It now also runs when a file its live step loads changes: the extension's manifest, background script and Station page (`space/**`), the profile preferences and `fetch-thunderbird.sh`. Before, a Station change that broke pairing showed only at the next Desktop change to the listed files (project #187). CI only.
 - Mail pane CI: `scripts/mail-pane-live.mjs` installs the extension in the pinned Thunderbird next to an account that isn't OceanMail's, with a throwaway Dovecot, and checks the folder rows, Available, the columns in Table view, the Sent banner, and what is left after the extension is turned off and on (#365).
 - Pairing card (#366): "Key fingerprint" shows this computer's own key, in the same form as the Station's approval page, so an admin can compare the two before approving. While the card waits, it says so.

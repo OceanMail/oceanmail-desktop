@@ -43,14 +43,14 @@ async function getJson(baseUrl, path) {
   let response;
   // The timeout covers the body too: a Station that sends its headers and
   // then stalls is "timeout", the same as one that never answers (#354).
+  // Thunderbird rejects such a body with AbortError, not with the signal's
+  // own TimeoutError, so the signal is asked, not only the error's name.
+  const signal = AbortSignal.timeout(STATION_REQUEST_TIMEOUT_MS);
   try {
-    response = await fetch(`${baseUrl}${path}`, {
-      method: "GET",
-      signal: AbortSignal.timeout(STATION_REQUEST_TIMEOUT_MS)
-    });
+    response = await fetch(`${baseUrl}${path}`, { method: "GET", signal });
     if (response.ok) return await response.json();
   } catch (err) {
-    if (err && err.name === "TimeoutError") {
+    if (err && (err.name === "TimeoutError" || (err.name === "AbortError" && signal.aborted))) {
       const timeout = new Error(`Station API ${path} did not respond within ${STATION_REQUEST_TIMEOUT_MS}ms`);
       timeout.code = "timeout";
       throw timeout;

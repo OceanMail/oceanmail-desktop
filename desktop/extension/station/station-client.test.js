@@ -145,6 +145,37 @@ test("Implemented.health gives the same timeout error when the body stalls after
   );
 });
 
+// Seen in Thunderbird 140.7.1 (review of #354): a body cut off by
+// AbortSignal.timeout() rejects with AbortError, not with TimeoutError.
+test("Implemented.health gives the timeout error when Thunderbird reports the stalled body as AbortError", async () => {
+  const realTimeout = AbortSignal.timeout;
+  AbortSignal.timeout = () => AbortSignal.abort(new DOMException("timed out", "TimeoutError"));
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => { throw new DOMException("The operation was aborted. ", "AbortError"); }
+  });
+  try {
+    await assert.rejects(() => Implemented.health("http://127.0.0.1:8080"), (err) => err.code === "timeout");
+  } finally {
+    AbortSignal.timeout = realTimeout;
+  }
+});
+
+// An AbortError while the request's own timeout has not fired is not a
+// timeout: it is rethrown as it came.
+test("Implemented.health rethrows an AbortError that its own timeout did not cause", async () => {
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => { throw new DOMException("aborted elsewhere", "AbortError"); }
+  });
+  await assert.rejects(
+    () => Implemented.health("http://127.0.0.1:8080"),
+    (err) => err.name === "AbortError" && err.code !== "timeout"
+  );
+});
+
 test("Implemented.health rethrows a body that is not JSON unchanged", async () => {
   globalThis.fetch = async () => ({
     ok: true,

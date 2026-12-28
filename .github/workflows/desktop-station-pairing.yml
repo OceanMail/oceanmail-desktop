@@ -17,6 +17,7 @@ on:
       - "desktop/scripts/station-trust-live.py"
       - "desktop/scripts/station-pairing-live.mjs"
       - "desktop/scripts/marionette-client.mjs"
+      - "desktop/scripts/live-desktop.mjs"
       - "desktop/extension/space/views/station-pairing-view.js"
       - ".github/workflows/desktop-station-pairing.yml"
   pull_request:
@@ -27,6 +28,7 @@ on:
       - "desktop/scripts/station-trust-live.py"
       - "desktop/scripts/station-pairing-live.mjs"
       - "desktop/scripts/marionette-client.mjs"
+      - "desktop/scripts/live-desktop.mjs"
       - "desktop/extension/space/views/station-pairing-view.js"
       - ".github/workflows/desktop-station-pairing.yml"
   workflow_dispatch:

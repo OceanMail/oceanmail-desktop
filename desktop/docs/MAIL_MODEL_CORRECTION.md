@@ -150,6 +150,10 @@ narrow fixes, all now applied:
    entirely (not just setting `visible:false`) before unregistering the
    global column, so a stock-Thunderbird uninstall/disable of OceanMail
    leaves no residue in any folder's saved layout.
+   (Since #365 these are `showAccountColumns()` and
+   `removeStatusColumnState()`. Each column is shown once per folder, so a
+   user can hide it, and a folder with no saved layout gets Thunderbird's
+   default columns first; before, Table view showed only OceanMail's.)
 3. **Important Stage 3 is now implemented**, not deferred. See "Important
    interoperability" below for the full mapping; in short: a new
    `compose_action` toolbar button ("Mark Important") in the compose
@@ -713,7 +717,7 @@ it.
   `priorityCol` (a real column already driven by a message's real priority
   — no custom code needed to compute it) is now made visible for each
   OceanMail account's real Sent AND Inbox folders
-  (`makeNativePriorityColumnVisibleForAccount`), reusing the same
+  (`showAccountColumns`), reusing the same
   `columnStates` mechanism as the "OceanMail Status" column. Unlike that
   column, `priorityCol` visibility is never reversed on cleanup — it is
   stock Thunderbird state predating this extension, not an OceanMail-owned
@@ -758,8 +762,7 @@ anywhere (Priority-model correction, above).
   correlate a specific Sent message with a specific queue-history entry —
   that doesn't exist to build against yet regardless of Desktop-side effort
   (`STATION_API_CONTRACT_GAPS.md`).
-- The native columns' visibility-forcing (`setSentColumnVisibility`,
-  `makeNativePriorityColumnVisibleForAccount`) only takes effect the next
+- The native columns' visibility-forcing (`showAccountColumns`) only takes effect the next
   time the user (re)selects the folder if it was already open when a sync
   pass ran — a minor UX rough edge, not fixed further this pass since it
   would need a deeper chrome hook into `about3Pane.js`'s own column-restore

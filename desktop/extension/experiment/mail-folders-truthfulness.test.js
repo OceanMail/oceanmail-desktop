@@ -59,3 +59,14 @@ test("sentStatusText's real-message branch returns exactly one fixed, honest str
   // the fingerprint of a reintroduced per-message/subject-derived status.
   assert.doesNotMatch(body, /return\s*`/, "no template-literal return — real status text must be a fixed string");
 });
+
+// Codex P2 on PR #368: a hidden "OceanMail Status" column stays hidden, so
+// the Sent banner must not say that the column is showing.
+test("the Sent banner does not say that the Status column is visible", () => {
+  const banner = source.match(/label\.textContent = isTableView\s*\?([\s\S]*?);\n/)?.[1];
+  assert.ok(banner, "the Sent banner's text was not found");
+  const table = banner.split("\n")[0];
+  assert.doesNotMatch(table, /is showing/);
+  assert.match(table, /unless you hid it/);
+  assert.match(table, /Sent details/, "names the way that works with the column hidden");
+});

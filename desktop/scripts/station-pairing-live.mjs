@@ -21,53 +21,20 @@
 // flag set, as a mouse click sets it, because the permission prompt needs it.
 
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
-import { once } from "node:events";
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
+import { execFileSync } from "node:child_process";
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
 
-import { connect } from "./marionette-client.mjs";
+import { freePort, installExtension, need, start, startThunderbird, stop } from "./live-desktop.mjs";
 
-const need = (name) => {
-  if (!process.env[name]) throw new Error(`Set ${name}`);
-  return resolve(process.env[name]);
-};
 const stationBinary = need("OCEANMAIL_STATION_BINARY");
 const pairingBinary = need("OCEANMAIL_DEVICE_PAIRING_BINARY");
 const thunderbird = need("OCEANMAIL_THUNDERBIRD_BIN");
-const desktop = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const extension = resolve(process.env.OCEANMAIL_EXTENSION_DIR || join(desktop, "extension"));
 // The card looks again every 30 s while it waits.
 const SEEN_MS = 45_000;
 const pass = (words) => console.log(`PASS ${words}`);
-
-async function freePort() {
-  const server = createServer().listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const { port } = server.address();
-  server.close();
-  return port;
-}
-
-function start(command, args, env) {
-  const child = spawn(command, args, { env: { PATH: process.env.PATH, ...env }, stdio: ["ignore", "pipe", "pipe"] });
-  let log = "";
-  child.stdout.on("data", (d) => { log += d; });
-  child.stderr.on("data", (d) => { log += d; });
-  child.log = () => log.slice(-4000);
-  return child;
-}
-
-async function stop(child) {
-  if (!child || child.exitCode !== null || child.signalCode !== null) return;
-  const gone = once(child, "exit");
-  child.kill("SIGTERM");
-  await Promise.race([gone, delay(10_000).then(() => child.kill("SIGKILL"))]);
-}
 
 // Runs in the page's own process, with chrome rights. One message is one act;
 // the reply is the visible text of the pairing card and of the page.
@@ -144,7 +111,7 @@ let client;
 try {
   await writeFile(join(root, "postqueue"), "#!/bin/sh\nexit 0\n");
   await chmod(join(root, "postqueue"), 0o700);
-  const [httpPort, tlsPort, marionettePort] = [await freePort(), await freePort(), await freePort()];
+  const [httpPort, tlsPort] = [await freePort(), await freePort()];
   station = start(stationBinary, [], {
     HOME: root,
     OCEANMAIL_BIND: `127.0.0.1:${httpPort}`,
@@ -154,17 +121,11 @@ try {
     OCEANMAIL_POSTQUEUE: join(root, "postqueue")
   });
 
-  const profile = join(root, "profile");
-  await mkdir(profile);
-  await writeFile(join(profile, "user.js"),
-    `${await readFile(join(desktop, "packaging/common/oceanmail-user.js"), "utf8")}\nuser_pref("marionette.port", ${marionettePort});\n`);
-  desktopApp = start(thunderbird, ["--headless", "--no-remote", "--profile", profile, "-marionette", "-remote-allow-system-access"],
-    { HOME: root, ...(process.env.LD_LIBRARY_PATH ? { LD_LIBRARY_PATH: process.env.LD_LIBRARY_PATH } : {}) });
-  client = await connect({ port: marionettePort, timeoutMs: 90_000 });
-  const session = await client.newSession();
-  await client.send("Addon:Install", { path: extension, temporary: true });
-  await client.setContext("chrome");
-  pass(`the extension installs in ${session.capabilities?.browserName ?? "Thunderbird"} ${session.capabilities?.browserVersion ?? ""}`);
+  desktopApp = await startThunderbird({ thunderbird, root });
+  let version;
+  ({ client, version } = await desktopApp.connect());
+  await installExtension(client);
+  pass(`the extension installs in ${version}`);
   await delay(3_000);
   await client.executeScript(OPEN_STATION);
 
@@ -250,11 +211,11 @@ try {
 
   await client.deleteSession().catch(() => {});
 } catch (err) {
-  console.error(`Thunderbird log:\n${desktopApp?.log()}\nStation log:\n${station?.log()}`);
+  console.error(`Thunderbird log:\n${desktopApp?.child.log()}\nStation log:\n${station?.log()}`);
   throw err;
 } finally {
   client?.close();
-  await stop(desktopApp);
+  await desktopApp?.stop();
   await stop(station);
   await rm(root, { recursive: true, force: true });
 }

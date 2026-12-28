@@ -42,11 +42,17 @@ function tileText(container, label) {
   return tile.children.slice(1).map((node) => node.textContent);
 }
 
+// #354: Watch's hidden heading, which names where the status bar puts focus.
+function isWatchHeading(node) {
+  return node?.tag === "h1" && node.className === "visually-hidden" && node.textContent === "Watch";
+}
+
 function isLoading(container) {
-  return container.children.length === 1 &&
-    container.children[0].tag === "p" &&
-    container.children[0].className === "placeholder-copy" &&
-    container.children[0].textContent === "Loading Watch view…";
+  return container.children.length === 2 &&
+    isWatchHeading(container.children[0]) &&
+    container.children[1].tag === "p" &&
+    container.children[1].className === "placeholder-copy" &&
+    container.children[1].textContent === "Loading Watch view…";
 }
 
 function forbidFetch() {
@@ -474,7 +480,9 @@ test("#105: the tiles are in order, each a label then its values", async () => {
 
   const view = container.children[0];
   assert.equal(view.tag, "div");
-  const labels = view.children.map((tile) => {
+  assert.ok(isWatchHeading(view.children[0]), "the view opens with its hidden heading (#354)");
+  const tiles = view.children.slice(1);
+  const labels = tiles.map((tile) => {
     assert.equal(tile.className, "watch-tile");
     assert.equal(tile.children[0].className, "watch-tile-label");
     // The label's own text; a demo tile's label goes on with a "Demo" badge.
@@ -490,7 +498,7 @@ test("#105: the tiles are in order, each a label then its values", async () => {
     "OChat"
   ]);
   assert.deepEqual(tileText(container, "Station"), ["Answering (paired)", "Link status read through this computer's pairing."]);
-  const availableLabel = view.children[5].children[0];
+  const availableLabel = tiles[5].children[0];
   const badge = availableLabel.children.find((node) => node.tag === "span");
   assert.equal(badge.className, "badge badge-fixture");
   assert.equal(badge.textContent, "Demo");
@@ -679,4 +687,30 @@ test("#104: re-pairing: a late read from the previous pairing never replaces the
   await settle();
   assert.match(allText(container), /Latest: new-pairing/);
   assert.doesNotMatch(allText(container), /old-pairing/);
+});
+
+// #354: in Watch mode the status bar's focus must land on something with a
+// name. focusDashboard() looks for the section's first h1 or h2.
+test("#354 the status bar's focus lands on Watch's hidden heading, loading or rendered", async () => {
+  const { focusDashboard } = await import("../lib/status-bar-nav.js");
+  forbidFetch();
+  const body = installDocument(Element);
+  const section = new Element("div");
+  section.id = "station-dashboard-section";
+  body.appendChild(section);
+
+  let release;
+  const client = fakeClient({ link: () => new Promise((resolve) => { release = resolve; }) });
+  const mounting = mountWatchView(section, () => true, { statusClient: client });
+  assert.ok(isLoading(section));
+  assert.equal(focusDashboard(document), true);
+  assert.ok(isWatchHeading(document.activeElement), "loading: focus on the hidden Watch heading");
+  assert.equal(document.activeElement.getAttribute("tabindex"), "-1");
+
+  release(LINK);
+  await mounting;
+  assert.ok(!isLoading(section));
+  assert.equal(focusDashboard(document), true);
+  assert.ok(isWatchHeading(document.activeElement), "rendered: focus on the hidden Watch heading");
+  assert.equal(section.hasAttribute("aria-label"), false, "the section needs no name of its own");
 });

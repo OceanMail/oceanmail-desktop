@@ -49,7 +49,7 @@ export async function mountWatchView(container, isCurrent = () => true, { status
   if (!client) {
     station = { state: "not_paired" };
   } else {
-    container.replaceChildren(el("p", "placeholder-copy", "Loading Watch view…"));
+    container.replaceChildren(watchHeading(), el("p", "placeholder-copy", "Loading Watch view…"));
     station = await readStation(client);
     if (!isCurrent()) {
       return;
@@ -168,6 +168,7 @@ export function renderWatch(station, { internetOnline, nowUnix }) {
 
   const view = el("div", "watch-view");
   view.setAttribute("data-station-state", station.state);
+  view.appendChild(watchHeading());
 
   view.appendChild(tile("Station", [value(stationTile.value), sub(stationTile.sub)]));
   view.appendChild(tile("Radio link", linkTile(station, nowUnix)));
@@ -262,6 +263,13 @@ function ago(unix, nowUnix) {
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
   return `${Math.floor(s / 86400)} d ago`;
+}
+
+// Watch shows no visible title, but the status bar moves focus to the
+// section's first h1 or h2 (space/lib/status-bar-nav.js). This hidden heading
+// gives that focus a name a screen reader can announce (#354).
+function watchHeading() {
+  return el("h1", "visually-hidden", "Watch");
 }
 
 function tile(label, body) {

@@ -41,27 +41,27 @@ const STATION_REQUEST_TIMEOUT_MS = 5000;
 
 async function getJson(baseUrl, path) {
   let response;
+  // The timeout covers the body too: a Station that sends its headers and
+  // then stalls is "timeout", the same as one that never answers (#354).
+  // Thunderbird rejects such a body with AbortError, not with the signal's
+  // own TimeoutError, so the signal is asked, not only the error's name.
+  const signal = AbortSignal.timeout(STATION_REQUEST_TIMEOUT_MS);
   try {
-    response = await fetch(`${baseUrl}${path}`, {
-      method: "GET",
-      signal: AbortSignal.timeout(STATION_REQUEST_TIMEOUT_MS)
-    });
+    response = await fetch(`${baseUrl}${path}`, { method: "GET", signal });
+    if (response.ok) return await response.json();
   } catch (err) {
-    if (err && err.name === "TimeoutError") {
+    if (err && (err.name === "TimeoutError" || (err.name === "AbortError" && signal.aborted))) {
       const timeout = new Error(`Station API ${path} did not respond within ${STATION_REQUEST_TIMEOUT_MS}ms`);
       timeout.code = "timeout";
       throw timeout;
     }
     throw err;
   }
-  if (!response.ok) {
-    // `status` lets the caller state the answer in words (401 is "refused
-    // this computer", not a Station fault) instead of showing this message.
-    const error = new Error(`Station API ${path} returned HTTP ${response.status}`);
-    error.status = response.status;
-    throw error;
-  }
-  return response.json();
+  // `status` lets the caller state the answer in words (401 is "refused
+  // this computer", not a Station fault) instead of showing this message.
+  const error = new Error(`Station API ${path} returned HTTP ${response.status}`);
+  error.status = response.status;
+  throw error;
 }
 
 // Development and lab only: the one unauthenticated loopback read, for the

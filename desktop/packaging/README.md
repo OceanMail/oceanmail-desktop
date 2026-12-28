@@ -117,7 +117,7 @@ Profiles: Linux `~/.local/share/oceanmail-desktop/profile`, Windows
   `screenshot-macos` artifact, so the icon can be checked by eye (desktop
   #286). Until Desktop 0.9 (#330) that job runs only when "Desktop
   packages" is started by hand ("Run workflow"), not on pull requests or
-  pushes (#341). The last run that produced the crop is run 51257974473
+  pushes (#341). The last main run that produced the crop is run 51257974473
   (main ee7dae9, 2026-12-23), before that change.
 - Gecko's folders, as observed in CI (macos-15): app data in
   `~/Library/OceanMail Desktop` (`Crash Reports/`, `Pending Pings/`), cache

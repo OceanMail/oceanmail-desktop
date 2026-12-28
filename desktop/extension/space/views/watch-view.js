@@ -23,6 +23,7 @@
 
 import { getAllFixtureAvailableRows } from "../fixtures/available-fixtures.js";
 import { readWithLastKnown, lastKnownNote } from "../lib/last-known.js";
+import { replaceKeepingHeadingFocus } from "../lib/status-bar-nav.js";
 
 // Recent link attempts shown in Watch. Small on purpose: Watch is a glance.
 export const WATCH_ATTEMPT_LIMIT = 5;
@@ -49,17 +50,19 @@ export async function mountWatchView(container, isCurrent = () => true, { status
   if (!client) {
     station = { state: "not_paired" };
   } else {
-    container.replaceChildren(watchHeading(), el("p", "placeholder-copy", "Loading Watch view…"));
+    replaceKeepingHeadingFocus(container, [watchHeading(), el("p", "placeholder-copy", "Loading Watch view…")]);
     station = await readStation(client);
     if (!isCurrent()) {
       return;
     }
   }
 
-  container.replaceChildren(renderWatch(station, {
+  // #369: focus on the loading heading (the status bar's target) moves to
+  // the finished view's hidden heading instead of being lost.
+  replaceKeepingHeadingFocus(container, [renderWatch(station, {
     internetOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
     nowUnix: Math.floor(Date.now() / 1000)
-  }));
+  })]);
 }
 
 // Reads link and recent attempts in parallel. Each read fails on its own;

@@ -714,3 +714,32 @@ test("#354 the status bar's focus lands on Watch's hidden heading, loading or re
   assert.ok(isWatchHeading(document.activeElement), "rendered: focus on the hidden Watch heading");
   assert.equal(section.hasAttribute("aria-label"), false, "the section needs no name of its own");
 });
+
+test("#369 focus on Watch's loading heading moves to the finished view's heading; other focus stays", async () => {
+  const { focusDashboard } = await import("../lib/status-bar-nav.js");
+  forbidFetch();
+  const body = installDocument(Element);
+  const section = new Element("div");
+  section.id = "station-dashboard-section";
+  body.appendChild(section);
+  let release;
+  const mounting = mountWatchView(section, () => true,
+    { statusClient: fakeClient({ link: () => new Promise((resolve) => { release = resolve; }) }) });
+  focusDashboard(document);
+  const loadingHeading = document.activeElement;
+  assert.ok(isWatchHeading(loadingHeading));
+
+  release(LINK);
+  await mounting;
+  assert.ok(!isLoading(section));
+  assert.notEqual(document.activeElement, loadingHeading);
+  assert.ok(isWatchHeading(document.activeElement));
+  assert.ok(section.contains(document.activeElement), "focus is on the heading now in the page");
+
+  // The next render, with focus somewhere else, leaves it there.
+  const elsewhere = new Element("button");
+  body.appendChild(elsewhere);
+  elsewhere.focus();
+  await mountWatchView(section, () => true, { statusClient: fakeClient() });
+  assert.equal(document.activeElement, elsewhere);
+});

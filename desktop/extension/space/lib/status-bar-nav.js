@@ -71,6 +71,27 @@ export function focusDashboard(doc) {
 }
 
 /**
+ * Replaces a view's content, and keeps focus on its heading (#369). When
+ * the status bar has put focus on the old content's first h1 or h2 (for
+ * example the "Loading…" state's heading), the finished render would
+ * remove that node and drop focus to the page. Then the new first h1 or h2
+ * takes focus. A render whose heading did not have focus moves nothing.
+ * @param {Element} container
+ * @param {Node[]} nodes - the new content
+ */
+export function replaceKeepingHeadingFocus(container, nodes) {
+  const old = container.querySelector("h1, h2");
+  const doc = globalThis.document;
+  const hadFocus = Boolean(old) && doc?.activeElement === old;
+  container.replaceChildren(...nodes);
+  if (!hadFocus) return;
+  const heading = container.querySelector("h1, h2");
+  if (!heading) return;
+  if (!heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1");
+  heading.focus();
+}
+
+/**
  * Handles activation of the status bar (click, Enter or Space on the button).
  * @param {object} opts
  * @param {string} opts.page - this page's ?page= value

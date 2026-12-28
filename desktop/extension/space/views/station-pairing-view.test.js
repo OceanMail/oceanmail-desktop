@@ -20,6 +20,9 @@ function rendered(node) {
   return [...textParts(node), ...all(node).flatMap((n) => [n.value ?? "", ...Object.values(n.attributes)])].join("\n");
 }
 function button(root, label) { return all(root).find((n) => n.tag === "button" && n.textContent === label); }
+function value(root, label) {
+  return all(root).find((n) => n.className === "field" && n.childNodes[0].textContent === label)?.childNodes[1].textContent;
+}
 function status(root) { return all(root).find((n) => n.className === "gap-note pairing-status"); }
 function badge(root) { return all(root).find((n) => n.className.startsWith("badge ")); }
 function inputs(root) {
@@ -296,6 +299,24 @@ test("a restored pairing shows the Station, this computer's label and a shortene
   assert.deepEqual(clients, [client]);
   assert.equal(service.count("pair"), 0);
   assert.equal(button(root, "Pair"), undefined);
+});
+
+test("#366 the card shows this computer's key fingerprint, and while waiting says who sees the same", async () => {
+  const keyFingerprint = Array(16).fill("ab12").join(" ");
+  const SAME = /The admin sees the same key fingerprint/;
+  const waiting = fakeClient(undefined, { accessRequest: async () => ({ requested: [], removedAtUnix: 1765600000 }) });
+  const asks = await mount(fakeService({ restore: async () => ({ record: RECORD, client: waiting, problem: null, keyFingerprint }) }),
+    { later: () => null });
+  assert.equal(value(asks.root, "Key fingerprint"), keyFingerprint);
+  assert.match(rendered(asks.root), SAME);
+
+  const approved = await mount(fakeService({ restore: async () => ({ record: RECORD, client: fakeClient(), problem: null, keyFingerprint }) }));
+  assert.equal(value(approved.root, "Key fingerprint"), keyFingerprint);
+  assert.doesNotMatch(rendered(approved.root), SAME);
+
+  // The key store was cleared: nothing to compare.
+  const none = await mount(fakeService({ restore: async () => ({ record: RECORD, client: null, problem: "missing_device_key" }) }));
+  assert.equal(value(none.root, "Key fingerprint"), "Not available");
 });
 
 test("the paired state never renders a token or private key material", async () => {

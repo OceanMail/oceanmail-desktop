@@ -122,7 +122,7 @@ if (process.env.OCEANMAIL_PAIRING_CHILD !== "1") {
 }
 
 // Child: the actual checks.
-const { createDeviceClient, generateDeviceKeyPair, pairDevice } =
+const { createDeviceClient, generateDeviceKeyPair, keyFingerprint, pairDevice } =
   await import("../extension/station/device-pairing.js");
 const root = process.env.OCEANMAIL_PAIRING_ROOT;
 const tlsPort = Number(process.env.OCEANMAIL_PAIRING_TLS_PORT);
@@ -175,6 +175,10 @@ try {
   await assert.rejects(pairDevice({ origin, code: firstCode.code, label: "Again", keyPair: await generateDeviceKeyPair() }),
     { code: "pairing_rejected" });
   pass("paired and waiting: every read refused as waiting_for_approval; code is single use");
+
+  const shown = JSON.parse(pairingConsole(root, "waiting"));
+  assert.equal(shown.find((d) => d.device_id === deviceId)?.key_fingerprint, await keyFingerprint(keyPair.publicKey));
+  pass("the admin's list shows the key fingerprint that this computer shows");
 
   const first = await client.accessRequest();
   assert.deepEqual([...first.requested], []);

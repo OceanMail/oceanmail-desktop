@@ -51,14 +51,19 @@ export function takePendingOpenDashboard(store, now) {
 }
 
 /**
- * Moves focus to the Dashboard section's heading on this page.
+ * Moves focus to the Dashboard section's heading on this page (in Watch mode,
+ * Watch's hidden heading), or to the section itself, named, if it has none.
  * @param {Document} doc
  * @returns {boolean} true if the section was found
  */
 export function focusDashboard(doc) {
   const section = doc.getElementById("station-dashboard-section");
   if (!section) return false;
-  const target = section.querySelector("h1, h2") || section;
+  const heading = section.querySelector("h1, h2");
+  const target = heading || section;
+  // Without a heading the section itself takes focus; give it a name so a
+  // screen reader announces where focus went (#354).
+  if (!heading && !section.hasAttribute("aria-label")) section.setAttribute("aria-label", "Dashboard");
   if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
   if (typeof target.scrollIntoView === "function") target.scrollIntoView({ block: "start" });
   target.focus();

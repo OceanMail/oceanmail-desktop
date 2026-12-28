@@ -231,6 +231,7 @@ test("stationTile: one label per state, and the last read time only for a recall
     not_paired: "Not paired",
     ok: "Answering (paired)",
     unauthorized: "Not authorized",
+    waiting_for_approval: "Waiting for approval",
     forbidden: "Not authorized",
     unreachable: "Not answering",
     error: "Station error",

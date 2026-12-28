@@ -106,6 +106,7 @@ const STATION_CASES = [
   ["unreachable", "Station: not answering", "down"],
   ["error", "Station: answered with an error", "down"],
   ["unauthorized", "Station: refused this computer (401)", "down"],
+  ["waiting_for_approval", "Station: waiting for an admin's approval", "none"],
   ["forbidden", "Station: missing a permission (403)", "down"],
   ["local", "Station: not read (local error)", "none"],
   ["not_found", "Station: does not offer this read (404)", "down"],

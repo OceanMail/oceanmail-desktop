@@ -98,7 +98,7 @@ async function settle(client, name, read) {
 // unreachable Station needs the network, a Station error needs the Station,
 // a read the Station does not offer needs a Station update, a rate limit
 // clears on its own, and a local error never reached the Station at all.
-const ERROR_RANK = Object.freeze(["unauthorized", "forbidden", "unreachable", "error", "not_found", "rate_limited", "local"]);
+const ERROR_RANK = Object.freeze(["unauthorized", "waiting_for_approval", "forbidden", "unreachable", "error", "not_found", "rate_limited", "local"]);
 
 // Device-client failure codes (station/device-pairing.js) to Watch states.
 // An error without a code (e.g. signing with a bad local key, or a bug)
@@ -109,6 +109,8 @@ export function errorKind(err) {
   switch (err && err.code) {
     case "unauthorized":
       return "unauthorized";
+    case "waiting_for_approval":
+      return "waiting_for_approval";
     case "forbidden":
       return "forbidden";
     case "not_found":
@@ -138,6 +140,10 @@ const STATION_TILE = Object.freeze({
   unauthorized: {
     value: "Not authorized",
     sub: "The Station refused this computer's credential (401). It may have been revoked; pair this computer again."
+  },
+  waiting_for_approval: {
+    value: "Waiting for approval",
+    sub: "This computer is paired. A Station admin must approve it before it can read anything."
   },
   forbidden: {
     value: "Not authorized",

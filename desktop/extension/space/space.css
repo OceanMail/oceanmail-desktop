@@ -843,7 +843,10 @@ table.data-table {
    ========================================================================== */
 
 .pairing-form input.is-mono { font-family: var(--font-mono); min-width: 360px; }
-.pairing-status:empty { display: none; }
+.pairing-status:empty, .pairing-request-status:empty { display: none; }
+.pairing-card .field-value { overflow-wrap: anywhere; }
+.pairing-access { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+.pairing-access label { display: flex; align-items: center; gap: 8px; }
 
 /* Development-only tools, collapsed by default. */
 .dev-details { margin-top: 24px; color: var(--text-muted); }

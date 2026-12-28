@@ -189,6 +189,7 @@ const NO_AUTH_MESSAGE =
 function errorText(err, notFound = "Station does not offer this read (404). It may need an update.") {
   switch (err && err.code) {
     case "unauthorized": return "Station refused the credential (401).";
+    case "waiting_for_approval": return "This computer waits for a Station admin's approval.";
     case "forbidden": return "This credential lacks the required Station permission (403).";
     case "not_found": return notFound;
     case "rate_limited": return "Station is busy; try again shortly (429).";

@@ -3,9 +3,11 @@
 // Inputs are exactly what ADR-013 and Station docs/DEVICE_PAIRING.md give a
 // crew member: the Station's address on the boat network, the one-time
 // pairing code and the CA fingerprint the Station shows together, plus a
-// name for this computer that the admin will see. A newly paired computer
-// has no permissions until an admin grants them on the Station; this card
-// says so instead of implying access.
+// name for this computer that the admin will see. Pairing comes first and the
+// admin's approval after (owner amendment 2026-12-23): a newly paired
+// computer can read nothing yet. The card shows that it waits, lets the user
+// choose the access to ask for, and lets them cancel. A pairing that is
+// refused or removed says so, without claiming a cause the Station didn't give.
 //
 // Built with DOM nodes and textContent only (no HTML string templates), so
 // nothing the Station or the user supplies is ever parsed as markup.
@@ -24,6 +26,8 @@ const ERROR_TEXT = {
   already_paired: "This profile was paired with a Station in another window. Reload this page to see it.",
   pairing_rejected: "The Station refused the code. Codes are single use and expire after 5 minutes; ask for a new one.",
   invalid_request: "The Station refused the request as invalid.",
+  too_many_waiting: "The Station has too many computers waiting for approval. Ask a Station admin to approve or refuse them, then try the same code again.",
+  waiting_for_approval: "This computer is paired and waits for a Station admin's approval.",
   rate_limited: "Too many attempts. Wait a few minutes and ask for a new code.",
   unauthorized: "The Station did not accept this computer's key. It may have been revoked; pair again.",
   forbidden: "This computer is paired but has no permission for that yet. An admin grants permissions on the Station.",
@@ -31,6 +35,16 @@ const ERROR_TEXT = {
   invalid_context: "The Station's answer failed validation; nothing was shown.",
   unavailable: "The Station is unavailable."
 };
+
+// The access this card can ask for, in plain words. Station administration is
+// not offered: only an admin gives it.
+const ACCESS = [
+  ["auth_context_read", "Read this computer's own permissions"],
+  ["station_status_read", "See the Station's status: link, radio and queue"],
+  ["outbound_evidence_read", "See the Station's record of all outgoing mail"]
+];
+const WAITING_POLL_MS = 30_000;
+const PAIR_AGAIN = "Forget this Station, then pair again with a new code.";
 
 const PROBLEM_TEXT = {
   missing_device_key: "This computer's device key is missing, so it cannot sign in. Forget this Station and pair again.",
@@ -69,9 +83,11 @@ function shortFingerprint(hex) {
 // `service` is a pairing service (station/pairing-service.js). `onClient` is
 // called with the authenticated client after pairing or restore, and with
 // null after forgetting, so the Station page panels can use it.
+// `later(fn, ms)` schedules the next look at a waiting request.
 // Returns { pairingChanged }: the page calls it when the stored pairing
 // changed, and the card then follows a change made in another tab (#328).
-export async function mountStationPairing(container, { service, onClient, defaultLabel = "OceanMail Desktop" }) {
+export async function mountStationPairing(container, { service, onClient, defaultLabel = "OceanMail Desktop",
+  later = (fn, ms) => setTimeout(fn, ms), nowUnix = () => Math.floor(Date.now() / 1000) }) {
   // #297: the card replaces an earlier mount's card in this container, and
   // that mount's buttons do nothing any more.
   const isLive = claimContainer(container);
@@ -94,10 +110,14 @@ export async function mountStationPairing(container, { service, onClient, defaul
     card.replaceChildren();
     const { record, client, problem } = state;
     shown = record;
+    const badge = el("span", { className: `badge ${client ? "badge-success" : "badge-warning"}`,
+      text: client ? "Paired" : "Needs attention" });
+    function setBadge(tone, words) {
+      badge.className = `badge badge-${tone}`;
+      badge.textContent = words;
+    }
     card.appendChild(el("div", { className: "card-title-row" }, [
-      el("h2", { text: "Station pairing" }),
-      el("span", { className: `badge ${client ? "badge-success" : "badge-warning"}`,
-        text: client ? "Paired" : "Needs attention" })
+      el("h2", { text: "Station pairing" }), badge
     ]));
     const grid = el("div", { className: "field-grid" });
     for (const [label, value] of [["Station", record.stationId], ["Address", record.origin],
@@ -112,6 +132,8 @@ export async function mountStationPairing(container, { service, onClient, defaul
     card.appendChild(grid);
     const status = el("p", { className: "gap-note pairing-status" });
     card.appendChild(status);
+    const waitingBox = el("div", { className: "pairing-waiting" });
+    card.appendChild(waitingBox);
     const actions = el("div", { className: "station-check" });
     const checkBtn = el("button", { className: "btn", text: "Check permissions", attrs: { type: "button" } });
     const forgetBtn = el("button", { className: "btn", text: "Forget this Station", attrs: { type: "button" } });
@@ -125,18 +147,166 @@ export async function mountStationPairing(container, { service, onClient, defaul
       checkBtn.disabled = true;
     }
 
-    async function check() {
-      status.textContent = "Checking with the Station…";
+    // When the Station gives up waiting for an approval; null when this
+    // computer is not known to be waiting.
+    let waitingUntil = record.waitingUntilUnix ?? null;
+    let checks = 0;
+    const isShown = () => isLive() && shown === record;
+
+    function noteWaiting(untilUnix) {
+      waitingUntil = untilUnix;
+      // Only the wording after a restart depends on this, so a failed write
+      // changes nothing the user has to act on.
+      service.noteWaiting({ origin: record.origin, deviceId: record.deviceId }, untilUnix).catch(() => {});
+    }
+
+    // A quiet check is the card's own, every 30 s while it waits. It never
+    // redraws an unchanged request, so half-made choices stay.
+    async function check({ quiet = false } = {}) {
+      const mine = ++checks;
+      const current = () => isShown() && mine === checks;
+      if (!quiet) status.textContent = "Checking with the Station…";
+      let request;
+      try {
+        request = await client.accessRequest();
+      } catch (err) {
+        if (!current()) return;
+        if (err && err.code === "unauthorized" && waitingUntil !== null) showGone();
+        else {
+          if (!quiet) status.textContent = pairingErrorText(err);
+          if (waitingUntil !== null) pollLater();
+        }
+        return;
+      }
+      if (!current()) return;
+      if (request) {
+        if (!quiet || !waitingBox.childNodes.length) showWaiting(request);
+        pollLater();
+        return;
+      }
+      await showApproved(current);
+    }
+
+    function pollLater() {
+      const mine = checks;
+      const timer = later(() => {
+        if (isShown() && mine === checks) check({ quiet: true });
+      }, WAITING_POLL_MS);
+      timer?.unref?.();
+    }
+
+    async function showApproved(current) {
+      waitingBox.replaceChildren();
+      setBadge("success", "Paired");
+      if (waitingUntil !== null) {
+        noteWaiting(null);
+        // Approved just now: read the page's Station parts again.
+        onClient(null);
+        onClient(client);
+      }
       try {
         const context = await client.context();
+        if (!current()) return;
         status.textContent = context.permissions.length === 0
           ? "Paired. This computer has no permissions yet; a Station admin grants them."
           : `Paired. Permissions granted by the Station: ${context.permissions.join(", ")}.`;
       } catch (err) {
-        status.textContent = pairingErrorText(err);
+        if (!current()) return;
+        status.textContent = err && err.code === "forbidden"
+          ? "Paired and approved. This computer has no permission to read its own list of permissions; a Station admin can grant it."
+          : pairingErrorText(err);
       }
     }
-    checkBtn.addEventListener("click", whileLive(isLive, check));
+
+    // The Station no longer knows a computer that was waiting, and doesn't say
+    // why. A passed deadline doesn't prove expiry: an admin may have refused
+    // it, or approved and later revoked it, while Desktop was closed.
+    function showGone() {
+      const why = nowUnix() >= waitingUntil
+        ? "Nobody approved it in time, or a Station admin refused or removed it."
+        : "A Station admin refused or removed it.";
+      waitingBox.replaceChildren();
+      setBadge("warning", "No longer paired");
+      status.textContent = `The Station no longer accepts this computer's pairing. ${why} ${PAIR_AGAIN}`;
+    }
+
+    function showWaiting(request) {
+      if (waitingUntil !== request.removedAtUnix) noteWaiting(request.removedAtUnix);
+      setBadge("warning", "Waiting for approval");
+      const asked = request.requested;
+      status.textContent = asked.length === 0
+        ? "Paired. Choose the access this computer needs and ask for it. A Station admin then approves it."
+        : "Waiting for a Station admin to approve this computer. The admin decides what it gets.";
+      const boxes = ACCESS.map(([permission, words]) => {
+        const box = el("input", { attrs: { type: "checkbox", value: permission } });
+        box.checked = asked.includes(permission);
+        return { permission, box, label: el("label", {}, [box, document.createTextNode(` ${words}`)]) };
+      });
+      const askBtn = el("button", { className: "btn btn-primary",
+        text: asked.length === 0 ? "Ask for this access" : "Change the request", attrs: { type: "button" } });
+      const cancelBtn = el("button", { className: "btn", text: "Cancel this pairing", attrs: { type: "button" } });
+      const note = el("p", { className: "gap-note pairing-request-status" });
+      waitingBox.replaceChildren(
+        el("div", { className: "pairing-access", attrs: { role: "group", "aria-label": "Access to ask for" } },
+          boxes.map((b) => b.label)),
+        el("div", { className: "station-check" }, [askBtn, cancelBtn]),
+        note,
+        el("p", { className: "gap-note",
+          text: `If nobody approves it by ${new Date(request.removedAtUnix * 1000).toLocaleString()}, the Station removes this pairing. Mail accounts sign in separately after the approval.` })
+      );
+      const lock = (locked) => { askBtn.disabled = locked; cancelBtn.disabled = locked; };
+
+      // `act` calls the Station. A computer that no longer waits is checked
+      // again, which shows whether it was approved or removed.
+      async function answer(act, failed) {
+        lock(true);
+        checks += 1;
+        const mine = checks;
+        try {
+          if (await act() === false) await check();
+        } catch (err) {
+          if (!isShown()) return;
+          if (err && err.code === "unauthorized") { await check(); return; }
+          note.textContent = `${failed} ${pairingErrorText(err)}`;
+          if (mine === checks) pollLater();
+        } finally {
+          lock(false);
+        }
+      }
+
+      askBtn.addEventListener("click", whileLive(isLive, () => answer(async () => {
+        const next = await client.requestAccess(boxes.filter((b) => b.box.checked).map((b) => b.permission));
+        if (!next) return false;
+        if (!isShown()) return true;
+        showWaiting(next);
+        pollLater();
+        return true;
+      }, "The request was not sent.")));
+
+      cancelBtn.addEventListener("click", whileLive(isLive, () => answer(async () => {
+        busy += 1;
+        try {
+          if (!await client.withdrawPairing()) return false;
+          try {
+            await service.forget({ origin: record.origin, deviceId: record.deviceId });
+          } catch {
+            if (!isShown()) return true;
+            waitingBox.replaceChildren();
+            setBadge("warning", "Cancelled");
+            status.textContent = "The pairing is cancelled on the Station, but this computer could not remove its certificate or permission. Press Forget this Station to try again.";
+            return true;
+          }
+        } finally {
+          done();
+        }
+        if (!isShown()) return true;
+        onClient(null);
+        showForm("You cancelled this pairing. To pair again, get a new code from the Station.");
+        return true;
+      }, "The pairing was not cancelled.")));
+    }
+
+    checkBtn.addEventListener("click", whileLive(isLive, () => check()));
     forgetBtn.addEventListener("click", whileLive(isLive, async () => {
       forgetBtn.disabled = true;
       busy += 1;
@@ -170,7 +340,7 @@ export async function mountStationPairing(container, { service, onClient, defaul
       el("span", { className: "badge badge-neutral", text: "Not paired" })
     ]));
     card.appendChild(el("p", { className: "placeholder-copy",
-      text: "Ask someone with Station admin rights to start pairing. The Station shows a one-time code and a certificate fingerprint, valid for 5 minutes. Enter both here with the Station's address on the boat network. A newly paired computer can do nothing until an admin grants it permissions." }));
+      text: "Start pairing at the Station. It shows a one-time code, valid for 5 minutes, and a certificate fingerprint. Enter both here with the Station's address on the boat network. Then choose the access this computer needs. It can read nothing until a Station admin approves it." }));
     const address = el("input", { attrs: { type: "text", placeholder: "192.168.4.1:8443", autocomplete: "off" } });
     const code = el("input", { attrs: { type: "text", placeholder: "XXXXX-XXXXX", autocomplete: "off", spellcheck: "false" } });
     const fingerprint = el("input", { className: "is-mono", attrs: { type: "text", placeholder: "64 hex characters", autocomplete: "off", spellcheck: "false" } });

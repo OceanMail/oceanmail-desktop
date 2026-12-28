@@ -36,7 +36,7 @@ export function isUnreachable(error) {
 }
 
 export function isRefusal(error) {
-  return Boolean(error) && (error.code === "unauthorized" || error.code === "forbidden");
+  return Boolean(error) && ["unauthorized", "waiting_for_approval", "forbidden"].includes(error.code);
 }
 
 /**

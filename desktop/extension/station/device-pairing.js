@@ -2,9 +2,9 @@
 // (project ADR-013, accepted; Station docs/DEVICE_PAIRING.md).
 //
 // Flow, as the Station implements it:
-//   1. An admin starts pairing on the Station, which shows a one-time code
+//   1. Someone starts pairing at the Station, which shows a one-time code
 //      (XXXXX-XXXXX, 5 minutes, single use) and the SHA-256 of the Station
-//      CA certificate.
+//      CA certificate. The code carries no permissions.
 //   2. This device trusts that CA in the OceanMail profile only (see
 //      experiment/station-trust.js), generates an Ed25519 key pair whose
 //      private key never leaves the device, and POSTs the public key and
@@ -14,9 +14,13 @@
 //      device_id || "\0" || challenge, and exchanges it for a 1-hour bearer
 //      token held only in memory here.
 //
-// A newly paired device has no permissions until an admin grants them; the
-// Station enforces that. Nothing here is authorization: client-side checks
-// only validate what the Station returns.
+//   4. A new device waits for an admin's approval (ADR-013 owner amendment
+//      2026-12-23). Until then it can only read, change or withdraw its own
+//      access request (/api/v1/pairing/request); the Station answers every
+//      other read with 401. The admin sets what it may do.
+//
+// The Station enforces all of that. Nothing here is authorization:
+// client-side checks only validate what the Station returns.
 
 import {
   ACCOUNT_SENT_MAX, parseAccountSent, parseAttempts, parseEvidenceTrail, parseLinkSummary, parseOutboundQueueSummary
@@ -33,6 +37,12 @@ const HEX64 = /^[0-9a-f]{64}$/;
 
 export const KNOWN_STATION_PERMISSIONS = Object.freeze([
   "auth_context_read", "station_status_read", "outbound_evidence_read", "station_admin"
+]);
+
+// What this app offers to ask for. Station administration is left out: only
+// an admin gives it, unasked.
+export const REQUESTABLE_PERMISSIONS = Object.freeze([
+  "auth_context_read", "station_status_read", "outbound_evidence_read"
 ]);
 
 export function failure(code) {
@@ -172,6 +182,10 @@ export async function pairDevice({ origin, code, label, keyPair, fetchImpl = glo
   });
   if (response.status === 403) throw failure("pairing_rejected");
   if (response.status === 400) throw failure("invalid_request");
+  // The code stays usable: the Station has too many devices waiting.
+  if (response.status === 429 && response.value?.error === "too_many_waiting_devices") {
+    throw failure("too_many_waiting");
+  }
   if (response.status !== 201) throw statusFailure(response.status);
   const value = response.value;
   if (!value || !ID.test(value.device_id ?? "") || !ID.test(value.station_id ?? "")) {
@@ -181,6 +195,18 @@ export async function pairDevice({ origin, code, label, keyPair, fetchImpl = glo
     deviceId: value.device_id,
     stationId: value.station_id,
     permissions: parsePermissions(value.permissions)
+  });
+}
+
+// The Station's answer about this device's own access request.
+function parseAccessRequest(value, expected) {
+  if (!value || typeof value !== "object" || value.state !== "waiting_for_approval" ||
+      value.device_id !== expected.deviceId || !Number.isSafeInteger(value.removed_at_unix)) {
+    throw failure("invalid_response");
+  }
+  return Object.freeze({
+    requested: parsePermissions(value.requested_permissions),
+    removedAtUnix: value.removed_at_unix
   });
 }
 
@@ -262,11 +288,35 @@ export function createDeviceClient({ origin, stationId, deviceId, privateKey,
       const response = await request(fetchImpl, origin, path, { token: await currentToken() });
       // A Station restart drops all tokens; re-prove possession once.
       if (response.status === 401 && attempt === 0) { token = null; continue; }
+      // The Station has just taken this device's key and still refuses the
+      // read: the device waits for an admin's approval. A removed or revoked
+      // device fails in currentToken() instead, as "unauthorized".
+      if (response.status === 401) throw failure("waiting_for_approval");
       if (!response.ok) throw statusFailure(response.status);
       if (response.value === null) throw failure("invalid_response");
       return response.value;
     }
     throw failure("unauthorized");
+  }
+
+  // This device's own access request. Returns null once the device no longer
+  // waits, which means approved: a refused, withdrawn or expired device can't
+  // log in, so it fails in currentToken() as "unauthorized".
+  async function ownRequest(method, body) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const response = await request(fetchImpl, origin, "/api/v1/pairing/request",
+        { method, body, token: await currentToken() });
+      if (response.status === 401 && attempt === 0) { token = null; continue; }
+      if (response.status === 401) return null;
+      if (!response.ok) throw statusFailure(response.status);
+      return response.value ?? {};
+    }
+    return null;
+  }
+
+  async function readRequest(method, body) {
+    const value = await ownRequest(method, body);
+    return value === null ? null : parseAccessRequest(value, expected);
   }
 
   async function readStatus(path, parse) {
@@ -276,6 +326,23 @@ export function createDeviceClient({ origin, stationId, deviceId, privateKey,
 
   return Object.freeze({
     context: async () => parseDeviceContext(await authedGet("/api/v1/auth/context"), expected),
+    // While this device waits for approval: { requested, removedAtUnix }.
+    // Null once it is approved.
+    accessRequest: () => readRequest("GET"),
+    // Names or changes the access to ask for. It grants nothing by itself.
+    requestAccess: (permissions) => {
+      if (!Array.isArray(permissions) || !permissions.every((p) => REQUESTABLE_PERMISSIONS.includes(p))) {
+        return Promise.reject(failure("invalid_argument"));
+      }
+      return readRequest("PUT", { permissions });
+    },
+    // Withdraws a waiting pairing: the Station removes this device. False
+    // when it is approved already, and then nothing changed.
+    withdrawPairing: async () => {
+      if (await ownRequest("DELETE") === null) return false;
+      token = null;
+      return true;
+    },
     // Needs station_status_read.
     link: () => readStatus("/api/v1/link", parseLinkSummary),
     // Needs station_status_read. Queued, not sent: no delivery claim.
@@ -335,7 +402,8 @@ export function parseStoredPairing(value) {
         !validDeviceLabel(value.label) || !Number.isSafeInteger(value.pairedAtUnix) ||
         (value.caPreviousTrust !== undefined &&
           !(Number.isInteger(value.caPreviousTrust) && value.caPreviousTrust >= 0 && value.caPreviousTrust <= 3)) ||
-        (value.caPreexisting !== undefined && value.caPreexisting !== true)) {
+        (value.caPreexisting !== undefined && value.caPreexisting !== true) ||
+        (value.waitingUntilUnix !== undefined && !Number.isSafeInteger(value.waitingUntilUnix))) {
       return null;
     }
     return Object.freeze({
@@ -344,7 +412,9 @@ export function parseStoredPairing(value) {
       stationId: value.stationId, deviceId: value.deviceId, caSha256: value.caSha256,
       label: value.label, pairedAtUnix: value.pairedAtUnix,
       ...(value.caPreviousTrust !== undefined ? { caPreviousTrust: value.caPreviousTrust } : {}),
-      ...(value.caPreexisting === true ? { caPreexisting: true } : {})
+      ...(value.caPreexisting === true ? { caPreexisting: true } : {}),
+      // Set while the device waits for approval: when the Station gives up.
+      ...(value.waitingUntilUnix !== undefined ? { waitingUntilUnix: value.waitingUntilUnix } : {})
     });
   } catch {
     return null;

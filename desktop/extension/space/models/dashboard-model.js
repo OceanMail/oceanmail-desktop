@@ -44,6 +44,8 @@
  * others are read problems and match the Watch view's states
  * (views/watch-view.js errorKind, from the device-client error code):
  *  - "unauthorized" (401): the Station refused this computer's credential;
+ *  - "waiting_for_approval" (401 right after a good login): this computer is
+ *    paired, and a Station admin has not approved it yet;
  *  - "forbidden" (403): the credential lacks the Station permission this
  *    read needs;
  *  - "unreachable" (connection_failed): the Station did not answer;
@@ -58,6 +60,7 @@ export const STATION_STATES = Object.freeze([
   "not_paired",
   "ok",
   "unauthorized",
+  "waiting_for_approval",
   "forbidden",
   "unreachable",
   "error",
@@ -159,6 +162,13 @@ export function computeWarnings({ stationConnectivity }) {
         {
           severity: "info",
           message: "This computer is not paired with the Station, so the Dashboard reads nothing from it. Pair it on this page."
+        }
+      ];
+    case "waiting_for_approval":
+      return [
+        {
+          severity: "info",
+          message: "This computer waits for a Station admin's approval. Until then the Dashboard reads nothing from the Station."
         }
       ];
     case "unauthorized":

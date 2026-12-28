@@ -179,6 +179,19 @@ export function createPairingService({ storage, idb, permissions, trust, fetchIm
     return { record, client: clientFor(record, keyPair), problem: null };
   }
 
+  // Remembers that this device waits for approval and until when, or (null)
+  // that it no longer does. So a pairing that is gone at the next start can
+  // be told apart: refused, or not approved in time. Does nothing if another
+  // page has replaced or forgotten the pairing.
+  function noteWaiting(expected, waitingUntilUnix) {
+    return exclusive(async () => {
+      const { waitingUntilUnix: before, ...record } = await loadPairing(storage) ?? {};
+      if (record.origin !== expected.origin || record.deviceId !== expected.deviceId ||
+          (before ?? null) === waitingUntilUnix) return;
+      await savePairing(storage, waitingUntilUnix === null ? record : { ...record, waitingUntilUnix });
+    });
+  }
+
   // Forgets the Station on this computer only. The Station keeps the device
   // record until an admin revokes it there.
   // `expected` is the pairing the caller shows ({ origin, deviceId }). If
@@ -207,5 +220,5 @@ export function createPairingService({ storage, idb, permissions, trust, fetchIm
     await clearPairing(storage);
   }
 
-  return Object.freeze({ prepare, requestHostPermission, pair, restore, forget });
+  return Object.freeze({ prepare, requestHostPermission, pair, restore, noteWaiting, forget });
 }

@@ -343,6 +343,11 @@ const STATION_TILE = Object.freeze({
     label: "Not authorized",
     detail: "The Station refused this computer's credential (401). It may have been revoked; pair this computer again."
   },
+  waiting_for_approval: {
+    state: "none",
+    label: "Waiting for approval",
+    detail: "This computer is paired. A Station admin must approve it before it can read anything."
+  },
   forbidden: {
     state: "down",
     label: "Not authorized",

@@ -55,6 +55,12 @@ test("buildDashboardModel reflects this device's own internet signal distinctly 
   assert.equal(buildDashboardModel({ station, internetOnline: false }).internet.online, false);
 });
 
+test("#342 computeWarnings: waiting for approval is a notice, not a fault", () => {
+  const [w] = computeWarnings({ stationConnectivity: { state: "waiting_for_approval" } });
+  assert.equal(w.severity, "info");
+  assert.match(w.message, /waits for a Station admin's approval/);
+});
+
 test("computeWarnings: every failed state warns that state is unavailable, not zero", () => {
   for (const state of ["unauthorized", "forbidden", "unreachable", "error", "not_found", "rate_limited", "local"]) {
     const [w] = computeWarnings({ stationConnectivity: { state } });

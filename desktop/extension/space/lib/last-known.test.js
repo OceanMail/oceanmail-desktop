@@ -94,6 +94,7 @@ test("a refusal forgets every value read through that client, so a later outage 
 test("isRefusal is only 401/403 from the device client", () => {
   assert.equal(isRefusal(codeError("unauthorized")), true);
   assert.equal(isRefusal(codeError("forbidden")), true);
+  assert.equal(isRefusal(codeError("waiting_for_approval")), true);
   for (const code of ["connection_failed", "unavailable", "invalid_response"]) assert.equal(isRefusal(codeError(code)), false);
   assert.equal(isRefusal(null), false);
 });

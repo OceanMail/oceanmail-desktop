@@ -103,13 +103,17 @@ loopback diagnostics above are mounted there. It serves:
   `GET .../approvals/{fingerprint}/evidence`,
   `GET|PUT /api/v1/accounts/{account_id}/approval-rules`.
 - Devices: `GET /api/v1/devices`, `POST /api/v1/devices/pairings`,
-  `POST /api/v1/devices/pair`, `POST /api/v1/devices/{device_id}/challenge`,
+  `GET|DELETE /api/v1/devices/pairings/{pairing_id}`, `GET /api/v1/devices/waiting`,
+  `POST /api/v1/devices/{device_id}/approve`, `POST /api/v1/devices/{device_id}/refuse`,
+  `POST /api/v1/devices/pair`, `GET|PUT|DELETE /api/v1/pairing/request` (a device
+  that waits for approval, its own request only),
+  `POST /api/v1/devices/{device_id}/challenge`,
   `POST /api/v1/devices/{device_id}/token`,
   `PUT /api/v1/devices/{device_id}/permissions`,
   `POST /api/v1/devices/{device_id}/revoke`.
 
 Desktop's paired device client (`extension/station/device-pairing.js`) calls
-pairing, token, `auth/context`, `link`, `link/attempts`,
+pairing, token, `pairing/request`, `auth/context`, `link`, `link/attempts`,
 `link/outbound-queue/summary`, `messages/evidence` and
 `accounts/{account_id}/sent` (the account's own Sent status, #82) from this set, validated by `extension/station/status-parse.js`,
 which drops sender/recipient addresses. The vessel-wide evidence trail must not

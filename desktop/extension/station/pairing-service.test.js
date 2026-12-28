@@ -340,3 +340,18 @@ test("refusing over an existing pairing never removes its host permission", asyn
   await assert.rejects(svc.pair(again), { code: "already_paired" });
   assert.deepEqual(deps.permissions.removed, []);
 });
+
+test("#342 noteWaiting keeps the approval deadline with this pairing only, until it is cleared", async () => {
+  const { svc, deps } = service();
+  const { record } = await svc.pair(svc.prepare(FORM));
+  const mine = { origin: record.origin, deviceId: record.deviceId };
+  await svc.noteWaiting(mine, 5000);
+  assert.equal((await svc.restore()).record.waitingUntilUnix, 5000);
+  await svc.noteWaiting({ ...mine, deviceId: "dev-other" }, 9000);
+  assert.equal((await svc.restore()).record.waitingUntilUnix, 5000);
+  await svc.noteWaiting(mine, null);
+  assert.deepEqual((await svc.restore()).record, record);
+  await svc.forget(mine);
+  await svc.noteWaiting(mine, 5000);
+  assert.deepEqual(deps.storage.data, {});
+});

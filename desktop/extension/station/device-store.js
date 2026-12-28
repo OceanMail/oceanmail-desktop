@@ -23,7 +23,7 @@ export async function loadPairing(storage) {
 // field on `record` (for example one a caller added by mistake) is dropped,
 // and so are the address parts parseStoredPairing() derives from `origin`.
 const STORED_FIELDS = ["origin", "stationId", "deviceId", "caSha256", "label", "pairedAtUnix",
-  "caPreviousTrust", "caPreexisting"];
+  "caPreviousTrust", "caPreexisting", "waitingUntilUnix"];
 
 export async function savePairing(storage, record) {
   const parsed = parseStoredPairing(record);

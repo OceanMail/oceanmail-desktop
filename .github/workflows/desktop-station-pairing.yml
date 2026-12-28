@@ -5,7 +5,8 @@ name: Desktop Station pairing integration
 # 127.0.0.1, then runs the CA-trust Experiment source inside the pinned
 # Thunderbird (headless, via Marionette) against the same Station, and last
 # pairs on the extension's own Station page in it. No vessel network or radio
-# involved.
+# involved. It also runs daily on main, so Station changes are caught without a
+# Desktop change.
 
 on:
   push:
@@ -18,7 +19,12 @@ on:
       - "desktop/scripts/station-pairing-live.mjs"
       - "desktop/scripts/marionette-client.mjs"
       - "desktop/scripts/live-desktop.mjs"
-      - "desktop/extension/space/views/station-pairing-view.js"
+      - "desktop/scripts/fetch-thunderbird.sh"
+      # The live step installs the whole extension and opens its Station page.
+      - "desktop/extension/manifest.json"
+      - "desktop/extension/background.js"
+      - "desktop/extension/space/**"
+      - "desktop/packaging/common/oceanmail-user.js"
       - ".github/workflows/desktop-station-pairing.yml"
   pull_request:
     paths:
@@ -29,8 +35,17 @@ on:
       - "desktop/scripts/station-pairing-live.mjs"
       - "desktop/scripts/marionette-client.mjs"
       - "desktop/scripts/live-desktop.mjs"
-      - "desktop/extension/space/views/station-pairing-view.js"
+      - "desktop/scripts/fetch-thunderbird.sh"
+      # The live step installs the whole extension and opens its Station page.
+      - "desktop/extension/manifest.json"
+      - "desktop/extension/background.js"
+      - "desktop/extension/space/**"
+      - "desktop/packaging/common/oceanmail-user.js"
       - ".github/workflows/desktop-station-pairing.yml"
+  schedule:
+    # Daily against Station main: a Station change that breaks pairing shows
+    # here within a day, not at the next Desktop change (project #187, #191).
+    - cron: "23 14 * * *"
   workflow_dispatch:
 
 permissions:
@@ -61,7 +76,7 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           cargo build --locked --release --bin oceanmail-station --bin oceanmail-device-pairing
-          echo "Station commit: $(git rev-parse HEAD)"
+          echo "Station commit: $(git rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Pairing integration
         working-directory: desktop
         env:

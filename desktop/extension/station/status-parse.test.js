@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseAttempts, parseEvidenceTrail, parseLinkSummary, parseOutboundQueueSummary, TRAIL_STEP_RECORD_MAX } from "./status-parse.js";
 import { rawQueueSummary } from "../space/fixtures/link-status-bar-fixtures.js";
+import { rawLiveSession } from "../space/fixtures/live-session-fixtures.js";
 import { linkFixture, spoolOnlyTrailFixture, stepRecord, trailFixture } from "../space/fixtures/station-status-fixtures.js";
 
 const at = (trail, step) => trail.steps.find((s) => s.step === step);
@@ -289,3 +290,34 @@ test("#265: a truncated step's filling record may be past the cap; read records 
   t = trailFixture({}); t.steps[2].records = "x"; rejects(t);
 });
 
+test("link parse reads the running session, or says it is unknown; it never fails the read", () => {
+  const session = (value, extra = {}) => parseLinkSummary({ ...linkFixture(), session: value, ...extra }).session;
+  assert.equal(parseLinkSummary(linkFixture()).session, null, "an older Station");
+  assert.deepEqual(session(null), { state: "none" });
+
+  const running = session(rawLiveSession({ peer: "WKRP" }));
+  assert.equal(running.updated_at_unix, 1_798_441_325);
+  assert.equal(running.sending.peer_reported_bytes, 4_000);
+  assert.ok(Object.isFrozen(running) && Object.isFrozen(running.receiving));
+  assert.equal("peer" in running, false, "unknown fields are dropped");
+
+  const { receiving, sending } = rawLiveSession();
+  for (const bad of [
+    "x",
+    {},
+    { state: "stale", updated_unix: 1 },
+    { state: "stopped" },
+    rawLiveSession({ side: "x" }),
+    rawLiveSession({ phase: "x".repeat(33) }),
+    rawLiveSession({ receiving: undefined }),
+    rawLiveSession({ receiving: { ...receiving, received_bytes: 40_001 } }),
+    // Offered sizes are the other Station's word and may be absurd.
+    rawLiveSession({ receiving: { ...receiving, wanted_bytes: 2 ** 64 } }),
+    rawLiveSession({ sending: { ...sending, peer_reported_bytes: -1 } }),
+    rawLiveSession({ sending: { ...sending, handed_to_modem_bytes: 16_001 } }),
+    rawLiveSession({ modem_backlog_bytes: "12" })
+  ]) {
+    assert.deepEqual(session(bad), { state: "unknown" }, JSON.stringify(bad));
+  }
+  assert.deepEqual(session(null, { session_error: "the live session file is not valid" }), { state: "unknown" });
+});

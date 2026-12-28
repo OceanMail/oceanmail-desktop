@@ -38,6 +38,8 @@
 //    marked by its read time, `lastKnownReadAtUnix`, so it is never shown
 //    as a live answer.
 
+import { buildLiveSession } from "./live-session-model.js";
+
 /**
  * Station states, from a read through the paired client. "not_paired"
  * means no read was made. "ok" means the Station answered this read. The
@@ -83,8 +85,8 @@ export const STATION_STATES = Object.freeze([
  *     other is a read problem (see STATION_STATES). A missing `station`, or
  *     a `state` not in STATION_STATES, is treated as "error", never as "ok".
  *   - `link`: the parsed /api/v1/link summary, or null when nothing was
- *     read. The model reads it only to decide `lastKnownReadAtUnix`; its
- *     fields are not copied into the view-model.
+ *     read. The model reads it to decide `lastKnownReadAtUnix` and, from its
+ *     `session`, `liveSession`; no other field is copied into the view-model.
  *   - `linkReadAtUnix`: set only when `link` is a last-known value recalled
  *     because the Station did not answer (lib/last-known.js, DT-17); null
  *     for a live answer and for any other read problem. Kept only when
@@ -97,6 +99,7 @@ export const STATION_STATES = Object.freeze([
  *   queue: null,
  *   observer: null,
  *   security: null,
+ *   liveSession: object,
  *   gridLastCustodyRecordUnix: null,
  *   budgets: null,
  *   regionalDataVersion: null,
@@ -105,6 +108,7 @@ export const STATION_STATES = Object.freeze([
  *   - `stationConnectivity.state`: the normalized station state;
  *     `answered` is true only for "ok"; `lastKnownReadAtUnix` is the read
  *     time of a recalled last-known link summary, or null.
+ *   - `liveSession`: models/live-session-model.js buildLiveSession().
  *   - `queue`, `observer`, `security`, `gridLastCustodyRecordUnix`,
  *     `budgets`, `regionalDataVersion`: always null ("not reported") for
  *     now, because the Station serves none of them to a paired computer
@@ -129,6 +133,8 @@ export function buildDashboardModel({ station, internetOnline }) {
     queue: null,
     observer: null,
     security: null,
+    // #229: only a session this read answered; never a recalled one.
+    liveSession: buildLiveSession({ stationState: state, session: station?.link?.session ?? null }),
     // Station does not expose Grid freshness, send/receive budgets, or
     // regional/operational data versions either (see
     // docs/STATION_API_CONTRACT_GAPS.md). Grid reads "Grid: not reported"

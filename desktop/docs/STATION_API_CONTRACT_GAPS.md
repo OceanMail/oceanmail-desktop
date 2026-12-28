@@ -188,6 +188,11 @@ moved out of the table above:
   reads `accounts/{account_id}/sent` (#82) and rejects a response naming
   another account. `/api/v1/queues/outbound/history` is still vessel-wide and
   loopback only, and Desktop no longer reads it (#110).
+- **Running OCP session** (station #810): `session` in `GET /api/v1/link`.
+  The Dashboard's Active transfer card shows it (#229): items and bytes each
+  way, an average rate and the time left at it. Outgoing progress counts only
+  what the other Station reported; bytes handed to the modem are shown as not
+  yet sent. A Station without the field reads "not reported by this Station".
 - **Outbound queue summary**: `GET /api/v1/link/outbound-queue/summary`, see
   above.
 

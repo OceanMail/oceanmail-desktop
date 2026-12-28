@@ -132,6 +132,55 @@ const warnings = (v) => (v === null || v === undefined
   ? null
   : Object.freeze(arr(v, 16).map((w) => str(w, 1024))));
 
+const SESSION_SIDES = new Set(["placed", "answered"]);
+const UNKNOWN_SESSION = Object.freeze({ state: "unknown" });
+
+// A part of `whole`: no more bytes than were asked for.
+const part = (v, whole) => (count(v) <= whole ? v : fail());
+
+function transferSide(v, bytes) {
+  if (v === null) return null;
+  if (!isObj(v)) fail();
+  const wanted = count(v.wanted_bytes);
+  return Object.freeze({
+    items: count(v.items),
+    wanted_bytes: wanted,
+    elapsed_s: count(v.elapsed_s),
+    ...bytes(v, wanted)
+  });
+}
+
+// The OCP session that runs now (station #810). null: this Station does not
+// report sessions. "none": it shows none. "unknown": its record is out of
+// date, damaged, or not one this version reads. It is a display, and its byte
+// totals come from the other Station's offers, so a strange value makes only
+// the session unknown and never fails the whole link read.
+function liveSession(value) {
+  const v = value.session;
+  if (v === undefined) return null;
+  if (value.session_error !== undefined && value.session_error !== null) return UNKNOWN_SESSION;
+  if (v === null) return Object.freeze({ state: "none" });
+  try {
+    if (!isObj(v) || v.state !== "running" || !SESSION_SIDES.has(v.side)) return UNKNOWN_SESSION;
+    return Object.freeze({
+      state: "running",
+      side: v.side,
+      started_at_unix: int(v.started_unix),
+      updated_at_unix: int(v.updated_unix),
+      phase: str(v.phase, 32),
+      receiving: transferSide(v.receiving, (r, wanted) => ({ received_bytes: part(r.received_bytes, wanted) })),
+      sending: transferSide(v.sending, (s, wanted) => ({
+        handed_to_modem_bytes: part(s.handed_to_modem_bytes, wanted),
+        peer_reported_bytes: s.peer_reported_bytes === null ? null : part(s.peer_reported_bytes, wanted)
+      })),
+      modem_backlog_bytes: v.modem_backlog_bytes === null ? null : count(v.modem_backlog_bytes)
+    });
+  } catch (error) {
+    if (error instanceof StatusSchemaError) return UNKNOWN_SESSION;
+    throw error;
+  }
+}
+
 export function parseLinkSummary(value) {
   if (!isObj(value) || value.source !== "station-sqlite-transport-evidence") fail();
   const recorderPresent = bool(value.transport_recorder_present);
@@ -154,6 +203,7 @@ export function parseLinkSummary(value) {
       });
     })),
     radio: radio(value.radio),
+    session: liveSession(value),
     not_available: Object.freeze(arr(value.not_available, 32).map((g) => str(g, 512))),
     note: str(value.note)
   });

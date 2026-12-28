@@ -13,6 +13,7 @@ import { kindNode } from "../lib/transfer-kind.js";
 import { readWithLastKnown, lastKnownNote } from "../lib/last-known.js";
 import { gridValue } from "../lib/grid-wording.js";
 import { errorKind } from "./watch-view.js";
+import { liveSessionNodes } from "./live-session-view.js";
 import { DASHBOARD_PREVIEW } from "../fixtures/dashboard-preview-fixtures.js";
 import { replaceKeepingHeadingFocus } from "../lib/status-bar-nav.js";
 
@@ -41,6 +42,8 @@ export async function mountDashboardView(container, isCurrent = () => true, { st
     return;
   }
   const client = (typeof statusClient === "function" ? statusClient() : statusClient) || null;
+  const mount = {};
+  currentMount.set(container, mount);
 
   let station;
   if (!client) {
@@ -70,6 +73,49 @@ export async function mountDashboardView(container, isCurrent = () => true, { st
       }
     })
   );
+  if (station.state === "ok" && !previewOn) {
+    followLiveSession(container, client, () => isCurrent() && currentMount.get(container) === mount);
+  }
+}
+
+// The mount that last drew in a container: the preview switch draws again
+// within one `isCurrent` generation, and must end the old mount's follow-up.
+const currentMount = new WeakMap();
+
+/** Time between two reads for the Active transfer card. */
+export const FOLLOW_MS = 15_000;
+
+/**
+ * Keeps the Active transfer card up to date while its page is shown (#229).
+ * It rewrites that card's body in place and nothing else, so it never moves
+ * focus (DT-13). A hidden page makes no reads. It ends when the Dashboard is
+ * drawn again, and when the Station answers with anything but the figures (a
+ * refusal, for example); a Station that does not answer is asked again.
+ * @param {HTMLElement} container
+ * @param {object} client - the paired client this Dashboard was read through
+ * @param {() => boolean} isShown - false once another render took over
+ */
+function followLiveSession(container, client, isShown) {
+  const body = container.querySelector?.("[data-live-session]");
+  if (!body) return;
+  const again = () => {
+    const timer = setTimeout(tick, FOLLOW_MS);
+    // Node (tests) must not be kept alive by it; a browser's is a number.
+    timer?.unref?.();
+  };
+  async function tick() {
+    if (!isShown()) return;
+    if (document.visibilityState !== "hidden") {
+      const station = await readDashboardStation(client);
+      if (!isShown()) return;
+      const live = buildDashboardModel({ station, internetOnline: true }).liveSession;
+      body.setAttribute("data-live-session", live.state);
+      body.replaceChildren(...liveSessionNodes(live));
+      if (station.state !== "ok" && station.state !== "unreachable") return;
+    }
+    again();
+  }
+  again();
 }
 
 /**
@@ -212,7 +258,7 @@ export function renderDashboard(model, preview = null, { onTogglePreview } = {})
       el("p", "gap-note", `Messages waiting to leave: ${NOT_REPORTED_PAIRED}.`),
       p?.transfer
         ? transferProgress(p.transfer)
-        : spaced(el("p", "gap-note", `Transfer progress, rate and ETA: ${NOT_REPORTED_LC}.`), "10px")
+        : liveSessionBody(model.liveSession)
     ])
   );
 
@@ -284,6 +330,14 @@ export function renderDashboard(model, preview = null, { onTogglePreview } = {})
   nodes.push(range);
 
   return nodes;
+}
+
+// The part of the Active transfer card that followLiveSession rewrites.
+function liveSessionBody(live) {
+  const body = el("div", "live-session");
+  body.setAttribute("data-live-session", live.state);
+  body.replaceChildren(...liveSessionNodes(live));
+  return body;
 }
 
 // A dashboard card: a title row (with a Demo data badge when `demo`), then

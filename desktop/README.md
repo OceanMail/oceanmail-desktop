@@ -115,7 +115,7 @@ navigation (Decision 0007), and the real destinations still open from it.
 | Screen | Status | Where the data comes from |
 | --- | --- | --- |
 | Welcome | Real | Static first-run text; no data. |
-| Dashboard | Real, with gaps | Reads the Station only through this computer's pairing (`/api/v1/link`, for the Station tile); not paired, it reads nothing. No unauthenticated loopback reads (DT-25). Anything the Station does not report says so. Its "Show sample preview" switch fills the rest with marked demo values. |
+| Dashboard | Real, with gaps | Reads the Station only through this computer's pairing (`/api/v1/link`, for the Station tile and the Active transfer card); not paired, it reads nothing. No unauthenticated loopback reads (DT-25). Anything the Station does not report says so. Its "Show sample preview" switch fills the rest with marked demo values. |
 | Station: link and radio | Placeholder (sample data) | Invented values shaped like the Station link status API. Shown only when the build includes `views/station-preview-view.js`. |
 | Station: evidence trail | Placeholder (sample data) | Invented nine-step trails. Same condition. |
 | Station: waiting for approval | Placeholder (sample data) | Invented approval items and rules; every control is disabled. Same condition. |

@@ -26,12 +26,22 @@ Checks at `7fede59`: `npm test` 769/769, `npm run lint` 0 untolerated errors
 
 | #14 box | STATIC / UNIT | INTEGRATION | LIVE / PRODUCT |
 |---|---|---|---|
-| 1. Unrelated-account coexistence, disable/reload/uninstall cleanup | Covered (#109, #11, #97) | Package install, launch and uninstall in CI (#126) | Recorded on 140 for restart only. Open on 153 |
+| 1. Unrelated-account coexistence, disable/reload/uninstall cleanup | Covered (#109, #11, #97) | Package install, launch and uninstall in CI (#126); the mail pane with an unrelated account, and disable/enable, in the pinned build (#365) | Recorded on 140 for restart only. Open on 153 |
 | 2. Icons, keyboard, screen reader | Partial: attributes and two keyboard paths | None | Never recorded. Open |
 | 3. Repeated Dashboard/Watch toggles against the race fix | Covered (#104) | None | Never recorded. Open |
 | 4. Sanitized record, coordination with #9 | This note | | Waits on boxes 1 to 3 |
 
 ## 1. Coexistence and cleanup
+
+### What is checked in CI (INTEGRATION)
+
+`scripts/mail-pane-live.mjs` (#365, workflow `desktop-mail-pane.yml`) runs the
+extension in the pinned Thunderbird, headless, with two OceanMail accounts and
+one unrelated IMAP account. It covers the folder rows and their order,
+Available for each account, `accountLogin` in the Sent details address, the
+columns in Table view, Local Folders, and what is left after disable and after
+enable. It works the page from inside Thunderbird; it is not a person at a
+desktop, so it does not close a #14 box.
 
 ### What is proved (STATIC / UNIT)
 

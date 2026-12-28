@@ -98,6 +98,7 @@ const READ_PROBLEM = Object.freeze({
   not_paired: "This computer is not paired with a Station, so the Station's Sent status for this account is not shown.",
   forbidden: "The Station did not give this computer access to this account's Sent status (403). The account holder can grant it on the Station.",
   unauthorized: "The Station refused this computer (401). Pair it again from the Station page.",
+  waiting_for_approval: "This computer waits for a Station admin's approval, so the Station's Sent status for this account is not shown.",
   connection_failed: "The Station is not answering, so this account's Sent status could not be read.",
   invalid_argument: "This account's login is not one the Station can look up.",
   no_login: "This page was opened without the account's login, so the Station cannot be asked for its Sent status.",

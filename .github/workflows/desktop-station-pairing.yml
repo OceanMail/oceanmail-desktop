@@ -3,8 +3,9 @@ name: Desktop Station pairing integration
 # INTEGRATION: runs Desktop's ADR-013 pairing client against a real Station
 # built from OceanMail/oceanmail-station main, over its TLS LAN listener on
 # 127.0.0.1, then runs the CA-trust Experiment source inside the pinned
-# Thunderbird (headless, via Marionette) against the same Station. No vessel
-# network, radio or Thunderbird GUI involved.
+# Thunderbird (headless, via Marionette) against the same Station, and last
+# pairs on the extension's own Station page in it. No vessel network or radio
+# involved.
 
 on:
   push:
@@ -14,6 +15,10 @@ on:
       - "desktop/extension/experiment/station-trust*"
       - "desktop/scripts/station-pairing-integration.mjs"
       - "desktop/scripts/station-trust-live.py"
+      - "desktop/scripts/station-pairing-live.mjs"
+      - "desktop/scripts/marionette-client.mjs"
+      - "desktop/scripts/live-desktop.mjs"
+      - "desktop/extension/space/views/station-pairing-view.js"
       - ".github/workflows/desktop-station-pairing.yml"
   pull_request:
     paths:
@@ -21,6 +26,10 @@ on:
       - "desktop/extension/experiment/station-trust*"
       - "desktop/scripts/station-pairing-integration.mjs"
       - "desktop/scripts/station-trust-live.py"
+      - "desktop/scripts/station-pairing-live.mjs"
+      - "desktop/scripts/marionette-client.mjs"
+      - "desktop/scripts/live-desktop.mjs"
+      - "desktop/extension/space/views/station-pairing-view.js"
       - ".github/workflows/desktop-station-pairing.yml"
   workflow_dispatch:
 
@@ -69,3 +78,10 @@ jobs:
           scripts/fetch-thunderbird.sh
           python3 -m pip install --user marionette_driver
           python3 scripts/station-trust-live.py
+      - name: Pair in the pinned Thunderbird, on the Station page (Marionette)
+        working-directory: desktop
+        env:
+          OCEANMAIL_STATION_BINARY: ${{ github.workspace }}/station/target/release/oceanmail-station
+          OCEANMAIL_DEVICE_PAIRING_BINARY: ${{ github.workspace }}/station/target/release/oceanmail-device-pairing
+          OCEANMAIL_THUNDERBIRD_BIN: ${{ github.workspace }}/desktop/.vendor/thunderbird-153.9.0esr/thunderbird/thunderbird
+        run: node scripts/station-pairing-live.mjs

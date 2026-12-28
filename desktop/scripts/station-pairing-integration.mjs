@@ -11,9 +11,11 @@
 // Covers: the console pairing code carries the CA fingerprint; the Station
 // presents that CA in its TLS chain (what the Thunderbird CA-trust bridge
 // relies on); wrong code refused; pairing with the real code; a new device
-// has no permissions and is refused status; a permission-carrying code
-// grants status; device-key login and token reuse; Station restart forces a
-// transparent re-login; console revocation takes effect immediately.
+// waits for approval and can read nothing but its own access request, which
+// it can change; console approval gives exactly what the admin named; a
+// refused and a withdrawn device can't log in; device-key login; Station
+// restart forces a transparent re-login; console revocation takes effect
+// immediately.
 //
 // Node's fetch trusts the Station CA through NODE_EXTRA_CA_CERTS, which only
 // applies at process start, so the parent creates the CA and re-runs this
@@ -86,9 +88,12 @@ async function stop(child) {
   await once(child, "exit");
 }
 
-function pairingCode(root, permissions) {
-  const args = ["start", ...permissions.flatMap((p) => ["--permission", p]), "--state-db", join(root, "station.db")];
-  return JSON.parse(execFileSync(pairingBinary, args, { encoding: "utf8" }));
+function pairingConsole(root, ...args) {
+  return execFileSync(pairingBinary, [...args, "--state-db", join(root, "station.db")], { encoding: "utf8" });
+}
+
+function pairingCode(root) {
+  return JSON.parse(pairingConsole(root, "start"));
 }
 
 if (process.env.OCEANMAIL_PAIRING_CHILD !== "1") {
@@ -130,8 +135,8 @@ try {
   const caDer = new X509Certificate(await readFile(join(root, "tls", "ca.pem"))).raw;
   const caSha256 = createHash("sha256").update(caDer).digest("hex");
 
-  const noPermissionCode = pairingCode(root, []);
-  assert.equal(noPermissionCode.ca_sha256, caSha256);
+  const firstCode = pairingCode(root);
+  assert.equal(firstCode.ca_sha256, caSha256);
   pass("console pairing code carries the SHA-256 of the Station CA");
 
   const presented = await new Promise((done, fail) => {
@@ -157,43 +162,64 @@ try {
     { code: "pairing_rejected" });
   pass("wrong pairing code refused as pairing_rejected");
 
-  const bare = await pairDevice({ origin, code: noPermissionCode.code, label: "Integration laptop", keyPair });
-  assert.equal(bare.permissions.length, 0);
-  const bareClient = createDeviceClient({ origin, stationId: bare.stationId, deviceId: bare.deviceId,
-    privateKey: keyPair.privateKey });
-  await assert.rejects(bareClient.link(), { code: "forbidden" });
-  await assert.rejects(pairDevice({ origin, code: noPermissionCode.code, label: "Again", keyPair: await generateDeviceKeyPair() }),
-    { code: "pairing_rejected" });
-  pass("paired with no permissions: status refused (403); code is single use");
-
-  const statusCode = pairingCode(root, ["station_status_read"]);
-  const statusKeys = await generateDeviceKeyPair();
-  const paired = await pairDevice({ origin, code: statusCode.code, label: "Nav laptop", keyPair: statusKeys });
-  assert.deepEqual([...paired.permissions], ["station_status_read"]);
-  const client = createDeviceClient({ origin, stationId: paired.stationId, deviceId: paired.deviceId,
-    privateKey: statusKeys.privateKey });
-  const context = await client.context().catch((err) => err);
-  if (context instanceof Error) {
-    // /api/v1/auth/context needs auth_context_read; link status is the
-    // permission this code granted.
-    assert.equal(context.code, "forbidden");
+  async function pairNew(code, label, keys) {
+    const device = await pairDevice({ origin, code, label, keyPair: keys });
+    assert.deepEqual([...device.permissions], []);
+    return { deviceId: device.deviceId, client: createDeviceClient({ origin, stationId: device.stationId,
+      deviceId: device.deviceId, privateKey: keys.privateKey }) };
   }
+
+  const { deviceId, client } = await pairNew(firstCode.code, "Nav laptop", keyPair);
+  await assert.rejects(client.link(), { code: "waiting_for_approval" });
+  await assert.rejects(client.context(), { code: "waiting_for_approval" });
+  await assert.rejects(pairDevice({ origin, code: firstCode.code, label: "Again", keyPair: await generateDeviceKeyPair() }),
+    { code: "pairing_rejected" });
+  pass("paired and waiting: every read refused as waiting_for_approval; code is single use");
+
+  const first = await client.accessRequest();
+  assert.deepEqual([...first.requested], []);
+  assert.ok(first.removedAtUnix > Date.now() / 1000);
+  assert.deepEqual([...(await client.requestAccess(["station_status_read", "outbound_evidence_read"])).requested].sort(),
+    ["outbound_evidence_read", "station_status_read"]);
+  await client.requestAccess(["station_status_read"]);
+  assert.deepEqual([...(await client.accessRequest()).requested], ["station_status_read"]);
+  await assert.rejects(client.link(), { code: "waiting_for_approval" });
+  pass("access request sent, changed and read back; asking grants nothing");
+
+  pairingConsole(root, "approve", "--device-id", deviceId, "--permission", "station_status_read");
+  assert.equal(await client.accessRequest(), null);
+  assert.equal(await client.requestAccess(["outbound_evidence_read"]), null);
+  assert.equal(await client.withdrawPairing(), false);
   const link = await client.link();
   assert.ok(link && typeof link === "object");
-  pass("device-key login over TLS; link status read with station_status_read");
+  // /api/v1/auth/context needs auth_context_read, which the admin left out.
+  await assert.rejects(client.context(), { code: "forbidden" });
+  pass("approved from the console: link status read, the permission left out is refused (403)");
 
+  const refused = await pairNew(pairingCode(root).code, "Refused laptop", await generateDeviceKeyPair());
+  await refused.client.accessRequest();
+  pairingConsole(root, "refuse", "--device-id", refused.deviceId);
+  await assert.rejects(refused.client.accessRequest(), { code: "unauthorized" });
+  pass("a refused device can no longer log in");
+
+  const withdrawn = await pairNew(pairingCode(root).code, "Withdrawn laptop", await generateDeviceKeyPair());
+  assert.equal(await withdrawn.client.withdrawPairing(), true);
+  await assert.rejects(withdrawn.client.accessRequest(), { code: "unauthorized" });
+  pass("a waiting device withdraws; the Station forgets it");
+
+  const firstLog = station.log();
   await stop(station);
   station = await startStation(root, tlsPort);
   await waitForTls(tlsPort, station);
   await client.link();
   pass("Station restart dropped tokens; client re-proved possession transparently");
 
-  execFileSync(pairingBinary, ["revoke", "--device-id", paired.deviceId, "--state-db", join(root, "station.db")]);
+  pairingConsole(root, "revoke", "--device-id", deviceId);
   await assert.rejects(client.link(), { code: "unauthorized" });
   pass("console revocation takes effect on the next request");
 
-  const log = station.log();
-  assert.ok(!log.includes(statusCode.code.replace("-", "")) && !log.includes(statusCode.code),
+  const log = firstLog + station.log();
+  assert.ok(!log.includes(firstCode.code.replace("-", "")) && !log.includes(firstCode.code),
     "pairing code not in Station log");
   pass("pairing code never appears in the Station log");
 } finally {

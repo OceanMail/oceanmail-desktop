@@ -315,6 +315,7 @@ test("network failure: shown as unreachable, distinct from authorization", async
 test("errorKind maps device-client failure codes", () => {
   assert.equal(errorKind(codeError("unauthorized")), "unauthorized");
   assert.equal(errorKind(codeError("forbidden")), "forbidden");
+  assert.equal(errorKind(codeError("waiting_for_approval")), "waiting_for_approval");
   assert.equal(errorKind(codeError("connection_failed")), "unreachable");
   assert.equal(errorKind(codeError("invalid_response")), "error");
   assert.equal(errorKind(codeError("unavailable")), "error");

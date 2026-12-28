@@ -16,13 +16,16 @@
 //   node packaging/make-extension-updates.js --xpi <package.xpi> --version <x.y.z>
 //     [--out <updates.json>] [--base-url <https://.../extension/>]
 //
-// --version must equal extension/manifest.json's version: the script refuses
-// a manifest that would offer a package under the wrong version. The link is
+// --version must equal extension/manifest.json's version, and the package's
+// own manifest.json (read from inside the .xpi) must carry that version and
+// the same add-on ID (#353): the script refuses a manifest that would offer a
+// package under the wrong version, such as an older build. The link is
 // <base-url><xpi file name>; the base URL defaults to the directory of the
 // manifest's update_url, so the package sits next to updates.json.
 
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
+import { inflateRawSync } from "node:zlib";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -34,16 +37,79 @@ export function sha256Hex(bytes) {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
+// A .xpi is a zip archive. Only what is needed to read its top-level
+// manifest.json is implemented: the central directory, stored or deflated
+// entries, no ZIP64, no encryption. Anything else is refused, not guessed.
+const EOCD = 0x06054b50;
+const CENTRAL = 0x02014b50;
+const LOCAL = 0x04034b50;
+
+function notZip(why) {
+  return new Error(`the .xpi is not a readable zip archive (${why})`);
+}
+
+/**
+ * The parsed manifest.json at the top of a .xpi package.
+ * @param {Uint8Array} xpiBytes
+ * @returns {object}
+ */
+export function readXpiManifest(xpiBytes) {
+  const bytes = Buffer.from(xpiBytes.buffer, xpiBytes.byteOffset, xpiBytes.byteLength);
+  let eocd = -1;
+  for (let at = bytes.length - 22; at >= 0 && at >= bytes.length - 22 - 0xffff; at--) {
+    if (bytes.readUInt32LE(at) === EOCD) { eocd = at; break; }
+  }
+  if (eocd < 0) throw notZip("no end of central directory");
+  const entries = bytes.readUInt16LE(eocd + 10);
+  const cdSize = bytes.readUInt32LE(eocd + 12);
+  const cdOffset = bytes.readUInt32LE(eocd + 16);
+  if (entries === 0xffff || cdOffset === 0xffffffff || cdOffset + cdSize > eocd) throw notZip("ZIP64 or a bad central directory");
+  const found = [];
+  for (let at = cdOffset, i = 0; i < entries; i++) {
+    if (at + 46 > eocd || bytes.readUInt32LE(at) !== CENTRAL) throw notZip("bad central directory entry");
+    const nameLength = bytes.readUInt16LE(at + 28);
+    const name = bytes.toString("utf8", at + 46, at + 46 + nameLength);
+    if (name === "manifest.json") {
+      found.push({
+        flags: bytes.readUInt16LE(at + 8), method: bytes.readUInt16LE(at + 10),
+        size: bytes.readUInt32LE(at + 20), length: bytes.readUInt32LE(at + 24), local: bytes.readUInt32LE(at + 42)
+      });
+    }
+    at += 46 + nameLength + bytes.readUInt16LE(at + 30) + bytes.readUInt16LE(at + 32);
+  }
+  if (found.length === 0) throw new Error("the .xpi has no manifest.json at its top level");
+  if (found.length > 1) throw new Error("the .xpi has more than one manifest.json at its top level");
+  const [entry] = found;
+  if (entry.flags & 1) throw notZip("manifest.json is encrypted");
+  const at = entry.local;
+  if (at + 30 > cdOffset || bytes.readUInt32LE(at) !== LOCAL) throw notZip("bad local header");
+  const start = at + 30 + bytes.readUInt16LE(at + 26) + bytes.readUInt16LE(at + 28);
+  if (start + entry.size > cdOffset) throw notZip("manifest.json runs past its data");
+  const stored = bytes.subarray(start, start + entry.size);
+  let data;
+  if (entry.method === 0) data = stored;
+  else if (entry.method === 8) {
+    try { data = inflateRawSync(stored); } catch { throw notZip("manifest.json does not inflate"); }
+  } else throw notZip(`manifest.json uses compression method ${entry.method}`);
+  if (data.length !== entry.length) throw notZip("manifest.json has the wrong size");
+  try {
+    return JSON.parse(data.toString("utf8"));
+  } catch {
+    throw new Error("manifest.json in the .xpi is not JSON");
+  }
+}
+
 /**
  * The update manifest object for one package.
  * @param {object} input
  * @param {object} input.manifest - parsed extension/manifest.json
+ * @param {object} input.packageManifest - the manifest.json inside the .xpi
  * @param {string} input.version - the version this package is offered as
  * @param {Uint8Array} input.xpiBytes - the package's bytes
  * @param {string} input.xpiName - the package's file name
  * @param {string} [input.baseUrl] - HTTPS directory URL the package is served from
  */
-export function buildUpdatesJson({ manifest, version, xpiBytes, xpiName, baseUrl }) {
+export function buildUpdatesJson({ manifest, packageManifest, version, xpiBytes, xpiName, baseUrl }) {
   const gecko = manifest?.browser_specific_settings?.gecko;
   if (!gecko || typeof gecko.id !== "string" || !gecko.id) {
     throw new Error("extension manifest has no browser_specific_settings.gecko.id");
@@ -56,6 +122,17 @@ export function buildUpdatesJson({ manifest, version, xpiBytes, xpiName, baseUrl
   }
   if (!(xpiBytes instanceof Uint8Array) || xpiBytes.length === 0) {
     throw new Error("the .xpi is empty");
+  }
+  // #353: the package itself must be the build it is offered as.
+  if (!packageManifest || typeof packageManifest !== "object") {
+    throw new Error("the .xpi's own manifest.json is missing");
+  }
+  if (packageManifest.version !== version) {
+    throw new Error(`the .xpi's manifest.json has version ${JSON.stringify(packageManifest.version)}, not ${version}`);
+  }
+  const packageId = packageManifest.browser_specific_settings?.gecko?.id;
+  if (packageId !== gecko.id) {
+    throw new Error(`the .xpi's manifest.json has add-on ID ${JSON.stringify(packageId)}, not ${gecko.id}`);
   }
   if (typeof xpiName !== "string" || !/^[A-Za-z0-9._-]+\.xpi$/.test(xpiName)) {
     throw new Error(`package file name must be a plain *.xpi name, got ${JSON.stringify(xpiName)}`);
@@ -93,10 +170,12 @@ function parseArgs(argv) {
 export function main(argv = process.argv.slice(2)) {
   const args = parseArgs(argv);
   const manifest = JSON.parse(readFileSync(join(DESKTOP, "extension", "manifest.json"), "utf8"));
+  const xpiBytes = readFileSync(args.xpi);
   const updates = buildUpdatesJson({
     manifest,
+    packageManifest: readXpiManifest(xpiBytes),
     version: args.version,
-    xpiBytes: readFileSync(args.xpi),
+    xpiBytes,
     xpiName: basename(args.xpi),
     baseUrl: args["base-url"]
   });

@@ -48,6 +48,7 @@ const STATION_FIELD = Object.freeze({
   unreachable: ["not answering", "down"],
   error: ["answered with an error", "down"],
   unauthorized: ["refused this computer (401)", "down"],
+  waiting_for_approval: ["waiting for an admin's approval", "none"],
   forbidden: ["missing a permission (403)", "down"],
   not_found: ["does not offer this read (404)", "down"],
   rate_limited: ["busy, try again shortly (429)", "none"],
@@ -131,7 +132,7 @@ function queueField(queue) {
  *   (station/status-parse.js parseLinkSummary), or null if not read
  * @param {string} [input.stationState] - how the link read went: "ok",
  *   "not_paired", or an errorKind ("unreachable", "error", "unauthorized",
- *   "forbidden", "not_found", "rate_limited", "local"). Anything else reads "not read yet".
+ *   "waiting_for_approval", "forbidden", "not_found", "rate_limited", "local"). Anything else reads "not read yet".
  * @param {number|null} [input.linkReadAtUnix] - set only when `link` is a
  *   last-known value recalled because the Station did not answer: when this
  *   computer read it (lib/last-known.js). Null for a value read just now.

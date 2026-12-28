@@ -52,6 +52,17 @@ function fakeStation({ stationId = "station-1", tokenSeconds = 3600, now = () =>
     const bearer = (init.headers.Authorization || "").replace(/^Bearer /, "");
     const deviceId = state.tokens.get(bearer);
     if (!deviceId) return reply(401, { error: "unauthorized" });
+    if (pathname === "/api/v1/pairing/request" || state.waiting) {
+      if (!state.waiting || pathname !== "/api/v1/pairing/request") return reply(401, { error: "unauthorized" });
+      if (init.method === "DELETE") {
+        state.devices.delete(deviceId);
+        state.tokens.clear();
+        return reply(200, { device_id: deviceId, withdrawn: true });
+      }
+      if (init.method === "PUT") state.waiting = { requested: body.permissions };
+      return reply(200, { device_id: deviceId, label: "x", state: "waiting_for_approval",
+        requested_permissions: state.waiting.requested, removed_at_unix: 605800, ...state.waitingReply });
+    }
     if (pathname === "/api/v1/auth/context") {
       return reply(200, {
         authentication: "device_key_token", station_id: stationId, device_id: deviceId,
@@ -311,4 +322,71 @@ test("accountSent: rejects another account's rows, unknown steps and steps with 
   assert.equal(ok.messages[0].strongest_recorded_step, "ocp_custody_received_by_next_hop");
   station.state.sentReply = () => [503, { error: "unavailable" }];
   await assert.rejects(client.accountSent("alice@ship.test"), { code: "unavailable" });
+});
+
+// --- #342: waiting for an admin's approval ------------------------------------
+
+async function waitingDevice() {
+  const station = fakeStation();
+  const keyPair = await generateDeviceKeyPair();
+  const paired = await pairDevice({ origin: ORIGIN, code: "7K3QZ-9MXR2", label: "Nav", keyPair, fetchImpl: station.fetchImpl });
+  station.state.waiting = { requested: [] };
+  const client = createDeviceClient({ origin: ORIGIN, stationId: paired.stationId, deviceId: paired.deviceId,
+    privateKey: keyPair.privateKey, fetchImpl: station.fetchImpl, nowUnix: () => 1000 });
+  return { station, client, deviceId: paired.deviceId };
+}
+
+test("#342 a waiting device: reads say waiting_for_approval, its own request can be read and changed", async () => {
+  const { station, client } = await waitingDevice();
+  await assert.rejects(client.context(), { code: "waiting_for_approval" });
+  assert.deepEqual(await client.accessRequest(), { requested: [], removedAtUnix: 605800 });
+  assert.deepEqual((await client.requestAccess(["station_status_read"])).requested, ["station_status_read"]);
+  const put = station.state.calls.find((c) => c.method === "PUT");
+  assert.deepEqual(put.body, { permissions: ["station_status_read"] });
+});
+
+test("#342 station_admin and unknown names are never asked for", async () => {
+  const { station, client } = await waitingDevice();
+  for (const bad of [["station_admin"], ["nope"], "station_status_read", undefined]) {
+    await assert.rejects(client.requestAccess(bad), { code: "invalid_argument" });
+  }
+  assert.ok(!station.state.calls.some((c) => c.method === "PUT"));
+});
+
+test("#342 once approved the request is null, and nothing is changed or withdrawn", async () => {
+  const { station, client } = await waitingDevice();
+  await client.accessRequest();
+  station.state.waiting = null;
+  assert.equal(await client.accessRequest(), null);
+  assert.equal(await client.requestAccess(["station_status_read"]), null);
+  assert.equal(await client.withdrawPairing(), false);
+  assert.ok((await client.context()).permissions.includes("station_status_read"));
+});
+
+test("#342 a refused device and a withdrawn one are unauthorized", async () => {
+  const refused = await waitingDevice();
+  await refused.client.accessRequest();
+  refused.station.state.devices.delete(refused.deviceId);
+  refused.station.state.tokens.clear();
+  await assert.rejects(refused.client.accessRequest(), { code: "unauthorized" });
+  const withdrawn = await waitingDevice();
+  assert.equal(await withdrawn.client.withdrawPairing(), true);
+  await assert.rejects(withdrawn.client.accessRequest(), { code: "unauthorized" });
+});
+
+test("#342 a request answer for another device or without a deadline is refused", async () => {
+  for (const waitingReply of [{ device_id: "dev-99" }, { state: "approved" }, { removed_at_unix: "soon" },
+    { requested_permissions: null }]) {
+    const { station, client } = await waitingDevice();
+    station.state.waitingReply = waitingReply;
+    await assert.rejects(client.accessRequest(), { code: "invalid_response" });
+  }
+});
+
+test("#342 too many waiting devices is told apart from too many attempts", async () => {
+  const keyPair = await generateDeviceKeyPair();
+  for (const [error, code] of [["too_many_waiting_devices", "too_many_waiting"], ["other", "rate_limited"]]) {
+    const fetchImpl = async () => ({ status: 429, ok: false, json: async () => ({ error }) });
+    await assert.rejects(pairDevice({ origin: ORIGIN, code: "7K3QZ-9MXR2", label: "Nav", keyPair, fetchImpl }), { code });
+  }
 });

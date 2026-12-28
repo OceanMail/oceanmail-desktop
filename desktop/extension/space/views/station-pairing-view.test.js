@@ -44,8 +44,10 @@ const RECORD = {
   pairedAtUnix: 1765000000
 };
 
-function fakeClient(context = async () => ({ permissions: [] })) {
-  const client = { contextCalls: 0, context: async () => { client.contextCalls++; return context(); } };
+// Approved unless `extra` says otherwise (accessRequest answers null).
+function fakeClient(context = async () => ({ permissions: [] }), extra = {}) {
+  const client = { contextCalls: 0, context: async () => { client.contextCalls++; return context(); },
+    accessRequest: async () => null, ...extra };
   return client;
 }
 
@@ -58,6 +60,7 @@ function fakeService(overrides = {}) {
     requestHostPermission: async () => true,
     pair: async () => ({ record: RECORD, client: fakeClient() }),
     forget: async () => {},
+    noteWaiting: async () => {},
     ...overrides
   };
   const service = { calls };
@@ -98,6 +101,8 @@ const DOCUMENTED_ERROR_TEXT = {
   already_paired: "This profile was paired with a Station in another window. Reload this page to see it.",
   pairing_rejected: "The Station refused the code. Codes are single use and expire after 5 minutes; ask for a new one.",
   invalid_request: "The Station refused the request as invalid.",
+  too_many_waiting: "The Station has too many computers waiting for approval. Ask a Station admin to approve or refuse them, then try the same code again.",
+  waiting_for_approval: "This computer is paired and waits for a Station admin's approval.",
   rate_limited: "Too many attempts. Wait a few minutes and ask for a new code.",
   unauthorized: "The Station did not accept this computer's key. It may have been revoked; pair again.",
   forbidden: "This computer is paired but has no permission for that yet. An admin grants permissions on the Station.",
@@ -148,7 +153,7 @@ test("with nothing restored the card shows the pairing form and reports no clien
   assert.equal(inputs(root)["Name for this computer"].attributes.maxlength, "64");
   assert.ok(button(root, "Pair"));
   assert.equal(status(root).textContent, "");
-  assert.match(text(root), /can do nothing until an admin grants it permissions/);
+  assert.match(text(root), /can read nothing until a Station admin approves it/);
   assert.deepEqual(clients, []);
   assert.deepEqual(service.calls.map(([name]) => name), ["restore"]);
 });
@@ -340,16 +345,58 @@ test("the paired state reports no permissions honestly, and lists granted ones",
 test("a failed permission check shows the mapped text and can be retried", async () => {
   let fail = true;
   const client = fakeClient(async () => {
-    if (fail) throw codeError("unauthorized");
+    if (fail) throw codeError("unavailable");
     return { permissions: [] };
   });
   const { root } = await mount(fakeService({ restore: async () => ({ record: RECORD, client, problem: null }) }));
-  assert.equal(status(root).textContent, DOCUMENTED_ERROR_TEXT.unauthorized);
+  assert.equal(status(root).textContent, DOCUMENTED_ERROR_TEXT.unavailable);
   assert.equal(badge(root).textContent, "Paired");
   fail = false;
   await button(root, "Check permissions").fire("click");
   assert.equal(client.contextCalls, 2);
   assert.match(status(root).textContent, /^Paired\. This computer has no permissions yet/);
+});
+
+const REFUSED = "The Station did not accept this computer's key. It may have been revoked. Forget this Station, then pair again with a new code.";
+
+test("#359 a computer revoked after its approval stops saying Paired, and the page reads the Station again", async () => {
+  let revoked = false;
+  const client = fakeClient(async () => ({ permissions: ["station_status_read"] }),
+    { accessRequest: async () => { if (revoked) throw codeError("unauthorized"); return null; } });
+  const { root, clients } = await mount(fakeService({ restore: async () => ({ record: RECORD, client, problem: null }) }));
+  assert.equal(badge(root).textContent, "Paired");
+  assert.deepEqual(clients, [client]);
+
+  revoked = true;
+  await button(root, "Check permissions").fire("click");
+  assert.equal(badge(root).textContent, "Needs attention");
+  assert.equal(badge(root).className, "badge badge-warning");
+  assert.equal(status(root).textContent, REFUSED);
+  assert.deepEqual(clients, [client, null, client]);
+
+  // Asking once more is no news, so nothing else is read again.
+  await button(root, "Check permissions").fire("click");
+  assert.equal(status(root).textContent, REFUSED);
+  assert.equal(clients.length, 3);
+
+  // A Station that takes the key again (its database was restored) is.
+  revoked = false;
+  await button(root, "Check permissions").fire("click");
+  assert.equal(badge(root).textContent, "Paired");
+  assert.deepEqual(clients.slice(3), [null, client]);
+});
+
+test("#359 revoked between the two questions of a check, or before the page opened: not shown as Paired", async () => {
+  const client = fakeClient(async () => { throw codeError("unauthorized"); });
+  const { root } = await mount(fakeService({ restore: async () => ({ record: RECORD, client, problem: null }) }));
+  assert.equal(badge(root).textContent, "Needs attention");
+  assert.equal(status(root).textContent, REFUSED);
+
+  const gone = fakeClient(undefined, { accessRequest: async () => { throw codeError("unauthorized"); } });
+  const opened = await mount(fakeService({ restore: async () => ({ record: RECORD, client: gone, problem: null }) }));
+  assert.equal(badge(opened.root).textContent, "Needs attention");
+  assert.equal(status(opened.root).textContent, REFUSED);
+  assert.deepEqual(opened.clients, [gone]);
 });
 
 test("a pairing with a problem needs attention, explains it and cannot be checked", async () => {
@@ -588,4 +635,203 @@ test("#350 paired in another tab while this card's own pairing starts: the card 
   assert.deepEqual(clients, [otherClient]);
   assert.equal(badge(root).textContent, "Paired");
   assert.match(text(root), /station-lab-2/);
+});
+
+// --- #342: code first, then ask for access and wait for approval --------------
+
+const UNTIL = 1765600000;
+const waitingFor = (...requested) => ({ requested, removedAtUnix: UNTIL });
+
+// A device client the Station has not approved. `station.request` is its
+// answer: a request, null once approved, or an Error to throw.
+function waitingClient(station, extra = {}) {
+  const client = fakeClient(async () => ({ permissions: ["station_status_read"] }), {
+    asked: [], withdrawn: 0,
+    accessRequest: async () => {
+      if (station.request instanceof Error) throw station.request;
+      return station.request;
+    },
+    requestAccess: async (permissions) => {
+      client.asked.push(permissions);
+      station.request = waitingFor(...permissions);
+      return station.request;
+    },
+    withdrawPairing: async () => { client.withdrawn++; return true; },
+    ...extra
+  });
+  return client;
+}
+
+async function mountWaiting({ station = { request: waitingFor() }, record = RECORD, now = UNTIL - 1000, client, service } = {}) {
+  const timers = [];
+  const device = client ?? waitingClient(station);
+  const svc = fakeService({ restore: async () => ({ record, client: device, problem: null }), ...service });
+  const mounted = await mount(svc, { later: (fn, ms) => { timers.push({ fn, ms }); }, nowUnix: () => now });
+  await settle();
+  return { ...mounted, station, client: device, service: svc, timers,
+    poll: async () => { timers.at(-1).fn(); await settle(); } };
+}
+
+function boxes(root) {
+  return Object.fromEntries(all(root).filter((n) => n.attributes.type === "checkbox")
+    .map((n) => [n.attributes.value, n]));
+}
+function requestStatus(root) { return all(root).find((n) => n.className === "gap-note pairing-request-status"); }
+
+test("#342 pairing with the code leads to the access request, not to access", async () => {
+  const client = waitingClient({ request: waitingFor() });
+  const { root } = await mount(fakeService({ pair: async () => ({ record: RECORD, client }) }), { later: () => {} });
+  fill(root);
+  button(root, "Pair").fire("click");
+  await settle();
+  assert.equal(badge(root).textContent, "Waiting for approval");
+  assert.equal(badge(root).className, "badge badge-warning");
+  assert.match(status(root).textContent, /Choose the access this computer needs/);
+  assert.equal(client.contextCalls, 0);
+  assert.deepEqual(Object.keys(boxes(root)), ["auth_context_read", "station_status_read", "outbound_evidence_read"]);
+  assert.ok(Object.values(boxes(root)).every((box) => box.checked === false));
+  assert.match(text(root), /Mail accounts sign in separately after the approval/);
+});
+
+test("#342 the ticked access goes to the Station as one request, and can be changed", async () => {
+  const { root, client } = await mountWaiting();
+  boxes(root).auth_context_read.checked = true;
+  boxes(root).station_status_read.checked = true;
+  button(root, "Ask for this access").fire("click");
+  await settle();
+  assert.deepEqual(client.asked, [["auth_context_read", "station_status_read"]]);
+  assert.match(status(root).textContent, /^Waiting for a Station admin to approve/);
+  assert.equal(boxes(root).station_status_read.checked, true);
+
+  boxes(root).auth_context_read.checked = false;
+  button(root, "Change the request").fire("click");
+  await settle();
+  assert.deepEqual(client.asked[1], ["station_status_read"]);
+  assert.equal(boxes(root).auth_context_read.checked, false);
+});
+
+test("#342 a request that could not be sent says so, keeps the ticks and can be sent again", async () => {
+  let fail = true;
+  const station = { request: waitingFor() };
+  const client = waitingClient(station);
+  const send = client.requestAccess;
+  client.requestAccess = async (p) => { if (fail) throw codeError("connection_failed"); return send(p); };
+  const { root } = await mountWaiting({ station, client });
+  boxes(root).station_status_read.checked = true;
+  button(root, "Ask for this access").fire("click");
+  await settle();
+  assert.match(requestStatus(root).textContent, /^The request was not sent\. Could not reach/);
+  assert.equal(boxes(root).station_status_read.checked, true);
+  assert.equal(button(root, "Ask for this access").disabled, false);
+  fail = false;
+  button(root, "Ask for this access").fire("click");
+  await settle();
+  assert.deepEqual(client.asked, [["station_status_read"]]);
+});
+
+test("#342 while it waits the card looks again, keeps half-made choices and shows the approval", async () => {
+  const { root, clients, client, station, service, timers, poll } = await mountWaiting();
+  assert.equal(timers.at(-1).ms, 30_000);
+  assert.deepEqual(service.calls.at(-1), ["noteWaiting", { origin: RECORD.origin, deviceId: RECORD.deviceId }, UNTIL]);
+  boxes(root).outbound_evidence_read.checked = true;
+  await poll();
+  assert.equal(boxes(root).outbound_evidence_read.checked, true);
+
+  station.request = codeError("connection_failed");
+  await poll();
+  assert.equal(badge(root).textContent, "Waiting for approval");
+
+  station.request = null;
+  const count = timers.length;
+  await poll();
+  assert.equal(badge(root).textContent, "Paired");
+  assert.equal(status(root).textContent, "Paired. Permissions granted by the Station: station_status_read.");
+  assert.deepEqual(boxes(root), {});
+  // The page's Station parts read again through the same client.
+  assert.deepEqual(clients, [client, null, client]);
+  assert.deepEqual(service.calls.at(-1).slice(0, 1).concat(service.calls.at(-1)[2]), ["noteWaiting", null]);
+  assert.equal(timers.length, count);
+});
+
+test("#342 approved without the right to read its own permissions is not shown as a failure", async () => {
+  const client = fakeClient(async () => { throw codeError("forbidden"); });
+  const { root } = await mountWaiting({ client });
+  assert.equal(badge(root).textContent, "Paired");
+  assert.match(status(root).textContent, /^Paired and approved\./);
+});
+
+test("#342 a pairing the Station no longer accepts claims no proven cause, and allows a new one", async () => {
+  for (const [now, words] of [
+    [UNTIL - 1, / A Station admin refused or removed it\./],
+    // A passed deadline doesn't prove expiry.
+    [UNTIL, / Nobody approved it in time, or a Station admin refused or removed it\./]
+  ]) {
+    // Found while the card is open, and found at the next start.
+    const open = await mountWaiting({ now });
+    open.station.request = codeError("unauthorized");
+    await open.poll();
+    const later = await mountWaiting({ now, station: { request: codeError("unauthorized") },
+      record: { ...RECORD, waitingUntilUnix: UNTIL } });
+    for (const { root } of [open, later]) {
+      assert.equal(badge(root).textContent, "No longer paired");
+      assert.match(status(root).textContent, /^The Station no longer accepts this computer's pairing\./);
+      assert.match(status(root).textContent, words);
+      assert.match(status(root).textContent, /Forget this Station, then pair again with a new code\./);
+      assert.deepEqual(boxes(root), {});
+      await button(root, "Forget this Station").fire("click");
+      assert.ok(button(root, "Pair"));
+    }
+  }
+});
+
+test("#342 cancelling withdraws at the Station, forgets it here and returns to the form", async () => {
+  const { root, clients, client, service } = await mountWaiting();
+  button(root, "Cancel this pairing").fire("click");
+  await settle();
+  assert.equal(client.withdrawn, 1);
+  assert.equal(service.count("forget"), 1);
+  assert.equal(badge(root).textContent, "Not paired");
+  assert.match(status(root).textContent, /^You cancelled this pairing\./);
+  assert.ok(button(root, "Pair"));
+  assert.equal(clients.at(-1), null);
+});
+
+test("#342 a cancel the Station did not take forgets nothing", async () => {
+  const station = { request: waitingFor() };
+  const client = waitingClient(station, { withdrawPairing: async () => { throw codeError("connection_failed"); } });
+  const { root, service } = await mountWaiting({ station, client });
+  button(root, "Cancel this pairing").fire("click");
+  await settle();
+  assert.match(requestStatus(root).textContent, /^The pairing was not cancelled\./);
+  assert.equal(service.count("forget"), 0);
+  assert.equal(button(root, "Cancel this pairing").disabled, false);
+});
+
+test("#342 a cancel that crosses the approval keeps the pairing and shows it approved", async () => {
+  const station = { request: waitingFor() };
+  const client = waitingClient(station, { withdrawPairing: async () => { station.request = null; return false; } });
+  const { root, service } = await mountWaiting({ station, client });
+  button(root, "Cancel this pairing").fire("click");
+  await settle();
+  assert.equal(badge(root).textContent, "Paired");
+  assert.equal(service.count("forget"), 0);
+});
+
+test("#342 cancelled at the Station but not removed here: says so and leaves Forget", async () => {
+  const { root } = await mountWaiting({ service: { forget: async () => { throw new Error("SECRET"); } } });
+  button(root, "Cancel this pairing").fire("click");
+  await settle();
+  assert.equal(badge(root).textContent, "Cancelled");
+  assert.match(status(root).textContent, /cancelled on the Station.*Press Forget this Station/);
+  assert.doesNotMatch(rendered(root), /SECRET/);
+  assert.notEqual(button(root, "Forget this Station").disabled, true);
+});
+
+test("#342 a look that is due after the Station was forgotten does nothing", async () => {
+  const { root, timers, station } = await mountWaiting();
+  await button(root, "Forget this Station").fire("click");
+  station.request = null;
+  timers.at(-1).fn();
+  await settle();
+  assert.equal(badge(root).textContent, "Not paired");
 });

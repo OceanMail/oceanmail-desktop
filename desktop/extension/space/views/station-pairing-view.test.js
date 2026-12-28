@@ -539,3 +539,53 @@ test("#328 forgotten in another tab while this card's permission check runs: fol
   assert.deepEqual(clients, [client, null]);
   assert.equal(badge(root).textContent, "Not paired");
 });
+
+test("#350 paired in another tab while this card's own pairing starts: the card waits for its attempt, then follows", async () => {
+  // The storage event's restore is held until this card's Pair has been
+  // pressed, so the second busy check in pairingChanged() is the only thing
+  // that keeps the card from swapping under the running attempt.
+  let stored = null;
+  let heldRestore = null;
+  let refusePair;
+  const otherClient = fakeClient();
+  const other = { record: { ...RECORD, stationId: "station-lab-2", deviceId: "dev-43" }, client: otherClient, problem: null };
+  const service = fakeService({
+    restore: async () => (heldRestore ? heldRestore.promise : stored),
+    pair: () => new Promise((resolve, reject) => { refusePair = reject; })
+  });
+  const { root, clients, card } = await mountCard(service);
+  assert.equal(badge(root).textContent, "Not paired");
+
+  // 2. Another tab pairs; its event starts pairingChanged(), whose restore waits.
+  stored = other;
+  let releaseRestore;
+  heldRestore = { promise: new Promise((resolve) => { releaseRestore = resolve; }) };
+  const changed = card.pairingChanged();
+  assert.equal(service.count("restore"), 2);
+
+  // 3. The user presses Pair in this card.
+  fill(root);
+  button(root, "Pair").click();
+  await settle();
+  assert.equal(service.count("pair"), 1);
+
+  // 4. The held restore comes back with the other tab's pairing.
+  heldRestore = null;
+  releaseRestore(other);
+  await changed;
+  await settle();
+  assert.equal(badge(root).textContent, "Not paired", "the form stays while this card's attempt runs");
+  assert.equal(button(root, "Pair").disabled, true);
+  assert.equal(status(root).textContent, "Connecting to the Station…");
+  assert.deepEqual(clients, [], "no client is handed over while this card's attempt runs");
+
+  // The attempt ends (the Station profile is already paired), and the
+  // remembered change is looked at then.
+  refusePair(codeError("already_paired"));
+  await settle();
+  await settle();
+  assert.equal(service.count("restore"), 3);
+  assert.deepEqual(clients, [otherClient]);
+  assert.equal(badge(root).textContent, "Paired");
+  assert.match(text(root), /station-lab-2/);
+});

@@ -41,11 +41,14 @@ const STATION_REQUEST_TIMEOUT_MS = 5000;
 
 async function getJson(baseUrl, path) {
   let response;
+  // The timeout covers the body too: a Station that sends its headers and
+  // then stalls is "timeout", the same as one that never answers (#354).
   try {
     response = await fetch(`${baseUrl}${path}`, {
       method: "GET",
       signal: AbortSignal.timeout(STATION_REQUEST_TIMEOUT_MS)
     });
+    if (response.ok) return await response.json();
   } catch (err) {
     if (err && err.name === "TimeoutError") {
       const timeout = new Error(`Station API ${path} did not respond within ${STATION_REQUEST_TIMEOUT_MS}ms`);
@@ -54,14 +57,11 @@ async function getJson(baseUrl, path) {
     }
     throw err;
   }
-  if (!response.ok) {
-    // `status` lets the caller state the answer in words (401 is "refused
-    // this computer", not a Station fault) instead of showing this message.
-    const error = new Error(`Station API ${path} returned HTTP ${response.status}`);
-    error.status = response.status;
-    throw error;
-  }
-  return response.json();
+  // `status` lets the caller state the answer in words (401 is "refused
+  // this computer", not a Station fault) instead of showing this message.
+  const error = new Error(`Station API ${path} returned HTTP ${response.status}`);
+  error.status = response.status;
+  throw error;
 }
 
 // Development and lab only: the one unauthenticated loopback read, for the

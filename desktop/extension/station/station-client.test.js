@@ -125,6 +125,39 @@ test("Implemented.health surfaces a clear timeout message instead of a raw Abort
   );
 });
 
+// #354: the signal also aborts reading the body. A Station that sends its
+// headers and then stalls must read as "timeout", not as unreachable.
+test("Implemented.health gives the same timeout error when the body stalls after the headers", async () => {
+  globalThis.fetch = async (url, options) => ({
+    ok: true,
+    status: 200,
+    json: () => new Promise((resolve, reject) => {
+      assert.ok(options.signal instanceof AbortSignal);
+      const timeoutError = new Error("The operation was aborted due to timeout");
+      timeoutError.name = "TimeoutError";
+      reject(timeoutError);
+    })
+  });
+
+  await assert.rejects(
+    () => Implemented.health("http://127.0.0.1:8080"),
+    (err) => err.code === "timeout" && /did not respond within \d+ms/.test(err.message)
+  );
+});
+
+test("Implemented.health rethrows a body that is not JSON unchanged", async () => {
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => { throw new SyntaxError("Unexpected token < in JSON"); }
+  });
+
+  await assert.rejects(
+    () => Implemented.health("http://127.0.0.1:8080"),
+    (err) => err instanceof SyntaxError && err.code === undefined
+  );
+});
+
 test("Implemented.health rethrows a non-timeout fetch error unchanged", async () => {
   globalThis.fetch = async () => {
     throw new Error("network unreachable");

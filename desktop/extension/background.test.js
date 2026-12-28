@@ -421,6 +421,33 @@ test("Saved marker: a folder OceanMail creates is marked by account id plus path
   assert.equal(mod.savedMarkerKey(SHIP.id, "/Saved"), SHIP_SAVED_KEY);
 });
 
+test("Saved marker: when folders.create() answers with another folder, the real Saved is marked (#365)", async () => {
+  const { mod, storage } = await savedMarkerFixture();
+  const create = browser.folders.create;
+  browser.folders.create = async (...args) => {
+    await create(...args);
+    return { name: "Drafts", path: "/Drafts" };
+  };
+  const [result] = await mod.ensureSavedFolders([SHIP.id], { accountOrigins: { [SHIP.id]: "created" } });
+  assert.equal(result.path, "/Saved");
+  assert.equal(result.created, true);
+  assert.deepEqual(storage.oceanmailSavedFolderMarkers, { [SHIP_SAVED_KEY]: true });
+});
+
+test("Saved marker: a marker on Drafts from before #365 moves to the real Saved", async () => {
+  const { mod, calls, storage } = await savedMarkerFixture({
+    foldersByAccount: { [SHIP.id]: [{ name: "Drafts", path: "/Drafts" }, { name: "Saved", path: "/Saved" }] },
+    storage: {
+      oceanmailSavedFolderMarkers: { [JSON.stringify([SHIP.id, "/Drafts"])]: true },
+      oceanmailSavedMarkerMigrated: { [SHIP.id]: true }
+    }
+  });
+  const [result] = await mod.ensureSavedFolders([SHIP.id], { accountOrigins: { [SHIP.id]: "created" } });
+  assert.equal(result.path, "/Saved");
+  assert.equal(calls.foldersCreate.length, 0, "no second folder is made");
+  assert.deepEqual(storage.oceanmailSavedFolderMarkers, { [SHIP_SAVED_KEY]: true });
+});
+
 test("Saved marker: a marked folder is reused with no new folder, on every later start", async () => {
   const { mod, calls } = await savedMarkerFixture({
     foldersByAccount: { [SHIP.id]: [{ name: "Saved", path: "/Saved" }] },
@@ -1833,17 +1860,27 @@ class FakeNode {
   querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
 }
 
+// A few of Thunderbird's own columns, as `getDefaultColumns()` gives them.
+const DEFAULT_COLUMNS = [
+  { id: "subjectCol", ordinal: 5 },
+  { id: "dateCol", ordinal: 13 },
+  { id: "priorityCol", ordinal: 16, hidden: true },
+  { id: "sizeCol", ordinal: 18, hidden: true },
+  { id: "oceanmailStatus", ordinal: 23, hidden: true } // as registered
+];
+
 function folderWithColumns(name, { isServer = false, flags = 0, columnStates = {} } = {}) {
-  let stored = JSON.stringify(columnStates);
+  const properties = { columnStates: JSON.stringify(columnStates) };
   return {
     name,
     isServer,
     getFlag: (flag) => (flags & flag) !== 0,
     msgDatabase: { dBFolderInfo: {
-      getCharProperty: (key) => (key === "columnStates" ? stored : ""),
-      setCharProperty: (key, value) => { if (key === "columnStates") stored = value; }
+      getCharProperty: (key) => properties[key] || "",
+      setCharProperty: (key, value) => { properties[key] = value; }
     } },
-    get columnStates() { return JSON.parse(stored); }
+    get columnStates() { return JSON.parse(properties.columnStates); },
+    set columnStates(states) { properties.columnStates = JSON.stringify(states); }
   };
 }
 
@@ -1928,7 +1965,8 @@ function loadMailFoldersExperiment() {
     "chrome://messenger/content/ThreadPaneColumns.mjs": { ThreadPaneColumns: {
       addCustomColumn: (id, def) => { columns.added.push(id); columns.defs[id] = def; },
       refreshCustomColumn: (id) => columns.refreshed.push(id),
-      removeCustomColumn: (id) => columns.removed.push(id)
+      removeCustomColumn: (id) => columns.removed.push(id),
+      getDefaultColumns: () => DEFAULT_COLUMNS.map((c) => ({ ...c }))
     } }
   };
   const chromeBrowser = { currentURI: { spec: "about:3pane" }, contentDocument: doc, contentWindow: paneWindow };
@@ -2005,6 +2043,56 @@ test("Experiment folder sync touches only the given OceanMail account: no row, c
   }
   assert.equal(fresh.doc.querySelectorAll("[data-oceanmail-pseudo]").length, 0);
   assert.deepEqual(fresh.gmail.folders.sent.columnStates, { subjectCol: { visible: true } });
+});
+
+test("Experiment columns: a folder with no saved layout keeps Thunderbird's default columns (#365)", async () => {
+  const { api, ship } = loadMailFoldersExperiment();
+  await api.syncFolders([ship.account.key]);
+  const inbox = ship.folders.inbox.columnStates;
+  assert.equal(inbox.subjectCol.visible, true, "the subject is shown");
+  assert.equal(inbox.dateCol.visible, true, "the date is shown");
+  assert.equal(inbox.sizeCol.visible, false, "a column hidden by default stays hidden");
+  assert.equal(inbox.priorityCol.visible, true, "the priority is shown");
+  assert.equal(inbox.priorityCol.ordinal, 16, "in Thunderbird's own place");
+  assert.equal("oceanmailStatus" in inbox, false, "no status column in the Inbox");
+});
+
+test("Experiment columns: a layout damaged before #365 is repaired", async () => {
+  const { api, ship } = loadMailFoldersExperiment();
+  ship.folders.sent.columnStates = {
+    oceanmailStatus: { visible: true, ordinal: 90 }, priorityCol: { visible: true, ordinal: 90 }
+  };
+  await api.syncFolders([ship.account.key]);
+  const sent = ship.folders.sent.columnStates;
+  for (const id of ["subjectCol", "dateCol", "priorityCol", "oceanmailStatus"]) {
+    assert.equal(sent[id].visible, true, `${id} is shown`);
+  }
+});
+
+test("Experiment columns: a column the user hides stays hidden, also after a restart (#365)", async () => {
+  const { api, experiment, ship } = loadMailFoldersExperiment();
+  await api.syncFolders([ship.account.key]);
+  for (const [name, id] of [["inbox", "priorityCol"], ["sent", "oceanmailStatus"]]) {
+    const states = ship.folders[name].columnStates;
+    states[id].visible = false;
+    ship.folders[name].columnStates = states;
+  }
+  await api.syncFolders([ship.account.key]);
+  assert.equal(ship.folders.inbox.columnStates.priorityCol.visible, false);
+  assert.equal(ship.folders.sent.columnStates.oceanmailStatus.visible, false);
+
+  experiment.onShutdown(false);
+  assert.equal("oceanmailStatus" in ship.folders.sent.columnStates, false, "no entry is left behind");
+  await api.syncFolders([ship.account.key]);
+  assert.notEqual(ship.folders.sent.columnStates.oceanmailStatus?.visible, true, "still hidden");
+});
+
+test("Experiment columns: the status column comes back when OceanMail is enabled again", async () => {
+  const { api, experiment, ship } = loadMailFoldersExperiment();
+  await api.syncFolders([ship.account.key]);
+  experiment.onShutdown(false);
+  await api.syncFolders([ship.account.key]);
+  assert.equal(ship.folders.sent.columnStates.oceanmailStatus.visible, true);
 });
 
 test("Experiment onShutdown (disable, reload, uninstall) removes every listener and every piece of UI the folder sync added", async () => {

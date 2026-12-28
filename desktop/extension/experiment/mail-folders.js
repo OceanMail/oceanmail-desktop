@@ -62,6 +62,8 @@ const PSEUDO_BODY_CLASS = "oceanmail-pseudo-folder";
 const SENT_BANNER_ID = "oceanmailSentBanner";
 
 const STATUS_COLUMN_ID = "oceanmailStatus";
+// Folder property: the columns OceanMail has shown there once (#365).
+const COLUMNS_SHOWN_KEY = "oceanmailColumnsShown";
 
 function ensureStyle(doc) {
   if (doc.getElementById(PSEUDO_STYLE_ID)) {
@@ -78,7 +80,9 @@ function ensureStyle(doc) {
       grid-template: "folders folderPaneSplitter account-central" auto
                      / minmax(auto, var(--folderPaneSplitter-width)) min-content minmax(auto, 1fr) !important;
     }
-    body.${PSEUDO_BODY_CLASS} :is(#threadPane, #messagePaneSplitter, #messagePane) {
+    /* Account Central shares the overlay's place in the grid, and showed
+       through at the overlay's top (#365). */
+    body.${PSEUDO_BODY_CLASS} :is(#threadPane, #messagePaneSplitter, #messagePane, #accountCentralBrowser) {
       display: none !important;
     }
     #${PSEUDO_OVERLAY_ID} {
@@ -704,19 +708,10 @@ function sentStatusText(msgHdr, accountsByServerKey, sentStatusByLogin) {
  * correction, PR #7 review: an unrelated account/folder with no persisted
  * column layout could otherwise display an empty OceanMail column even
  * though the callback returns blank for it). Visibility is instead granted
- * explicitly, per real Sent folder, ONLY for the exact OceanMail accounts
- * `syncFolders()` was given — by merging `visible:true` into that folder's
- * own real, persisted `columnStates` property (the same one
- * `about3Pane.js`'s `restoreColumnsState()`/`applyPersistedColumnsState()`
- * reads), never touching any other column's saved state. This is also why
- * a newly-registered column needs this at all: Thunderbird only honors a
- * custom column's own `hidden: false` default on a folder that has NEVER
- * had a column layout saved — every already-viewed folder (all lab
- * accounts used in earlier verification) has one, so without this the
- * column would exist (visible via the column picker) but never actually
- * show up.
- *
- * @returns {boolean} whether this actually changed anything
+ * explicitly, per real folder, ONLY for the exact OceanMail accounts
+ * `syncFolders()` was given, in that folder's own real, persisted
+ * `columnStates` property (the same one `about3Pane.js`'s
+ * `restoreColumnsState()`/`applyPersistedColumnsState()` reads).
  */
 function folderColumnState(folder) {
   let db;
@@ -740,95 +735,104 @@ function folderColumnState(folder) {
 }
 
 /**
- * Sets or removes ONE custom (extension-owned) column's visibility entry on
- * one real folder's real, persisted `columnStates`. Full removal (not just
- * `visible:false`) on cleanup, since this key exists in that folder's saved
- * state only because this extension put it there — a stock-Thunderbird
- * uninstall/disable of OceanMail should leave no trace of it.
+ * Shows columns in one real folder, each of them once: a column the user
+ * hides afterwards stays hidden (#365). What was shown is recorded in the
+ * folder, next to its layout.
+ *
+ * Thunderbird hides every column that a saved layout does not name. So a
+ * folder without a layout first gets Thunderbird's own default layout, or it
+ * would show nothing but these columns in Table view. Versions before #365
+ * wrote such a layout, with no entry for the subject; it is repaired here.
+ * Thunderbird itself always saves an entry for every column.
  *
  * @returns {boolean} whether this actually changed anything
  */
-function setCustomColumnVisibility(folder, columnId, visible) {
+function showColumnsOnce(folder, columnIds, ThreadPaneColumns) {
   const found = folderColumnState(folder);
   if (!found) {
     return false;
   }
   const { info, state } = found;
-  if (visible) {
-    if (state[columnId]?.visible) {
-      return false;
+  const shown = shownColumns(info);
+  const wanted = columnIds.filter((id) => !shown.has(id));
+  const incomplete = !Object.hasOwn(state, "subjectCol");
+  if (wanted.length === 0 && !incomplete) {
+    return false;
+  }
+  if (incomplete) {
+    for (const { id, hidden, ordinal } of ThreadPaneColumns.getDefaultColumns(folder)) {
+      if (id === STATUS_COLUMN_ID) {
+        continue; // Ours, hidden by default: only `columnIds` puts it in a layout.
+      }
+      state[id] = { visible: !hidden || state[id]?.visible === true, ordinal };
     }
-    state[columnId] = { ...(state[columnId] || {}), visible: true, ordinal: state[columnId]?.ordinal ?? 90 };
-  } else {
-    if (!(columnId in state)) {
-      return false;
-    }
-    delete state[columnId];
+  }
+  for (const id of wanted) {
+    state[id] = { ...(state[id] || {}), visible: true, ordinal: state[id]?.ordinal ?? 90 };
+    shown.add(id);
   }
   info.setCharProperty("columnStates", JSON.stringify(state));
+  info.setCharProperty(COLUMNS_SHOWN_KEY, [...shown].join(","));
   return true;
 }
 
-/**
- * Makes Thunderbird's own pre-existing NATIVE `priorityCol` (already a real
- * column driven by a message's real stored priority — see
- * `space/lib/importance.js`'s Stage 3) visible on one real folder, for the
- * "Incoming sender-provided conventional priority must be readable as
- * Important" / "a genuine high-priority test email displays as Important"
- * requirements. Unlike `setCustomColumnVisibility`, this is never reversed
- * on cleanup: `priorityCol` is stock Thunderbird state that predates this
- * extension, not an OceanMail-owned key, so forcing it back to hidden on
- * uninstall could just as easily fight a preference the user actually
- * wants to keep — leaving a genuinely useful native column visible is a
- * harmless residual, not "OceanMail column residue".
- *
- * @returns {boolean} whether this actually changed anything
- */
-function makeNativePriorityColumnVisible(folder) {
-  const found = folderColumnState(folder);
-  if (!found) {
-    return false;
-  }
-  const { info, state } = found;
-  if (state.priorityCol?.visible) {
-    return false;
-  }
-  state.priorityCol = { ...(state.priorityCol || {}), visible: true };
-  info.setCharProperty("columnStates", JSON.stringify(state));
-  return true;
-}
-
-function setSentColumnVisibility(account, visible) {
-  let sentFolder;
+function shownColumns(info) {
+  let stored = "";
   try {
-    sentFolder = account.incomingServer.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.SentMail);
+    stored = info.getCharProperty(COLUMNS_SHOWN_KEY);
   } catch {
-    return false;
+    // Nothing recorded.
   }
-  if (!sentFolder) {
-    return false;
+  return new Set((stored || "").split(",").filter(Boolean));
+}
+
+function accountFolder(account, flag) {
+  try {
+    return account.incomingServer.rootFolder.getFolderWithFlags(flag) || null;
+  } catch {
+    return null;
   }
-  return setCustomColumnVisibility(sentFolder, STATUS_COLUMN_ID, visible);
 }
 
 /**
- * @param {object} account
- * @returns {boolean} whether this actually changed anything on either folder
+ * The OceanMail Status column in the account's Sent folder, and
+ * Thunderbird's own `priorityCol` (a message's real stored priority, see
+ * `space/lib/importance.js`'s Stage 3) in Inbox and Sent, so that a
+ * high-priority message can be seen as Important in Table view.
  */
-function makeNativePriorityColumnVisibleForAccount(account) {
-  let changed = false;
-  for (const flag of [Ci.nsMsgFolderFlags.SentMail, Ci.nsMsgFolderFlags.Inbox]) {
-    let folder;
-    try {
-      folder = account.incomingServer.rootFolder.getFolderWithFlags(flag);
-    } catch {
-      continue;
-    }
-    if (folder && makeNativePriorityColumnVisible(folder)) {
-      changed = true;
-    }
+function showAccountColumns(account, ThreadPaneColumns) {
+  const inbox = accountFolder(account, Ci.nsMsgFolderFlags.Inbox);
+  const sent = accountFolder(account, Ci.nsMsgFolderFlags.SentMail);
+  if (inbox) {
+    showColumnsOnce(inbox, ["priorityCol"], ThreadPaneColumns);
   }
-  return changed;
+  if (sent) {
+    showColumnsOnce(sent, ["priorityCol", STATUS_COLUMN_ID], ThreadPaneColumns);
+  }
+}
+
+/**
+ * Cleanup: takes the OceanMail Status entry out of the Sent folder's saved
+ * layout, since it is there only because this extension put it there. The
+ * record that it was shown goes too, so that it comes back with OceanMail,
+ * unless the user had hidden it. `priorityCol` is Thunderbird's own column
+ * and stays as it is: hiding it could fight a choice the user made.
+ */
+function removeStatusColumnState(account) {
+  const sent = accountFolder(account, Ci.nsMsgFolderFlags.SentMail);
+  const found = sent && folderColumnState(sent);
+  if (!found || !Object.hasOwn(found.state, STATUS_COLUMN_ID)) {
+    return;
+  }
+  const { info, state } = found;
+  const hiddenByUser = state[STATUS_COLUMN_ID]?.visible === false;
+  delete state[STATUS_COLUMN_ID];
+  info.setCharProperty("columnStates", JSON.stringify(state));
+  if (!hiddenByUser) {
+    const shown = shownColumns(info);
+    shown.delete(STATUS_COLUMN_ID);
+    info.setCharProperty(COLUMNS_SHOWN_KEY, [...shown].join(","));
+  }
 }
 
 let statusColumnRegistered = false;
@@ -852,7 +856,7 @@ function ensureStatusColumn(ThreadPaneColumns) {
     resizable: true,
     // Hidden by default globally — visibility is granted explicitly, per
     // real Sent folder, only for the exact OceanMail accounts syncFolders()
-    // was given (see setSentColumnVisibility above).
+    // was given (see showAccountColumns above).
     hidden: true,
     sortable: false,
     textCallback(msgHdr) {
@@ -984,8 +988,7 @@ var oceanmailMailFolders = class extends ExtensionAPI {
           try {
             ensureStatusColumn(ThreadPaneColumns);
             for (const account of accounts) {
-              setSentColumnVisibility(account, true);
-              makeNativePriorityColumnVisibleForAccount(account);
+              showAccountColumns(account, ThreadPaneColumns);
             }
             ThreadPaneColumns.refreshCustomColumn(STATUS_COLUMN_ID);
           } catch (err) {
@@ -1046,7 +1049,7 @@ var oceanmailMailFolders = class extends ExtensionAPI {
       // just unregister the global column definition (project-lead
       // correction, PR #7 review).
       for (const account of currentAccountsByServerKey.values()) {
-        setSentColumnVisibility(account, false);
+        removeStatusColumnState(account);
       }
       if (statusColumnRegistered) {
         const { ThreadPaneColumns } = ChromeUtils.importESModule(

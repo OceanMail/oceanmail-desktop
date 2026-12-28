@@ -196,6 +196,13 @@ export async function ensureOceanMailSpaces() {
 //     this start) and an unmarked `/Saved` exists, the account is deferred:
 //     no migration is used up and no folder is created, until a later start.
 //   - A marker whose folder is gone when this runs is dropped.
+//   - `folders.create()` answers with the first folder that appears under
+//     the account. On a new account Thunderbird is still finding the
+//     server's own folders, so that can be Drafts. The answer counts only if
+//     it has the name asked for; otherwise OceanMail waits for its folder to
+//     appear. Versions before #365 marked such a Drafts: a marker on a
+//     folder with a name OceanMail never gives is dropped, and the legacy
+//     migration runs once more for that account, which finds the real Saved.
 //   - Each account's marker and migration flag are written as soon as that
 //     account is done, so one account's failure never loses another's.
 //
@@ -301,6 +308,32 @@ function freeOwnFolderName(rootPaths) {
   return name;
 }
 
+// Whether OceanMail could have given a folder at this path its name.
+function hasOwnSavedName(path) {
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  return name === SAVED_FOLDER_NAME || new RegExp(`^${OWN_SAVED_FOLDER_NAME}( \\d+)?$`).test(name);
+}
+
+/**
+ * The folder that `folders.create()` made, given its answer (#365).
+ * @param {Set<string>} before - the account's folder paths before the create
+ */
+async function createdSavedFolder(accountId, name, answer, before) {
+  if (!answer || typeof answer.path !== "string" || answer.name === name) {
+    return answer;
+  }
+  for (let tries = 0; tries < 40; tries++) {
+    const folders = await browser.folders.query({ accountId });
+    const found = folders.find((f) => f.name === name && typeof f.path === "string" && !before.has(f.path));
+    if (found) {
+      return found;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  // The path asked for stays on record, so the next start finds the folder.
+  throw new Error(`folders.create() answered with ${answer.path}, and ${name} did not appear`);
+}
+
 /**
  * @param {string[]} accountIds - exact OceanMail account ids.
  * @param {{accountOrigins?: Record<string, string>}} [options]
@@ -373,7 +406,12 @@ async function ensureSavedFolderForAccount(account, origin, { markers, migrated,
   // root (a namespace prefix) keeps its marker.
   for (const key of Object.keys(markers)) {
     const [markedAccount, markedPath] = JSON.parse(key);
-    if (markedAccount === account.id && !allPaths.has(markedPath)) {
+    if (markedAccount !== account.id) continue;
+    if (!hasOwnSavedName(markedPath)) {
+      delete markers[key];
+      delete migrated[account.id];
+      markChanged();
+    } else if (!allPaths.has(markedPath)) {
       delete markers[key];
       markChanged();
     }
@@ -435,7 +473,8 @@ async function ensureSavedFolderForAccount(account, origin, { markers, migrated,
     delete pending[account.id];
     throw err;
   }
-  const createdFolder = await browser.folders.create(account.rootFolder.id, name);
+  const createdFolder = await createdSavedFolder(
+    account.id, name, await browser.folders.create(account.rootFolder.id, name), allPaths);
   const path = createdFolder && typeof createdFolder.path === "string" ? createdFolder.path : `/${name}`;
   if (path !== `/${name}`) {
     // Below the root (#244): record where it really is before the marker

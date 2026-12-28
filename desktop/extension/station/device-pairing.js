@@ -134,6 +134,13 @@ export async function publicKeyHex(keyPair, subtle = globalThis.crypto.subtle) {
   return hex(new Uint8Array(await subtle.exportKey("raw", keyPair.publicKey)));
 }
 
+// This device's key as people compare it, the same text as the Station's
+// `key_fingerprint`: SHA-256 of the raw public key, in groups of four digits.
+export async function keyFingerprint(publicKey, subtle = globalThis.crypto.subtle) {
+  const raw = await subtle.exportKey("raw", publicKey);
+  return hex(new Uint8Array(await subtle.digest("SHA-256", raw))).match(/.{4}/g).join(" ");
+}
+
 async function request(fetchImpl, origin, path, { method = "GET", body, token } = {}) {
   const headers = {};
   if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -303,15 +310,20 @@ export function createDeviceClient({ origin, stationId, deviceId, privateKey,
   // waits, which means approved: a refused, withdrawn or expired device can't
   // log in, so it fails in currentToken() as "unauthorized".
   async function ownRequest(method, body) {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const response = await request(fetchImpl, origin, "/api/v1/pairing/request",
-        { method, body, token: await currentToken() });
-      if (response.status === 401 && attempt === 0) { token = null; continue; }
-      if (response.status === 401) return null;
-      if (!response.ok) throw statusFailure(response.status);
-      return response.value ?? {};
+    const send = (bearer) => request(fetchImpl, origin, "/api/v1/pairing/request", { method, body, token: bearer });
+    const before = token;
+    const used = await currentToken();
+    let response = await send(used);
+    // A token from before this call may be stale, so the key is proved again,
+    // once. One made for this call is not, and an approved device always gets
+    // this 401 (#362).
+    if (response.status === 401 && used === before) {
+      if (token === used) token = null;
+      response = await send(await currentToken());
     }
-    return null;
+    if (response.status === 401) return null;
+    if (!response.ok) throw statusFailure(response.status);
+    return response.value ?? {};
   }
 
   async function readRequest(method, body) {

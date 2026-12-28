@@ -345,16 +345,58 @@ test("the paired state reports no permissions honestly, and lists granted ones",
 test("a failed permission check shows the mapped text and can be retried", async () => {
   let fail = true;
   const client = fakeClient(async () => {
-    if (fail) throw codeError("unauthorized");
+    if (fail) throw codeError("unavailable");
     return { permissions: [] };
   });
   const { root } = await mount(fakeService({ restore: async () => ({ record: RECORD, client, problem: null }) }));
-  assert.equal(status(root).textContent, DOCUMENTED_ERROR_TEXT.unauthorized);
+  assert.equal(status(root).textContent, DOCUMENTED_ERROR_TEXT.unavailable);
   assert.equal(badge(root).textContent, "Paired");
   fail = false;
   await button(root, "Check permissions").fire("click");
   assert.equal(client.contextCalls, 2);
   assert.match(status(root).textContent, /^Paired\. This computer has no permissions yet/);
+});
+
+const REFUSED = "The Station did not accept this computer's key. It may have been revoked. Forget this Station, then pair again with a new code.";
+
+test("#359 a computer revoked after its approval stops saying Paired, and the page reads the Station again", async () => {
+  let revoked = false;
+  const client = fakeClient(async () => ({ permissions: ["station_status_read"] }),
+    { accessRequest: async () => { if (revoked) throw codeError("unauthorized"); return null; } });
+  const { root, clients } = await mount(fakeService({ restore: async () => ({ record: RECORD, client, problem: null }) }));
+  assert.equal(badge(root).textContent, "Paired");
+  assert.deepEqual(clients, [client]);
+
+  revoked = true;
+  await button(root, "Check permissions").fire("click");
+  assert.equal(badge(root).textContent, "Needs attention");
+  assert.equal(badge(root).className, "badge badge-warning");
+  assert.equal(status(root).textContent, REFUSED);
+  assert.deepEqual(clients, [client, null, client]);
+
+  // Asking once more is no news, so nothing else is read again.
+  await button(root, "Check permissions").fire("click");
+  assert.equal(status(root).textContent, REFUSED);
+  assert.equal(clients.length, 3);
+
+  // A Station that takes the key again (its database was restored) is.
+  revoked = false;
+  await button(root, "Check permissions").fire("click");
+  assert.equal(badge(root).textContent, "Paired");
+  assert.deepEqual(clients.slice(3), [null, client]);
+});
+
+test("#359 revoked between the two questions of a check, or before the page opened: not shown as Paired", async () => {
+  const client = fakeClient(async () => { throw codeError("unauthorized"); });
+  const { root } = await mount(fakeService({ restore: async () => ({ record: RECORD, client, problem: null }) }));
+  assert.equal(badge(root).textContent, "Needs attention");
+  assert.equal(status(root).textContent, REFUSED);
+
+  const gone = fakeClient(undefined, { accessRequest: async () => { throw codeError("unauthorized"); } });
+  const opened = await mount(fakeService({ restore: async () => ({ record: RECORD, client: gone, problem: null }) }));
+  assert.equal(badge(opened.root).textContent, "Needs attention");
+  assert.equal(status(opened.root).textContent, REFUSED);
+  assert.deepEqual(opened.clients, [gone]);
 });
 
 test("a pairing with a problem needs attention, explains it and cannot be checked", async () => {

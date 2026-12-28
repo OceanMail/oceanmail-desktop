@@ -163,9 +163,13 @@ manifest. Until an OceanMail release key exists, HTTPS plus this hash is the
 check (ADR-018 resolution 3). Thunderbird refuses a downloaded package whose
 hash differs. The script refuses a `--version` that is not
 `extension/manifest.json`'s version, an empty package and a non-HTTPS link.
-It does not build the `.xpi`, upload anything or touch the update server.
-Tests: `packaging/make-extension-updates.test.js`, with the hash checked
-against `packaging/fixtures/fixture.xpi`.
+It also reads the `manifest.json` inside the `.xpi` and refuses a package
+whose own version or add-on ID differs, or that has no top-level
+`manifest.json`, so an older build can't be published under a new version
+(#353). It does not build the `.xpi`, upload anything or touch the update
+server. Tests: `packaging/make-extension-updates.test.js`, with the hash
+checked against `packaging/fixtures/fixture.xpi` and the package checks
+against zip archives the test builds.
 
 ## Thunderbird update description (update.xml)
 

@@ -917,3 +917,12 @@ test("#363 a computer that never waited and is refused keeps the revoked text, n
   assert.equal(status(root).textContent, REFUSED);
   assert.doesNotMatch(status(root).textContent, /no longer accepts this computer's pairing/);
 });
+
+// #375: while waiting without a fingerprint (the digest failed), the card has
+// nothing to compare, so it doesn't point the admin at one.
+test("#375 waiting without a key fingerprint shows Not available and no admin note", async () => {
+  const { root } = await mountWaiting();
+  assert.equal(badge(root).textContent, "Waiting for approval");
+  assert.equal(value(root, "Key fingerprint"), "Not available");
+  assert.doesNotMatch(rendered(root), /The admin sees the same key fingerprint/);
+});

@@ -150,6 +150,9 @@ export async function mountStationPairing(container, { service, onClient, defaul
     // When the Station gives up waiting for an approval; null when this
     // computer is not known to be waiting.
     let waitingUntil = record.waitingUntilUnix ?? null;
+    // Whether the Station took this computer's key at the last check; null
+    // before the first one.
+    let accepted = null;
     let checks = 0;
     const isShown = () => isLive() && shown === record;
 
@@ -158,6 +161,12 @@ export async function mountStationPairing(container, { service, onClient, defaul
       // Only the wording after a restart depends on this, so a failed write
       // changes nothing the user has to act on.
       service.noteWaiting({ origin: record.origin, deviceId: record.deviceId }, untilUnix).catch(() => {});
+    }
+
+    // The page's other Station parts read again with the same client.
+    function readAgain() {
+      onClient(null);
+      onClient(client);
     }
 
     // A quiet check is the card's own, every 30 s while it waits. It never
@@ -171,8 +180,10 @@ export async function mountStationPairing(container, { service, onClient, defaul
         request = await client.accessRequest();
       } catch (err) {
         if (!current()) return;
-        if (err && err.code === "unauthorized" && waitingUntil !== null) showGone();
-        else {
+        if (err && err.code === "unauthorized") {
+          if (waitingUntil !== null) showGone();
+          else showRefused();
+        } else {
           if (!quiet) status.textContent = pairingErrorText(err);
           if (waitingUntil !== null) pollLater();
         }
@@ -198,12 +209,10 @@ export async function mountStationPairing(container, { service, onClient, defaul
     async function showApproved(current) {
       waitingBox.replaceChildren();
       setBadge("success", "Paired");
-      if (waitingUntil !== null) {
-        noteWaiting(null);
-        // Approved just now: read the page's Station parts again.
-        onClient(null);
-        onClient(client);
-      }
+      const news = waitingUntil !== null || accepted === false;
+      if (waitingUntil !== null) noteWaiting(null);
+      accepted = true;
+      if (news) readAgain();
       try {
         const context = await client.context();
         if (!current()) return;
@@ -212,10 +221,21 @@ export async function mountStationPairing(container, { service, onClient, defaul
           : `Paired. Permissions granted by the Station: ${context.permissions.join(", ")}.`;
       } catch (err) {
         if (!current()) return;
+        if (err && err.code === "unauthorized") { showRefused(); return; }
         status.textContent = err && err.code === "forbidden"
           ? "Paired and approved. This computer has no permission to read its own list of permissions; a Station admin can grant it."
           : pairingErrorText(err);
       }
+    }
+
+    // The Station refuses the key of a computer that was not waiting (#359).
+    // The status bar must not go on saying that the Station answers it.
+    function showRefused() {
+      const news = accepted === true;
+      accepted = false;
+      setBadge("warning", "Needs attention");
+      status.textContent = `The Station did not accept this computer's key. It may have been revoked. ${PAIR_AGAIN}`;
+      if (news) readAgain();
     }
 
     // The Station no longer knows a computer that was waiting, and doesn't say

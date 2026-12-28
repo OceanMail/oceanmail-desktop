@@ -233,7 +233,9 @@ try {
 
   onConsole("revoke", "--device-id", waiting.device_id);
   await act("press", "Check permissions");
-  await shows("It may have been revoked; pair again.");
+  await shows("It may have been revoked. Forget this Station");
+  await shows("Needs attention");
+  assert.doesNotMatch((await act("look")).page, /Station: answering/i);
   await act("press", "Forget this Station");
   await shows("Pair with your Station");
   pass("a revoked computer is told so, and can forget the Station");

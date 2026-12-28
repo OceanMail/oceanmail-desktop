@@ -108,7 +108,7 @@ export async function mountStationPairing(container, { service, onClient, defaul
 
   async function showPaired(state) {
     card.replaceChildren();
-    const { record, client, problem } = state;
+    const { record, client, problem, keyFingerprint } = state;
     shown = record;
     const badge = el("span", { className: `badge ${client ? "badge-success" : "badge-warning"}`,
       text: client ? "Paired" : "Needs attention" });
@@ -122,6 +122,7 @@ export async function mountStationPairing(container, { service, onClient, defaul
     const grid = el("div", { className: "field-grid" });
     for (const [label, value] of [["Station", record.stationId], ["Address", record.origin],
       ["This computer", record.label], ["Device id", record.deviceId],
+      ["Key fingerprint", keyFingerprint || "Not available"],
       ["CA fingerprint", shortFingerprint(record.caSha256)],
       ["Paired", new Date(record.pairedAtUnix * 1000).toLocaleString()]]) {
       grid.appendChild(el("div", { className: "field" }, [
@@ -271,6 +272,8 @@ export async function mountStationPairing(container, { service, onClient, defaul
           boxes.map((b) => b.label)),
         el("div", { className: "station-check" }, [askBtn, cancelBtn]),
         note,
+        ...(keyFingerprint ? [el("p", { className: "gap-note",
+          text: "The admin sees the same key fingerprint on the Station's approval page. If it differs, it is another computer." })] : []),
         el("p", { className: "gap-note",
           text: `If nobody approves it by ${new Date(request.removedAtUnix * 1000).toLocaleString()}, the Station removes this pairing. Mail accounts sign in separately after the approval.` })
       );

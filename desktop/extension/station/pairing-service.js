@@ -4,7 +4,7 @@
 // be unit-tested without Thunderbird.
 
 import {
-  createDeviceClient, failure, generateDeviceKeyPair, normalizeCaFingerprint,
+  createDeviceClient, failure, generateDeviceKeyPair, keyFingerprint, normalizeCaFingerprint,
   normalizePairingCode, pairDevice, parseStationAddress, validDeviceLabel
 } from "./device-pairing.js";
 import {
@@ -127,7 +127,8 @@ export function createPairingService({ storage, idb, permissions, trust, fetchIm
     // The pairing record now owns the CA cleanup. If releasing fails, the
     // next retryCaCleanup releases it, since the record owns it.
     if (trustResult.code === "trusted") await trust.releaseStationCaChange(caSha256).catch(() => {});
-    return { record: await loadPairing(storage), client: clientFor(record, keyPair) };
+    return { record: await loadPairing(storage), client: clientFor(record, keyPair),
+      keyFingerprint: await fingerprintOf(keyPair) };
   }
 
   // Undoes every journaled CA trust change that no saved pairing record
@@ -159,6 +160,12 @@ export function createPairingService({ storage, idb, permissions, trust, fetchIm
       deviceId: record.deviceId, privateKey: keyPair.privateKey, fetchImpl, subtle, nowUnix });
   }
 
+  // What a Station admin compares with the approval page. The pairing works
+  // without it, so a failure only leaves it out (null).
+  function fingerprintOf(keyPair) {
+    return keyFingerprint(keyPair.publicKey, subtle).catch(() => null);
+  }
+
   // Restores a saved pairing on page load. Returns null when there is none
   // or it is incomplete (for example the key store was cleared).
   // Runs under the same lock as pair(), so a page opened during another
@@ -174,9 +181,10 @@ export function createPairingService({ storage, idb, permissions, trust, fetchIm
     if (!record) return null;
     const keyPair = await loadKeyPair(idb);
     if (!keyPair) return { record, client: null, problem: "missing_device_key" };
+    const fingerprint = await fingerprintOf(keyPair);
     const trusted = await trust.isStationCaTrusted(record.caSha256);
-    if (!trusted) return { record, client: null, problem: "ca_not_trusted" };
-    return { record, client: clientFor(record, keyPair), problem: null };
+    if (!trusted) return { record, client: null, problem: "ca_not_trusted", keyFingerprint: fingerprint };
+    return { record, client: clientFor(record, keyPair), problem: null, keyFingerprint: fingerprint };
   }
 
   // Remembers that this device waits for approval and until when, or (null)

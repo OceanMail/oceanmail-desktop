@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { keyFingerprint } from "./device-pairing.js";
 import { createPairingService } from "./pairing-service.js";
 
 // STATIC / UNIT: pairing sequence and cleanup with fake storage, IndexedDB,
@@ -99,7 +100,7 @@ test("host permission is requested for the Station host only", async () => {
 
 test("pair trusts the CA first, then pairs, then persists record and key", async () => {
   const { svc, deps } = service();
-  const { record, client } = await svc.pair(svc.prepare(FORM));
+  const { record, client, keyFingerprint: shown } = await svc.pair(svc.prepare(FORM));
   assert.deepEqual(deps.trust.calls[0], ["trust", "192.168.4.1", 8443, FP]);
   assert.deepEqual(deps.calls, ["/api/v1/devices/pair"]);
   assert.equal(record.deviceId, "dev-1");
@@ -109,6 +110,9 @@ test("pair trusts the CA first, then pairs, then persists record and key", async
   const restored = await svc.restore();
   assert.equal(restored.problem, null);
   assert.equal(restored.record.stationId, "station-1");
+  // #366: the fingerprint is of the stored key, after pairing and after a restart.
+  assert.equal(shown, await keyFingerprint(deps.idb.rows.get("device").publicKey));
+  assert.equal(restored.keyFingerprint, shown);
 });
 
 test("CA mismatch stops before any pairing request", async () => {
@@ -136,7 +140,9 @@ test("restore reports a missing key or an untrusted CA instead of a client", asy
   const { svc, deps } = service();
   await svc.pair(svc.prepare(FORM));
   deps.trust.trusted.clear();
-  assert.equal((await svc.restore()).problem, "ca_not_trusted");
+  const untrusted = await svc.restore();
+  assert.equal(untrusted.problem, "ca_not_trusted");
+  assert.match(untrusted.keyFingerprint, /^([0-9a-f]{4} ){15}[0-9a-f]{4}$/);
   deps.idb.rows.clear();
   assert.equal((await svc.restore()).problem, "missing_device_key");
 });

@@ -14,6 +14,7 @@ import { readWithLastKnown, lastKnownNote } from "../lib/last-known.js";
 import { gridValue } from "../lib/grid-wording.js";
 import { errorKind } from "./watch-view.js";
 import { DASHBOARD_PREVIEW } from "../fixtures/dashboard-preview-fixtures.js";
+import { replaceKeepingHeadingFocus } from "../lib/status-bar-nav.js";
 
 /**
  * @param {HTMLElement} container
@@ -45,7 +46,7 @@ export async function mountDashboardView(container, isCurrent = () => true, { st
   if (!client) {
     station = { state: "not_paired", link: null, linkReadAtUnix: null };
   } else {
-    container.replaceChildren(el("h1", "", "Dashboard"), el("p", "placeholder-copy", "Loading Station state…"));
+    replaceKeepingHeadingFocus(container, [el("h1", "", "Dashboard"), el("p", "placeholder-copy", "Loading Station state…")]);
     station = await readDashboardStation(client);
     if (!isCurrent()) {
       // A newer render (e.g. a fast second toggle click) has already started
@@ -59,8 +60,10 @@ export async function mountDashboardView(container, isCurrent = () => true, { st
     internetOnline: typeof navigator !== "undefined" ? navigator.onLine : true
   });
 
-  container.replaceChildren(
-    ...renderDashboard(model, previewOn ? DASHBOARD_PREVIEW : null, {
+  // #369: focus on the loading heading (the status bar's target) moves to
+  // the finished Dashboard's heading instead of being lost.
+  replaceKeepingHeadingFocus(container,
+    renderDashboard(model, previewOn ? DASHBOARD_PREVIEW : null, {
       onTogglePreview: () => {
         previewOn = !previewOn;
         mountDashboardView(container, isCurrent, { statusClient });

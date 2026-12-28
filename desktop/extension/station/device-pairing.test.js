@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  createDeviceClient, generateDeviceKeyPair, normalizeCaFingerprint, normalizePairingCode,
+  createDeviceClient, generateDeviceKeyPair, keyFingerprint, normalizeCaFingerprint, normalizePairingCode,
   pairDevice, parseStationAddress, parseStoredPairing, publicKeyHex, tokenMessage
 } from "./device-pairing.js";
 import { rawQueueSummary } from "../space/fixtures/link-status-bar-fixtures.js";
@@ -361,6 +361,40 @@ test("#342 once approved the request is null, and nothing is changed or withdraw
   assert.equal(await client.requestAccess(["station_status_read"]), null);
   assert.equal(await client.withdrawPairing(), false);
   assert.ok((await client.context()).permissions.includes("station_status_read"));
+});
+
+const logins = (station) => station.state.calls.filter((c) => c.pathname.endsWith("/token")).length;
+
+test("#362 an approved device without a token logs in once to learn that it is approved", async () => {
+  const { station, client } = await waitingDevice();
+  station.state.waiting = null;
+  assert.equal(await client.accessRequest(), null);
+  assert.equal(logins(station), 1);
+  assert.ok((await client.context()).permissions.includes("station_status_read"));
+  assert.equal(logins(station), 1, "the new token is kept");
+});
+
+test("#362 a waiting device with a stale token proves its key again, also beside another read", async () => {
+  const { station, client } = await waitingDevice();
+  await client.accessRequest();
+  station.state.tokens.clear();
+  assert.deepEqual(await client.accessRequest(), { requested: [], removedAtUnix: 605800 });
+  assert.equal(logins(station), 2);
+  station.state.tokens.clear();
+  const both = await Promise.all([client.accessRequest(), client.accessRequest()]);
+  assert.ok(both.every((r) => r && r.requested.length === 0), "neither reads as approved");
+});
+
+test("#366 the key fingerprint is the Station's text for the same key", async () => {
+  // The Station's own test value: SHA-256 of 32 zero bytes (src/devices.rs).
+  const zeros = { exportKey: async () => new Uint8Array(32).buffer, digest: (...args) => subtle.digest(...args) };
+  assert.equal(await keyFingerprint({}, zeros),
+    "6668 7aad f862 bd77 6c8f c18b 8e9f 8e20 0897 1485 6ee2 33b3 902a 591d 0d5f 2925");
+  // RFC 8032 test 1's public key, through the real key import and export.
+  const key = await subtle.importKey("raw",
+    Buffer.from("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a", "hex"),
+    { name: "Ed25519" }, true, ["verify"]);
+  assert.equal(await keyFingerprint(key), "21fe 31df a154 a261 626b f854 046f d227 1b7b ed4b 6abe 45aa 5887 7ef4 7f97 21b9");
 });
 
 test("#342 a refused device and a withdrawn one are unauthorized", async () => {

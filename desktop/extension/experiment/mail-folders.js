@@ -610,9 +610,11 @@ function wireSelectListener(doc, extensionBaseURL, MailServices, MailE10SUtils) 
       // column) is this alpha's one reliable, view-mode-independent way to
       // see delivery status, since the banner itself lives outside the
       // thread-pane's Cards/Table row rendering entirely.
+      // In Table view the user can hide the column (#365), so the text
+      // doesn't say that it is there now.
       const isTableView = Services.prefs.getIntPref("mail.threadpane.listview", 0) === 1;
       label.textContent = isTableView
-        ? `OceanMail: the "OceanMail Status" column is showing delivery status inline in this Table view.`
+        ? `OceanMail: the "OceanMail Status" column shows ${name}'s delivery status here, unless you hid it. Open Sent details below to see it either way.`
         : `OceanMail: this Cards view doesn't show the "OceanMail Status" column (Thunderbird only shows custom columns in Table view) — open Sent details below for ${name}'s delivery status.`;
       const button = banner.querySelector(`#${SENT_BANNER_ID}-button`);
       button.textContent = "View Sent details";

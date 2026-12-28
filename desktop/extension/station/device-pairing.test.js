@@ -385,6 +385,44 @@ test("#362 a waiting device with a stale token proves its key again, also beside
   assert.ok(both.every((r) => r && r.requested.length === 0), "neither reads as approved");
 });
 
+// #375: when a cached token gets a 401 on the access-request route, ownRequest()
+// drops it only if no other call has replaced it in the meantime.
+test("#375 a token another read made while this request waited is kept, not thrown away", async () => {
+  const station = fakeStation();
+  const keyPair = await generateDeviceKeyPair();
+  const paired = await pairDevice({ origin: ORIGIN, code: "7K3QZ-9MXR2", label: "Nav", keyPair, fetchImpl: station.fetchImpl });
+  // The first /pairing/request answer is held until the test lets it go.
+  let hold = null;
+  const fetchImpl = async (url, init) => {
+    const response = await station.fetchImpl(url, init);
+    if (hold && new URL(url).pathname === "/api/v1/pairing/request") {
+      const gate = hold;
+      hold = null;
+      await gate.promise;
+    }
+    return response;
+  };
+  const client = createDeviceClient({ origin: ORIGIN, stationId: paired.stationId, deviceId: paired.deviceId,
+    privateKey: keyPair.privateKey, fetchImpl, nowUnix: () => 1000 });
+  // Approved: the access-request route always answers 401.
+  await client.context();
+  assert.equal(logins(station), 1);
+
+  let release;
+  hold = { promise: new Promise((resolve) => { release = resolve; }) };
+  const asking = client.accessRequest();
+  await new Promise((resolve) => setImmediate(resolve));
+  // Meanwhile the Station restarts and another read logs in again.
+  station.state.tokens.clear();
+  await client.context();
+  assert.equal(logins(station), 2);
+
+  release();
+  assert.equal(await asking, null);
+  await client.context();
+  assert.equal(logins(station), 2, "the other read's token is still in use: no third login");
+});
+
 test("#366 the key fingerprint is the Station's text for the same key", async () => {
   // The Station's own test value: SHA-256 of 32 zero bytes (src/devices.rs).
   const zeros = { exportKey: async () => new Uint8Array(32).buffer, digest: (...args) => subtle.digest(...args) };

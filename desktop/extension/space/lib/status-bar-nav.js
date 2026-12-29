@@ -51,18 +51,44 @@ export function takePendingOpenDashboard(store, now) {
 }
 
 /**
- * Moves focus to the Dashboard section's heading on this page.
+ * Moves focus to the Dashboard section's heading on this page (in Watch mode,
+ * Watch's hidden heading), or to the section itself, named, if it has none.
  * @param {Document} doc
  * @returns {boolean} true if the section was found
  */
 export function focusDashboard(doc) {
   const section = doc.getElementById("station-dashboard-section");
   if (!section) return false;
-  const target = section.querySelector("h1, h2") || section;
+  const heading = section.querySelector("h1, h2");
+  const target = heading || section;
+  // Without a heading the section itself takes focus; give it a name so a
+  // screen reader announces where focus went (#354).
+  if (!heading && !section.hasAttribute("aria-label")) section.setAttribute("aria-label", "Dashboard");
   if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
   if (typeof target.scrollIntoView === "function") target.scrollIntoView({ block: "start" });
   target.focus();
   return true;
+}
+
+/**
+ * Replaces a view's content, and keeps focus on its heading (#369). When
+ * the status bar has put focus on the old content's first h1 or h2 (for
+ * example the "Loading…" state's heading), the finished render would
+ * remove that node and drop focus to the page. Then the new first h1 or h2
+ * takes focus. A render whose heading did not have focus moves nothing.
+ * @param {Element} container
+ * @param {Node[]} nodes - the new content
+ */
+export function replaceKeepingHeadingFocus(container, nodes) {
+  const old = container.querySelector("h1, h2");
+  const doc = globalThis.document;
+  const hadFocus = Boolean(old) && doc?.activeElement === old;
+  container.replaceChildren(...nodes);
+  if (!hadFocus) return;
+  const heading = container.querySelector("h1, h2");
+  if (!heading) return;
+  if (!heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1");
+  heading.focus();
 }
 
 /**

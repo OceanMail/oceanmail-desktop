@@ -63,6 +63,22 @@ test("focusDashboard falls back to the section, and reports a missing section", 
   assert.equal(focusDashboard(fakeDoc({ section: false })), false);
 });
 
+// #354: focus on an element with no name tells a screen reader nothing.
+test("focusDashboard names a section it falls back to, and keeps a name it already has", () => {
+  const noHeading = fakeDoc({ heading: false });
+  focusDashboard(noHeading);
+  assert.equal(noHeading.sec.attrs["aria-label"], "Dashboard");
+
+  const named = fakeDoc({ heading: false });
+  named.sec.setAttribute("aria-label", "Watch");
+  focusDashboard(named);
+  assert.equal(named.sec.attrs["aria-label"], "Watch");
+
+  const withHeading = fakeDoc();
+  focusDashboard(withHeading);
+  assert.equal("aria-label" in withHeading.sec.attrs, false, "a heading names itself; the section gets no label");
+});
+
 test("on the Station page the bar focuses the Dashboard and opens nothing", async () => {
   const doc = fakeDoc();
   let opened = 0;

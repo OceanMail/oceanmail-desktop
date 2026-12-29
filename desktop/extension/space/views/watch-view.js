@@ -23,6 +23,7 @@
 
 import { getAllFixtureAvailableRows } from "../fixtures/available-fixtures.js";
 import { readWithLastKnown, lastKnownNote } from "../lib/last-known.js";
+import { replaceKeepingHeadingFocus } from "../lib/status-bar-nav.js";
 
 // Recent link attempts shown in Watch. Small on purpose: Watch is a glance.
 export const WATCH_ATTEMPT_LIMIT = 5;
@@ -49,17 +50,19 @@ export async function mountWatchView(container, isCurrent = () => true, { status
   if (!client) {
     station = { state: "not_paired" };
   } else {
-    container.replaceChildren(el("p", "placeholder-copy", "Loading Watch view…"));
+    replaceKeepingHeadingFocus(container, [watchHeading(), el("p", "placeholder-copy", "Loading Watch view…")]);
     station = await readStation(client);
     if (!isCurrent()) {
       return;
     }
   }
 
-  container.replaceChildren(renderWatch(station, {
+  // #369: focus on the loading heading (the status bar's target) moves to
+  // the finished view's hidden heading instead of being lost.
+  replaceKeepingHeadingFocus(container, [renderWatch(station, {
     internetOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
     nowUnix: Math.floor(Date.now() / 1000)
-  }));
+  })]);
 }
 
 // Reads link and recent attempts in parallel. Each read fails on its own;
@@ -168,6 +171,7 @@ export function renderWatch(station, { internetOnline, nowUnix }) {
 
   const view = el("div", "watch-view");
   view.setAttribute("data-station-state", station.state);
+  view.appendChild(watchHeading());
 
   view.appendChild(tile("Station", [value(stationTile.value), sub(stationTile.sub)]));
   view.appendChild(tile("Radio link", linkTile(station, nowUnix)));
@@ -262,6 +266,13 @@ function ago(unix, nowUnix) {
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
   return `${Math.floor(s / 86400)} d ago`;
+}
+
+// Watch shows no visible title, but the status bar moves focus to the
+// section's first h1 or h2 (space/lib/status-bar-nav.js). This hidden heading
+// gives that focus a name a screen reader can announce (#354).
+function watchHeading() {
+  return el("h1", "visually-hidden", "Watch");
 }
 
 function tile(label, body) {

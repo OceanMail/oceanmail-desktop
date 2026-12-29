@@ -396,3 +396,44 @@ test("#104: a sample-preview re-render that a toggle supersedes never overwrites
   assert.match(text(container), /Not authorized/, "the superseded preview render stays out");
   assert.doesNotMatch(text(container), /Answering \(paired\)/);
 });
+
+// #369: the status bar puts focus on the "Loading…" heading; the finished
+// render replaces that node, so focus must move to the new heading.
+test("#369 focus on the loading heading moves to the finished Dashboard's heading", async () => {
+  const { focusDashboard } = await import("../lib/status-bar-nav.js");
+  forbidFetch();
+  const body = installDocument(Element);
+  const section = new Element("div");
+  section.id = "station-dashboard-section";
+  body.appendChild(section);
+  let release;
+  const client = fakeClient(() => new Promise((resolve) => { release = resolve; }));
+
+  const mounting = mountDashboardView(section, () => true, { statusClient: client });
+  assert.ok(isLoading(section));
+  focusDashboard(document);
+  const loadingHeading = document.activeElement;
+  assert.equal(loadingHeading.textContent, "Dashboard");
+
+  release(LINK);
+  await mounting;
+  assert.ok(!isLoading(section));
+  const heading = section.querySelector("h1, h2");
+  assert.notEqual(heading, loadingHeading, "the render made a new heading");
+  assert.equal(document.activeElement, heading);
+  assert.equal(heading.textContent, "Dashboard");
+  assert.equal(heading.getAttribute("tabindex"), "-1");
+});
+
+test("#369 a Dashboard render whose heading did not have focus moves no focus", async () => {
+  forbidFetch();
+  const body = installDocument(Element);
+  const section = new Element("div");
+  body.appendChild(section);
+  const elsewhere = new Element("button");
+  body.appendChild(elsewhere);
+  elsewhere.focus();
+  await mountDashboardView(section, () => true, { statusClient: fakeClient() });
+  assert.equal(document.activeElement, elsewhere);
+  assert.equal(section.querySelector("h1, h2").hasAttribute("tabindex"), false);
+});

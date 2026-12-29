@@ -856,3 +856,73 @@ test("#342 a look that is due after the Station was forgotten does nothing", asy
   await settle();
   assert.equal(badge(root).textContent, "Not paired");
 });
+
+// --- #363: the waiting card keeps exactly one look going ----------------------
+
+// The client's accessRequest, counted.
+function countLooks(client) {
+  const ask = client.accessRequest;
+  client.looks = 0;
+  client.accessRequest = async () => { client.looks++; return ask(); };
+  return client;
+}
+
+for (const [action, label, breakIt] of [
+  ["ask", "Ask for this access", (client) => { client.requestAccess = async () => { throw codeError("connection_failed"); }; }],
+  ["cancel", "Cancel this pairing", (client) => { client.withdrawPairing = async () => { throw codeError("connection_failed"); }; }]
+]) {
+  test(`#363 after a failed ${action} the card looks again in 30 s, and shows an approval found then`, async () => {
+    const station = { request: waitingFor() };
+    const client = waitingClient(station);
+    breakIt(client);
+    const { root, timers } = await mountWaiting({ station, client });
+    const before = timers.length;
+    button(root, label).fire("click");
+    await settle();
+    assert.match(requestStatus(root).textContent, /^The (request was not sent|pairing was not cancelled)\./);
+    // The look scheduled before the click no longer runs, so a new one is due.
+    assert.equal(timers.length, before + 1);
+    assert.equal(timers.at(-1).ms, 30_000);
+
+    station.request = null;
+    for (const { fn } of timers) fn();
+    await settle();
+    assert.equal(badge(root).textContent, "Paired");
+  });
+}
+
+test("#363 Check permissions while waiting leaves one look due, not two", async () => {
+  const station = { request: waitingFor() };
+  const client = countLooks(waitingClient(station));
+  const { root, timers } = await mountWaiting({ station, client });
+  assert.equal(client.looks, 1);
+  await button(root, "Check permissions").fire("click");
+  await settle();
+  assert.equal(client.looks, 2);
+  assert.equal(timers.length, 2);
+
+  // Every timer fires; only the newest may look.
+  for (const { fn } of timers.splice(0)) fn();
+  await settle();
+  assert.equal(client.looks, 3);
+  assert.equal(timers.length, 1, "that look schedules the next one, and only one");
+  for (const { fn } of timers.splice(0)) fn();
+  await settle();
+  assert.equal(client.looks, 4);
+});
+
+test("#363 a computer that never waited and is refused keeps the revoked text, not the waiting card's", async () => {
+  const client = fakeClient(undefined, { accessRequest: async () => { throw codeError("unauthorized"); } });
+  const { root } = await mountWaiting({ client });
+  assert.equal(status(root).textContent, REFUSED);
+  assert.doesNotMatch(status(root).textContent, /no longer accepts this computer's pairing/);
+});
+
+// #375: while waiting without a fingerprint (the digest failed), the card has
+// nothing to compare, so it doesn't point the admin at one.
+test("#375 waiting without a key fingerprint shows Not available and no admin note", async () => {
+  const { root } = await mountWaiting();
+  assert.equal(badge(root).textContent, "Waiting for approval");
+  assert.equal(value(root, "Key fingerprint"), "Not available");
+  assert.doesNotMatch(rendered(root), /The admin sees the same key fingerprint/);
+});

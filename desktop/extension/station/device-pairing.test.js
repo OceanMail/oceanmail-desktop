@@ -4,6 +4,7 @@ import {
   createDeviceClient, generateDeviceKeyPair, keyFingerprint, normalizeCaFingerprint, normalizePairingCode,
   pairDevice, parseStationAddress, parseStoredPairing, publicKeyHex, tokenMessage
 } from "./device-pairing.js";
+import { fakePairingStation } from "./test-support/fake-pairing-station.js";
 import { rawQueueSummary } from "../space/fixtures/link-status-bar-fixtures.js";
 
 // STATIC / UNIT only. A fake Station speaks the documented routes
@@ -14,22 +15,22 @@ const subtle = globalThis.crypto.subtle;
 const ORIGIN = "https://192.168.4.1:8443";
 const FP = "ab".repeat(32);
 
-function fakeStation({ stationId = "station-1", tokenSeconds = 3600, now = () => 1000 } = {}) {
+function fakeStation({ stationId = "station-1", tokenSeconds = 3600, now = () => 1000, caSha256 = FP, paired = {} } = {}) {
   const state = { devices: new Map(), challenges: new Map(), tokens: new Map(), calls: [], nextDevice: 1 };
   const reply = (status, value) => ({ status, ok: status >= 200 && status < 300, json: async () => value });
+  const pairing = fakePairingStation({ code: "7K3QZ9MXR2", caSha256, onPaired: (publicKey) => {
+    const deviceId = `dev-${state.nextDevice++}`;
+    state.devices.set(deviceId, subtle.importKey("raw", Buffer.from(publicKey, "hex"), { name: "Ed25519" }, true, ["verify"]));
+    return { device_id: deviceId, station_id: stationId, permissions: [] };
+  } });
   async function fetchImpl(url, init) {
     const { pathname, searchParams } = new URL(url);
     const body = init.body ? JSON.parse(init.body) : undefined;
     state.calls.push({ method: init.method, pathname, body, auth: init.headers.Authorization });
     assert.equal(init.redirect, "error");
     assert.equal(init.credentials, "omit");
-    if (pathname === "/api/v1/devices/pair" && init.method === "POST") {
-      if (body.code !== "7K3QZ9MXR2") return reply(403, { error: "pairing_rejected" });
-      const deviceId = `dev-${state.nextDevice++}`;
-      const raw = Uint8Array.from(body.public_key.match(/../g), (h) => parseInt(h, 16));
-      state.devices.set(deviceId, await subtle.importKey("raw", raw, { name: "Ed25519" }, true, ["verify"]));
-      return reply(201, { device_id: deviceId, station_id: stationId, permissions: [] });
-    }
+    const pairStep = init.method === "POST" && pairing(pathname, body);
+    if (pairStep) return reply(pairStep.status, { ...pairStep.value, ...paired });
     const m = pathname.match(/^\/api\/v1\/devices\/([^/]+)\/(challenge|token)$/);
     if (m && m[2] === "challenge") {
       if (!state.devices.has(m[1])) return reply(401, { error: "unauthorized" });
@@ -41,7 +42,7 @@ function fakeStation({ stationId = "station-1", tokenSeconds = 3600, now = () =>
     if (m && m[2] === "token") {
       if (state.challenges.get(body.challenge) !== m[1]) return reply(401, { error: "unauthorized" });
       state.challenges.delete(body.challenge);
-      const ok = await subtle.verify({ name: "Ed25519" }, state.devices.get(m[1]),
+      const ok = await subtle.verify({ name: "Ed25519" }, await state.devices.get(m[1]),
         Buffer.from(body.signature, "hex"),
         tokenMessage(stationId, m[1], Buffer.from(body.challenge, "hex")));
       if (!ok) return reply(401, { error: "unauthorized" });
@@ -101,7 +102,7 @@ function fakeStation({ stationId = "station-1", tokenSeconds = 3600, now = () =>
 async function pairedClient(options = {}) {
   const station = fakeStation(options);
   const keyPair = await generateDeviceKeyPair();
-  const paired = await pairDevice({ origin: ORIGIN, code: "7k3qz-9mxr2", label: "Nav laptop", keyPair,
+  const paired = await pairDevice({ origin: ORIGIN, code: "7k3qz-9mxr2", label: "Nav laptop", caSha256: FP, keyPair,
     fetchImpl: station.fetchImpl });
   const client = createDeviceClient({ origin: ORIGIN, stationId: paired.stationId, deviceId: paired.deviceId,
     privateKey: keyPair.privateKey, fetchImpl: station.fetchImpl, nowUnix: options.now });
@@ -151,23 +152,62 @@ test("device private key is non-extractable; public key is 32 raw bytes", async 
   await assert.rejects(subtle.exportKey("pkcs8", keyPair.privateKey));
 });
 
-test("pairing sends the normalized code, public key and trimmed label", async () => {
+test("pairing sends the public key, the trimmed label and never the code", async () => {
   const { station, paired } = await pairedClient();
   assert.deepEqual({ ...paired, permissions: [...paired.permissions] },
     { deviceId: "dev-1", stationId: "station-1", permissions: [] });
-  const call = station.state.calls[0];
-  assert.equal(call.body.code, "7K3QZ9MXR2");
-  assert.match(call.body.public_key, /^[0-9a-f]{64}$/);
-  assert.equal(call.body.label, "Nav laptop");
-  assert.equal(call.auth, undefined);
+  const [start, finish, ...more] = station.state.calls;
+  assert.deepEqual(more, []);
+  assert.deepEqual(Object.keys(start.body).sort(), ["label", "pA", "public_key", "slot"]);
+  assert.equal(start.body.slot, "7K");
+  assert.match(start.body.public_key, /^[0-9a-f]{64}$/);
+  assert.equal(start.body.label, "Nav laptop");
+  assert.deepEqual(Object.keys(finish.body).sort(), ["cA", "exchange_id"]);
+  // Only the slot, the first two characters, ever leaves this device.
+  assert.doesNotMatch(JSON.stringify(station.state.calls), /3QZ|9MXR2/i);
+  for (const call of [start, finish]) assert.equal(call.auth, undefined);
+});
+
+const pairWith = async (station, code = "7K3QZ-9MXR2") => pairDevice({ origin: ORIGIN, code, label: "Nav",
+  caSha256: FP, keyPair: await generateDeviceKeyPair(), fetchImpl: station.fetchImpl });
+
+test("a wrong code with the right slot, and a relay with its own CA, pair nothing", async () => {
+  const station = fakeStation();
+  await assert.rejects(pairWith(station, "7K3QZ-9MXR3"), { code: "pairing_rejected" });
+  const relayed = fakeStation({ caSha256: "cd".repeat(32) });
+  await assert.rejects(pairWith(relayed), { code: "pairing_rejected" });
+  assert.equal(station.state.devices.size + relayed.state.devices.size, 0);
+});
+
+test("a Station that says 201 without proving the code is refused", async () => {
+  for (const cB of [undefined, null, "", "00".repeat(32)]) {
+    await assert.rejects(pairWith(fakeStation({ paired: { cB } })), { code: "exchange_refused" });
+  }
+});
+
+test("a Station from before the exchange is named as too old, not as missing", async () => {
+  const calls = [];
+  const fetchImpl = async (url) => { calls.push(url); return { status: 404, ok: false, json: async () => ({}) }; };
+  await assert.rejects(pairWith({ fetchImpl }), { code: "station_too_old" });
+  assert.equal(calls.length, 1);
+});
+
+test("a malformed first answer stops the pairing before a confirmation is sent", async () => {
+  const good = { exchange_id: "x0", pairing_id: "p0", pB: "0".repeat(64) };
+  for (const value of [null, {}, { ...good, exchange_id: undefined }, { ...good, pairing_id: "a b" }, good]) {
+    const calls = [];
+    const fetchImpl = async (url) => { calls.push(url); return { status: 200, ok: true, json: async () => value }; };
+    await assert.rejects(pairWith({ fetchImpl }), { code: "invalid_response" });
+    assert.equal(calls.length, 1);
+  }
 });
 
 test("wrong code maps to pairing_rejected; bad label never reaches the Station", async () => {
   const station = fakeStation();
   const keyPair = await generateDeviceKeyPair();
-  await assert.rejects(pairDevice({ origin: ORIGIN, code: "00000-00000", label: "x", keyPair,
+  await assert.rejects(pairDevice({ origin: ORIGIN, code: "00000-00000", label: "x", caSha256: FP, keyPair,
     fetchImpl: station.fetchImpl }), { code: "pairing_rejected" });
-  await assert.rejects(pairDevice({ origin: ORIGIN, code: "7K3QZ-9MXR2", label: "a\nb", keyPair,
+  await assert.rejects(pairDevice({ origin: ORIGIN, code: "7K3QZ-9MXR2", label: "a\nb", caSha256: FP, keyPair,
     fetchImpl: station.fetchImpl }), { code: "invalid_label" });
   assert.equal(station.state.calls.length, 1);
 });
@@ -179,7 +219,7 @@ test("signed challenge yields a token; context is validated and unknown permissi
   assert.deepEqual([...context.permissions], ["station_status_read"]);
   assert.equal(Object.isFrozen(context), true);
   const paths = station.state.calls.map((c) => c.pathname);
-  assert.deepEqual(paths.slice(1), ["/api/v1/devices/dev-1/challenge", "/api/v1/devices/dev-1/token",
+  assert.deepEqual(paths.slice(2), ["/api/v1/devices/dev-1/challenge", "/api/v1/devices/dev-1/token",
     "/api/v1/auth/context"]);
 });
 
@@ -230,7 +270,7 @@ test("evidence lookups validate input and map 404", async () => {
 test("network errors never leak details", async () => {
   const keyPair = await generateDeviceKeyPair();
   const fetchImpl = async () => { throw new Error("secret https://x/?token=abc"); };
-  const error = await pairDevice({ origin: ORIGIN, code: "7K3QZ-9MXR2", label: "x", keyPair, fetchImpl })
+  const error = await pairDevice({ origin: ORIGIN, code: "7K3QZ-9MXR2", label: "x", caSha256: FP, keyPair, fetchImpl })
     .catch((e) => e);
   assert.equal(error.code, "connection_failed");
   assert.doesNotMatch(error.message, /secret|token/);
@@ -329,7 +369,7 @@ test("accountSent: rejects another account's rows, unknown steps and steps with 
 async function waitingDevice() {
   const station = fakeStation();
   const keyPair = await generateDeviceKeyPair();
-  const paired = await pairDevice({ origin: ORIGIN, code: "7K3QZ-9MXR2", label: "Nav", keyPair, fetchImpl: station.fetchImpl });
+  const paired = await pairDevice({ origin: ORIGIN, code: "7K3QZ-9MXR2", label: "Nav", caSha256: FP, keyPair, fetchImpl: station.fetchImpl });
   station.state.waiting = { requested: [] };
   const client = createDeviceClient({ origin: ORIGIN, stationId: paired.stationId, deviceId: paired.deviceId,
     privateKey: keyPair.privateKey, fetchImpl: station.fetchImpl, nowUnix: () => 1000 });
@@ -390,7 +430,7 @@ test("#362 a waiting device with a stale token proves its key again, also beside
 test("#375 a token another read made while this request waited is kept, not thrown away", async () => {
   const station = fakeStation();
   const keyPair = await generateDeviceKeyPair();
-  const paired = await pairDevice({ origin: ORIGIN, code: "7K3QZ-9MXR2", label: "Nav", keyPair, fetchImpl: station.fetchImpl });
+  const paired = await pairDevice({ origin: ORIGIN, code: "7K3QZ-9MXR2", label: "Nav", caSha256: FP, keyPair, fetchImpl: station.fetchImpl });
   // The first /pairing/request answer is held until the test lets it go.
   let hold = null;
   const fetchImpl = async (url, init) => {
@@ -459,6 +499,6 @@ test("#342 too many waiting devices is told apart from too many attempts", async
   const keyPair = await generateDeviceKeyPair();
   for (const [error, code] of [["too_many_waiting_devices", "too_many_waiting"], ["other", "rate_limited"]]) {
     const fetchImpl = async () => ({ status: 429, ok: false, json: async () => ({ error }) });
-    await assert.rejects(pairDevice({ origin: ORIGIN, code: "7K3QZ-9MXR2", label: "Nav", keyPair, fetchImpl }), { code });
+    await assert.rejects(pairDevice({ origin: ORIGIN, code: "7K3QZ-9MXR2", label: "Nav", caSha256: FP, keyPair, fetchImpl }), { code });
   }
 });

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { keyFingerprint } from "./device-pairing.js";
 import { createPairingService } from "./pairing-service.js";
+import { fakePairingStation } from "./test-support/fake-pairing-station.js";
 
 // STATIC / UNIT: pairing sequence and cleanup with fake storage, IndexedDB,
 // permissions, CA-trust bridge and Station. No Thunderbird, NSS or network.
@@ -57,13 +58,16 @@ function fakeTrust(result = { ok: true, code: "trusted" }) {
     releaseStationCaChange: async (fp) => { calls.push(["release", fp]); return journal.delete(fp); } };
 }
 
-function fakeFetch({ pairStatus = 201 } = {}) {
+function fakeFetch({ pairStatus = 201, paired = {} } = {}) {
+  const station = fakePairingStation({ code: "7K3QZ9MXR2", caSha256: FP,
+    onPaired: () => ({ device_id: "dev-1", station_id: "station-1", permissions: [] }) });
   const calls = [];
   const fetchImpl = async (url, init) => {
     calls.push(new URL(url).pathname);
-    if (url.endsWith("/api/v1/devices/pair")) {
-      return { status: pairStatus, ok: pairStatus === 201,
-        json: async () => ({ device_id: "dev-1", station_id: "station-1", permissions: [] }) };
+    const step = station(new URL(url).pathname, JSON.parse(init.body));
+    if (step) {
+      const status = step.status === 201 ? pairStatus : step.status;
+      return { status, ok: status < 300, json: async () => ({ ...step.value, ...paired }) };
     }
     return { status: 404, ok: false, json: async () => ({}) };
   };
@@ -102,7 +106,7 @@ test("pair trusts the CA first, then pairs, then persists record and key", async
   const { svc, deps } = service();
   const { record, client, keyFingerprint: shown } = await svc.pair(svc.prepare(FORM));
   assert.deepEqual(deps.trust.calls[0], ["trust", "192.168.4.1", 8443, FP]);
-  assert.deepEqual(deps.calls, ["/api/v1/devices/pair"]);
+  assert.deepEqual(deps.calls, ["/api/v1/devices/pair/start", "/api/v1/devices/pair/finish"]);
   assert.equal(record.deviceId, "dev-1");
   assert.equal(record.pairedAtUnix, 1234);
   assert.ok(client && typeof client.link === "function");
@@ -125,6 +129,14 @@ test("CA mismatch stops before any pairing request", async () => {
 test("rejected code removes the CA this attempt trusted and stores nothing", async () => {
   const { svc, deps } = service(fakeFetch({ pairStatus: 403 }));
   await assert.rejects(svc.pair(svc.prepare(FORM)), { code: "pairing_rejected" });
+  assert.deepEqual(deps.trust.calls.at(-1), ["remove", FP]);
+  assert.equal(deps.idb.rows.size, 0);
+  assert.equal(await svc.restore(), null);
+});
+
+test("a Station that can't prove the code is not trusted and not kept", async () => {
+  const { svc, deps } = service(fakeFetch({ paired: { cB: "00".repeat(32) } }));
+  await assert.rejects(svc.pair(svc.prepare(FORM)), { code: "exchange_refused" });
   assert.deepEqual(deps.trust.calls.at(-1), ["remove", FP]);
   assert.equal(deps.idb.rows.size, 0);
   assert.equal(await svc.restore(), null);

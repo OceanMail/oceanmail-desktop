@@ -100,7 +100,7 @@ export function createPairingService({ storage, idb, permissions, trust, fetchIm
     // so a retry starts clean and keeps cleanup ownership.
     let record;
     try {
-      const paired = await pairDevice({ origin: station.origin, code, label, keyPair, fetchImpl, subtle });
+      const paired = await pairDevice({ origin: station.origin, code, label, caSha256, keyPair, fetchImpl, subtle });
       record = { origin: station.origin, stationId: paired.stationId, deviceId: paired.deviceId,
         caSha256, label, pairedAtUnix: nowUnix() };
       // Remember a pre-existing CA's prior trust so forgetting the Station

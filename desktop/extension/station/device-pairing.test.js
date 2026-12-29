@@ -430,7 +430,7 @@ test("#362 a waiting device with a stale token proves its key again, also beside
 test("#375 a token another read made while this request waited is kept, not thrown away", async () => {
   const station = fakeStation();
   const keyPair = await generateDeviceKeyPair();
-  const paired = await pairDevice({ origin: ORIGIN, code: "7K3QZ-9MXR2", label: "Nav", keyPair, fetchImpl: station.fetchImpl });
+  const paired = await pairDevice({ origin: ORIGIN, code: "7K3QZ-9MXR2", label: "Nav", caSha256: FP, keyPair, fetchImpl: station.fetchImpl });
   // The first /pairing/request answer is held until the test lets it go.
   let hold = null;
   const fetchImpl = async (url, init) => {

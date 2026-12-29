@@ -437,3 +437,75 @@ test("#369 a Dashboard render whose heading did not have focus moves no focus", 
   assert.equal(document.activeElement, elsewhere);
   assert.equal(section.querySelector("h1, h2").hasAttribute("tabindex"), false);
 });
+
+// #377: the sample-preview button redraws the whole page, itself included.
+// Focus that was on the button moves to the new button, and the page stays
+// up during the read instead of dropping to a loading state.
+function previewToggle(container) {
+  return descendants(container).find((node) => node.attributes?.["data-action"] === "toggle-preview");
+}
+
+test("#377 focus on the sample-preview button moves to the new button, both ways", async () => {
+  forbidFetch();
+  const body = installDocument(Element);
+  const section = new Element("div");
+  body.appendChild(section);
+  let release;
+  const client = fakeClient(() => new Promise((resolve) => { release = resolve; }));
+  const first = mountDashboardView(section, () => true, { statusClient: client });
+  release(LINK);
+  await first;
+
+  for (const pressed of ["true", "false"]) {
+    const old = previewToggle(section);
+    old.focus();
+    old.listeners.click[0]();
+    assert.ok(!isLoading(section), "the page stays up while the toggle re-reads");
+    assert.equal(document.activeElement, old);
+    release(LINK);
+    await settle();
+    const now = previewToggle(section);
+    assert.notEqual(now, old, "the render made a new button");
+    assert.equal(document.activeElement, now);
+    assert.equal(now.attributes["aria-pressed"], pressed);
+  }
+});
+
+test("#377 a toggle render moves no focus when focus left the button during the read", async () => {
+  forbidFetch();
+  const body = installDocument(Element);
+  const section = new Element("div");
+  body.appendChild(section);
+  const elsewhere = new Element("button");
+  body.appendChild(elsewhere);
+  let release;
+  const client = fakeClient(() => new Promise((resolve) => { release = resolve; }));
+  const first = mountDashboardView(section, () => true, { statusClient: client });
+  release(LINK);
+  await first;
+
+  const old = previewToggle(section);
+  old.focus();
+  old.listeners.click[0]();
+  elsewhere.focus();
+  release(LINK);
+  await settle();
+  assert.equal(document.activeElement, elsewhere);
+  assert.equal(previewToggle(section).attributes["aria-pressed"], "true");
+});
+
+test("#377 the toggle keeps focus when not paired (no read)", async () => {
+  forbidFetch();
+  const body = installDocument(Element);
+  const section = new Element("div");
+  body.appendChild(section);
+  await mountDashboardView(section, () => true, { statusClient: null });
+  const old = previewToggle(section);
+  old.focus();
+  old.listeners.click[0]();
+  await settle();
+  const now = previewToggle(section);
+  assert.notEqual(now, old);
+  assert.equal(document.activeElement, now);
+  assert.equal(now.attributes["aria-pressed"], "true");
+});

@@ -218,6 +218,28 @@ try {
   await assert.rejects(withdrawn.client.accessRequest(), { code: "unauthorized" });
   pass("a waiting device withdraws; the Station forgets it");
 
+  // #383: the Station pairs, and its answer to pair/finish is lost on the
+  // way. The same code with the same key resumes that pairing, as the
+  // pairing service's retry does; any other key is still refused.
+  const lostCode = pairingCode(root).code;
+  const lostKeys = await generateDeviceKeyPair();
+  const losesFinish = async (url, init) => {
+    const answer = await fetch(url, init);
+    if (!new URL(url).pathname.endsWith("/pair/finish")) return answer;
+    await answer.arrayBuffer();
+    throw new TypeError("the answer was lost");
+  };
+  await assert.rejects(pairDevice({ origin, code: lostCode, label: "Lost laptop", caSha256, keyPair: lostKeys,
+    fetchImpl: losesFinish }), { code: "connection_failed" });
+  const lostWaiting = JSON.parse(pairingConsole(root, "waiting")).filter((d) => d.label === "Lost laptop");
+  assert.equal(lostWaiting.length, 1);
+  const resumed = await pairNew(lostCode, "Lost laptop", lostKeys);
+  assert.equal(resumed.deviceId, lostWaiting[0].device_id);
+  await assert.rejects(pairDevice({ origin, code: lostCode, label: "Lost laptop", caSha256,
+    keyPair: await generateDeviceKeyPair() }), { code: "pairing_rejected" });
+  assert.equal(await resumed.client.withdrawPairing(), true);
+  pass("a lost pair/finish answer: the same code and key resume the same device, another key is refused");
+
   const firstLog = station.log();
   await stop(station);
   station = await startStation(root, tlsPort);

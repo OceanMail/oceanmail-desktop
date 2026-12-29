@@ -373,3 +373,96 @@ test("#342 noteWaiting keeps the approval deadline with this pairing only, until
   await svc.noteWaiting(mine, 5000);
   assert.deepEqual(deps.storage.data, {});
 });
+
+// #383: a Station that marks its code used and resumes it for the same key
+// only (Station docs/DEVICE_PAIRING.md, "Resuming"). The first `drops`
+// finish requests are answered on the Station and then the connection fails,
+// so this computer never sees the answer.
+function resumingFetch({ drops = 1 } = {}) {
+  let pairedKey = null;
+  const station = fakePairingStation({ code: "7K3QZ9MXR2", caSha256: FP, onPaired: (key) => {
+    pairedKey ??= key;
+    return key === pairedKey ? { device_id: "dev-1", station_id: "station-1", permissions: [] } : { refused: true };
+  } });
+  const keys = [];
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    const path = new URL(url).pathname;
+    const body = JSON.parse(init.body);
+    calls.push(path);
+    if (path.endsWith("/pair/start")) keys.push(body.public_key);
+    let step = station(path, body);
+    if (!step) return { status: 404, ok: false, json: async () => ({}) };
+    if (step.status === 201 && step.value.refused) step = { status: 403, value: { error: "pairing_rejected" } };
+    if (path.endsWith("/pair/finish") && drops > 0) {
+      drops -= 1;
+      throw new TypeError("network error");
+    }
+    return { status: step.status, ok: step.status < 300, json: async () => step.value };
+  };
+  return { calls, keys, fetchImpl };
+}
+
+test("#383 a retry after a lost answer reuses the key and resumes the same device", async () => {
+  const fetch = resumingFetch();
+  const { svc, deps } = service(fetch);
+  await assert.rejects(svc.pair(svc.prepare(FORM)), { code: "connection_failed" });
+  // Nothing is saved before pairing succeeds; the CA this attempt trusted is undone.
+  assert.equal(deps.idb.rows.size, 0);
+  assert.equal(await svc.restore(), null);
+  const { record } = await svc.pair(svc.prepare(FORM));
+  assert.equal(record.deviceId, "dev-1");
+  assert.equal(fetch.keys.length, 2);
+  assert.equal(fetch.keys[1], fetch.keys[0]);
+  assert.equal(await keyFingerprint(deps.idb.rows.get("device").publicKey),
+    (await svc.restore()).keyFingerprint);
+});
+
+test("#383 a retry with another code, or another Station, uses a new key", async () => {
+  for (const change of [{ code: "AB3QZ-9MXR2" }, { address: "192.168.4.2:8443" }]) {
+    const fetch = resumingFetch();
+    const { svc } = service(fetch);
+    await assert.rejects(svc.pair(svc.prepare(FORM)), { code: "connection_failed" });
+    await assert.rejects(svc.pair(svc.prepare({ ...FORM, ...change })), { code: "pairing_rejected" });
+    assert.notEqual(fetch.keys[1], fetch.keys[0]);
+    // The kept key went with that attempt: the first code no longer resumes.
+    await assert.rejects(svc.pair(svc.prepare(FORM)), { code: "pairing_rejected" });
+    assert.equal(new Set(fetch.keys).size, 3);
+  }
+});
+
+test("#383 a kept key is not used after the code's 5 minutes, nor after another failure", async () => {
+  let now = 1000;
+  const late = resumingFetch();
+  const first = service({ ...late, nowUnix: () => now });
+  await assert.rejects(first.svc.pair(first.svc.prepare(FORM)), { code: "connection_failed" });
+  now += 301;
+  await assert.rejects(first.svc.pair(first.svc.prepare(FORM)), { code: "pairing_rejected" });
+  assert.notEqual(late.keys[1], late.keys[0]);
+
+  // A CA check that fails on the retry drops the kept key too.
+  const other = resumingFetch();
+  const trust = fakeTrust();
+  const second = service({ ...other, trust });
+  await assert.rejects(second.svc.pair(second.svc.prepare(FORM)), { code: "connection_failed" });
+  const real = trust.trustStationCa;
+  trust.trustStationCa = async () => ({ ok: false, code: "ca_mismatch" });
+  await assert.rejects(second.svc.pair(second.svc.prepare(FORM)), { code: "ca_mismatch" });
+  trust.trustStationCa = real;
+  await assert.rejects(second.svc.pair(second.svc.prepare(FORM)), { code: "pairing_rejected" });
+  assert.notEqual(other.keys[1], other.keys[0]);
+});
+
+test("#383 a retry whose answer is lost again keeps the key, within the first 5 minutes", async () => {
+  let now = 1000;
+  const fetch = resumingFetch({ drops: 2 });
+  const { svc } = service({ ...fetch, nowUnix: () => now });
+  await assert.rejects(svc.pair(svc.prepare(FORM)), { code: "connection_failed" });
+  now += 200;
+  await assert.rejects(svc.pair(svc.prepare(FORM)), { code: "connection_failed" });
+  now += 200;
+  // 400 s after the first attempt: past the code's life, so a new key.
+  await assert.rejects(svc.pair(svc.prepare(FORM)), { code: "pairing_rejected" });
+  assert.equal(fetch.keys[1], fetch.keys[0]);
+  assert.notEqual(fetch.keys[2], fetch.keys[0]);
+});

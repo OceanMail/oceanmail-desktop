@@ -49,13 +49,17 @@ re-reading them. The API route set is the same as at the previous read
 (9971fca); the only new route since then is the operator web UI asset
 `/ui/messages.js`, which grants nothing.
 
-### Loopback listener: every route but health needs `station_status_read`
+### Loopback listener: health is public, diagnostics need `station_status_read`, the rest check their own permission
 
-Station #116 put a credential gate on the loopback listener. `GET /api/v1/health`
-is the only public route there. Every other loopback route needs a credential
+Checked against Station `main` at 2f12b45. Station #116 put a credential gate on
+the loopback listener. `GET /api/v1/health` is the only public API route there.
+Every loopback route sits behind the loopback Host/Origin guard (Station #11),
+which is not authentication. The loopback diagnostics below need a credential
 with `station_status_read` (a missing, unknown or expired credential is 401; one
-without the permission is 403), on top of the loopback Host/Origin guard (Station
-#11), which is not authentication. The routes gated this way:
+without the permission is 403). They are gated as a group by
+`require_station_status_read`: in `build_router` (`src/lib.rs`) for the first
+three, and in `diagnostics` (`src/main.rs`) for the rest. The routes gated this
+way:
 
 - `GET /api/v1/station`
 - `GET /api/v1/queues/outbound`
@@ -64,9 +68,21 @@ without the permission is 403), on top of the loopback Host/Origin guard (Statio
 - `GET /api/v1/security/storage`
 - `GET /api/v1/status/summary` (Station #322: Internet, Radio, Grid, queued)
 
-The loopback listener also serves the authenticated route set listed below
-(each route checks its own permission) and the M0 operator web UI page, which
-grants nothing. Loopback is not authorization: Desktop makes no unauthenticated
+`station_status_read` is not needed for every other route. The loopback
+listener also serves the authenticated route set listed below
+(`authenticated_router` in `src/main.rs`, the same set as on the LAN listener),
+and there each route checks its own permission, which is not always
+`station_status_read`. For example: `GET /api/v1/auth/context` needs
+`auth_context_read` (`src/auth.rs`); `link`, `link/airtime`, `link/attempts` and
+the `link/outbound-queue` routes need `station_status_read`, while the
+vessel-wide `messages/.../evidence` routes need `outbound_evidence_read`, and the
+`accounts/{account_id}/...` routes need that account's own permission, such as
+`sent_evidence_read` (`src/status_api.rs`); device management needs
+`station_admin` (`admin()` in `src/devices.rs`). The pairing exchange
+(`pair/start`, `pair/finish`) and a device's `challenge` and `token` take no
+bearer credential: the code is proved, and the token needs the device key's
+signature. The M0 operator web UI page and the Station display's pairing page
+serve static files, which grant nothing. Loopback is not authorization: Desktop makes no unauthenticated
 Station read as a data source (#110). `Implemented.health()` in
 `extension/station/station-client.js` remains only for the Station page's
 opt-in development panel. The panel's identity read (`GET /api/v1/station`)
@@ -143,7 +159,7 @@ budgets) yet.
 
 | Capability | Needed by | Notes |
 |---|---|---|
-| Authenticated Station API access | all Station-backed capabilities below | Partly shipped: loopback routes except health need `station_status_read` (Station #116) and the LAN listener accepts paired-device tokens only (see above). Permission-scoped account authorization for the Available, budget and submission capabilities below is still missing; `design/client-connectivity.md` and `ARCHITECTURE.md` require a permission-scoped authenticated API before private/account-scoped Station capabilities can be real. Station-less hosted/Lite client authorization belongs to the hosted Server/service rather than a nonexistent Station. |
+| Authenticated Station API access | all Station-backed capabilities below | Partly shipped: on loopback, health is public, the diagnostics routes need `station_status_read` (Station #116) and the authenticated routes check their own permission, and the LAN listener accepts paired-device tokens only (see above). Permission-scoped account authorization for the Available, budget and submission capabilities below is still missing; `design/client-connectivity.md` and `ARCHITECTURE.md` require a permission-scoped authenticated API before private/account-scoped Station capabilities can be real. Station-less hosted/Lite client authorization belongs to the hosted Server/service rather than a nonexistent Station. |
 | Available OMail / retrieval manifest | `design/mail-transfer-and-retrieval.md` | See the logical contract above: holder-protected pre-transfer metadata with account grants, source-bound identities, components/representations and explicit unknown estimates. |
 | Selective retrieval ordering | `design/mail-transfer-and-retrieval.md` | Read/update durable revision-protected account plans; selection, ordering, hold and representation intent are receive-side preferences, not a transport Priority class. |
 | OMail compose submission (with transport class) | `design/client-user-experience.md` | Needs a submission endpoint distinct from raw SMTP where OceanMail-specific fields such as budget authorization must be preserved. `Important` is ordinary interoperable email metadata, not a proprietary OceanMail transport field. |

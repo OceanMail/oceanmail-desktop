@@ -178,6 +178,13 @@ export function mapAccountSentMessageToRow(message) {
 // vessel/crew traffic) — there is no separate Priority band any more.
 const CLASS_BAND = { emergency: 0, ordinary: 1, unclassified: 1 };
 
+// A value from one of the tables in this module, by a key that came from
+// the Station: only the table's own keys count (#387). A plain lookup would
+// return inherited members for keys such as "constructor" or "__proto__".
+function own(table, key, fallback) {
+  return typeof key === "string" && Object.hasOwn(table, key) ? table[key] : fallback;
+}
+
 /**
  * Display ordering only — Station remains authoritative for actual
  * scheduling. Orders Emergency-class rows first, then all other rows
@@ -190,7 +197,7 @@ const CLASS_BAND = { emergency: 0, ordinary: 1, unclassified: 1 };
  */
 export function sortForDisplay(rows) {
   return [...rows].sort((a, b) => {
-    const classDelta = (CLASS_BAND[a.transportClass] ?? 9) - (CLASS_BAND[b.transportClass] ?? 9);
+    const classDelta = own(CLASS_BAND, a.transportClass, 9) - own(CLASS_BAND, b.transportClass, 9);
     if (classDelta !== 0) {
       return classDelta;
     }
@@ -226,7 +233,7 @@ export const SENT_STATE_LABEL = Object.freeze({
  *   as unknown rather than echoing a raw value that might overstate it
  */
 export function sentStateLabel(state) {
-  return SENT_STATE_LABEL[state] ?? SENT_STATE_LABEL.unknown;
+  return own(SENT_STATE_LABEL, state, SENT_STATE_LABEL.unknown);
 }
 
 const VALID_NEXT_ACTIONS_BY_STATE = {
@@ -250,7 +257,7 @@ const VALID_NEXT_ACTIONS_BY_STATE = {
  * @returns {string[]}
  */
 export function validNextActions(row) {
-  return VALID_NEXT_ACTIONS_BY_STATE[row.state] || [];
+  return own(VALID_NEXT_ACTIONS_BY_STATE, row.state, []);
 }
 
 /**

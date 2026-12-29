@@ -9,6 +9,9 @@
 //   node scripts/station-pairing-live.mjs
 //
 // OCEANMAIL_EXTENSION_DIR names another copy of the extension, if needed.
+// OCEANMAIL_LAB_STATION=1 uses scripts/lab-station.mjs, the Node stand-in,
+// in place of both Station binaries: the Windows check does, because the
+// Station does not build there (#367).
 //
 // The other two scripts stop short of this one: station-pairing-integration
 // runs the pairing client in Node, and station-trust-live runs one Experiment
@@ -25,12 +28,16 @@ import { execFileSync } from "node:child_process";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { freePort, installExtension, need, start, startThunderbird, stop } from "./live-desktop.mjs";
 
-const stationBinary = need("OCEANMAIL_STATION_BINARY");
-const pairingBinary = need("OCEANMAIL_DEVICE_PAIRING_BINARY");
+const lab = process.env.OCEANMAIL_LAB_STATION === "1";
+const labStation = fileURLToPath(new URL("./lab-station.mjs", import.meta.url));
+const [stationBinary, stationArgs] = lab ? [process.execPath, [labStation]] : [need("OCEANMAIL_STATION_BINARY"), []];
+const [pairingBinary, pairingArgs] = lab
+  ? [process.execPath, [labStation, "console"]] : [need("OCEANMAIL_DEVICE_PAIRING_BINARY"), []];
 const thunderbird = need("OCEANMAIL_THUNDERBIRD_BIN");
 // The card looks again every 30 s while it waits.
 const SEEN_MS = 45_000;
@@ -104,7 +111,8 @@ return words || "allowed";`;
 
 const root = await mkdtemp(join(tmpdir(), "oceanmail-pairing-live-"));
 const stateDb = join(root, "station.db");
-const onConsole = (...args) => JSON.parse(execFileSync(pairingBinary, [...args, "--state-db", stateDb], { encoding: "utf8" }));
+const onConsole = (...args) =>
+  JSON.parse(execFileSync(pairingBinary, [...pairingArgs, ...args, "--state-db", stateDb], { encoding: "utf8" }));
 let station;
 let desktopApp;
 let client;
@@ -112,7 +120,7 @@ try {
   await writeFile(join(root, "postqueue"), "#!/bin/sh\nexit 0\n");
   await chmod(join(root, "postqueue"), 0o700);
   const [httpPort, tlsPort] = [await freePort(), await freePort()];
-  station = start(stationBinary, [], {
+  station = start(stationBinary, stationArgs, {
     HOME: root,
     OCEANMAIL_BIND: `127.0.0.1:${httpPort}`,
     OCEANMAIL_LAN_TLS_BIND: `127.0.0.1:${tlsPort}`,
@@ -217,5 +225,6 @@ try {
   client?.close();
   await desktopApp?.stop();
   await stop(station);
-  await rm(root, { recursive: true, force: true });
+  // Windows keeps a stopped Thunderbird's files locked a little longer.
+  await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
 }

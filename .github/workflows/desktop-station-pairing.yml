@@ -7,6 +7,13 @@ name: Desktop Station pairing integration
 # pairs on the extension's own Station page in it. No vessel network or radio
 # involved. It also runs daily on main, so Station changes are caught without a
 # Desktop change.
+#
+# pairing-windows (#367) pairs in the installed Windows package. The Station
+# does not build on Windows (its Postfix policy socket is a Unix socket), so
+# there the Station side is scripts/lab-station.mjs, a Node stand-in. The
+# Linux job runs the same integration checks against the real Station and
+# the stand-in, so the stand-in is held to the Station's answers. The Windows
+# job is informational: not a required check.
 
 on:
   push:
@@ -18,6 +25,10 @@ on:
       - "desktop/scripts/marionette-client.mjs"
       - "desktop/scripts/live-desktop.mjs"
       - "desktop/scripts/fetch-thunderbird.sh"
+      - "desktop/scripts/lab-station.mjs"
+      # The Windows job builds and installs the Windows package (#367).
+      - "desktop/packaging/build-windows.sh"
+      - "desktop/packaging/windows/**"
       # The live step installs the whole extension and opens its Station page,
       # and background.js starts every Experiment at load (#379). Unit tests
       # and their helpers are never loaded; oceanmail-desktop.yml runs them.
@@ -34,6 +45,10 @@ on:
       - "desktop/scripts/marionette-client.mjs"
       - "desktop/scripts/live-desktop.mjs"
       - "desktop/scripts/fetch-thunderbird.sh"
+      - "desktop/scripts/lab-station.mjs"
+      # The Windows job builds and installs the Windows package (#367).
+      - "desktop/packaging/build-windows.sh"
+      - "desktop/packaging/windows/**"
       # The live step installs the whole extension and opens its Station page,
       # and background.js starts every Experiment at load (#379). Unit tests
       # and their helpers are never loaded; oceanmail-desktop.yml runs them.
@@ -83,6 +98,11 @@ jobs:
           OCEANMAIL_STATION_BINARY: ${{ github.workspace }}/station/target/release/oceanmail-station
           OCEANMAIL_DEVICE_PAIRING_BINARY: ${{ github.workspace }}/station/target/release/oceanmail-device-pairing
         run: node scripts/station-pairing-integration.mjs
+      - name: The same integration checks against the lab stand-in (#367)
+        working-directory: desktop
+        env:
+          OCEANMAIL_LAB_STATION: "1"
+        run: node scripts/station-pairing-integration.mjs
       - name: CA-trust Experiment inside pinned Thunderbird (Marionette)
         working-directory: desktop
         env:
@@ -99,4 +119,87 @@ jobs:
           OCEANMAIL_STATION_BINARY: ${{ github.workspace }}/station/target/release/oceanmail-station
           OCEANMAIL_DEVICE_PAIRING_BINARY: ${{ github.workspace }}/station/target/release/oceanmail-device-pairing
           OCEANMAIL_THUNDERBIRD_BIN: ${{ github.workspace }}/desktop/.vendor/thunderbird-153.9.0esr/thunderbird/thunderbird
+        run: node scripts/station-pairing-live.mjs
+      - name: Pair in the pinned Thunderbird against the lab stand-in (#367)
+        working-directory: desktop
+        env:
+          OCEANMAIL_LAB_STATION: "1"
+          OCEANMAIL_THUNDERBIRD_BIN: ${{ github.workspace }}/desktop/.vendor/thunderbird-153.9.0esr/thunderbird/thunderbird
+        run: node scripts/station-pairing-live.mjs
+
+  # Builds the Windows package as desktop-packages.yml's windows-build does.
+  windows-package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      # packages.microsoft.com answers 403 on Ubuntu 24.04 runners (desktop #6).
+      - run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
+          sudo apt-get update && sudo apt-get install -y p7zip-full gcc-mingw-w64-x86-64 nsis librsvg2-bin icoutils imagemagick
+      - run: packaging/build-windows.sh
+        env:
+          OCEANMAIL_BUILD: ${{ github.run_number }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pairing-windows-package
+          path: desktop/dist/*-setup.exe
+          if-no-files-found: error
+          retention-days: 3
+
+  # Installs that package and pairs on its Station page, through Marionette,
+  # against the lab stand-in on 127.0.0.1 (#367).
+  pairing-windows:
+    needs: windows-package
+    runs-on: windows-2025
+    timeout-minutes: 30
+    continue-on-error: true
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      # Some sources are read and matched on "\n"; keep LF endings.
+      - name: Keep LF line endings
+        working-directory: .
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pairing-windows-package
+          path: desktop/dist
+      - name: Install the package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $setup = Get-ChildItem dist\*-setup.exe | Select-Object -First 1
+          Start-Process -FilePath $setup.FullName -ArgumentList "/S" -Wait
+          $inst = Join-Path $env:LOCALAPPDATA "Programs\OceanMail Desktop"
+          if (-not (Test-Path "$inst\thunderbird\thunderbird.exe")) { throw "bundled Thunderbird missing" }
+          if (-not (Test-Path "$inst\extension\manifest.json")) { throw "installed extension missing" }
+          "OCEANMAIL_THUNDERBIRD_BIN=$inst\thunderbird\thunderbird.exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "OCEANMAIL_EXTENSION_DIR=$inst\extension" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          Write-Output "Installed $($setup.Name) in $inst"
+      - name: Pairing integration against the lab stand-in
+        env:
+          OCEANMAIL_LAB_STATION: "1"
+        run: |
+          openssl version
+          node scripts/station-pairing-integration.mjs
+      - name: Pair in the installed package, on the Station page (Marionette)
+        env:
+          OCEANMAIL_LAB_STATION: "1"
         run: node scripts/station-pairing-live.mjs

@@ -18,6 +18,10 @@
 // restart forces a transparent re-login; console revocation takes effect
 // immediately.
 //
+// OCEANMAIL_LAB_STATION=1 runs the same checks against scripts/lab-station.mjs,
+// the Node stand-in that the Windows check uses because the Station does not
+// build there (#367). Linux runs both, so the stand-in answers as the Station.
+//
 // Node's fetch trusts the Station CA through NODE_EXTRA_CA_CERTS, which only
 // applies at process start, so the parent creates the CA and re-runs this
 // file as a child with that variable set.
@@ -35,11 +39,18 @@ import { setTimeout as delay } from "node:timers/promises";
 import { connect } from "node:tls";
 import { fileURLToPath } from "node:url";
 
-const stationBinary = resolve(process.env.OCEANMAIL_STATION_BINARY || "");
-const pairingBinary = resolve(process.env.OCEANMAIL_DEVICE_PAIRING_BINARY || "");
-if (!process.env.OCEANMAIL_STATION_BINARY || !process.env.OCEANMAIL_DEVICE_PAIRING_BINARY) {
-  throw new Error("Set OCEANMAIL_STATION_BINARY and OCEANMAIL_DEVICE_PAIRING_BINARY");
+const lab = process.env.OCEANMAIL_LAB_STATION === "1";
+const labStation = fileURLToPath(new URL("./lab-station.mjs", import.meta.url));
+const stationBinary = lab ? process.execPath : resolve(process.env.OCEANMAIL_STATION_BINARY || "");
+const stationArgs = lab ? [labStation] : [];
+const pairingBinary = lab ? process.execPath : resolve(process.env.OCEANMAIL_DEVICE_PAIRING_BINARY || "");
+const pairingArgs = lab ? [labStation, "console"] : [];
+if (!lab && (!process.env.OCEANMAIL_STATION_BINARY || !process.env.OCEANMAIL_DEVICE_PAIRING_BINARY)) {
+  throw new Error("Set OCEANMAIL_STATION_BINARY and OCEANMAIL_DEVICE_PAIRING_BINARY, or OCEANMAIL_LAB_STATION=1");
 }
+// Windows needs these for sockets and temporary files in a child.
+const WINDOWS_ENV = ["SystemRoot", "SYSTEMROOT", "TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "PATHEXT", "ComSpec"];
+const systemEnv = () => Object.fromEntries(WINDOWS_ENV.filter((k) => process.env[k]).map((k) => [k, process.env[k]]));
 
 async function freePort() {
   const server = createServer().listen(0, "127.0.0.1");
@@ -51,8 +62,8 @@ async function freePort() {
 
 function startStation(root, tlsPort) {
   return freePort().then((httpPort) => {
-    const child = spawn(stationBinary, [], {
-      env: { PATH: process.env.PATH, HOME: process.env.HOME,
+    const child = spawn(stationBinary, stationArgs, {
+      env: { ...systemEnv(), PATH: process.env.PATH, HOME: process.env.HOME,
         OCEANMAIL_BIND: `127.0.0.1:${httpPort}`,
         OCEANMAIL_LAN_TLS_BIND: `127.0.0.1:${tlsPort}`,
         OCEANMAIL_TLS_SANS: "127.0.0.1",
@@ -90,7 +101,7 @@ async function stop(child) {
 }
 
 function pairingConsole(root, ...args) {
-  return execFileSync(pairingBinary, [...args, "--state-db", join(root, "station.db")], { encoding: "utf8" });
+  return execFileSync(pairingBinary, [...pairingArgs, ...args, "--state-db", join(root, "station.db")], { encoding: "utf8" });
 }
 
 function pairingCode(root) {
@@ -123,7 +134,7 @@ if (process.env.OCEANMAIL_PAIRING_CHILD !== "1") {
 }
 
 // Child: the actual checks.
-const { createDeviceClient, generateDeviceKeyPair, keyFingerprint, pairDevice } =
+const { createDeviceClient, generateDeviceKeyPair, keyFingerprint, pairDevice, tokenMessage } =
   await import("../extension/station/device-pairing.js");
 const root = process.env.OCEANMAIL_PAIRING_ROOT;
 const tlsPort = Number(process.env.OCEANMAIL_PAIRING_TLS_PORT);
@@ -172,11 +183,11 @@ try {
   async function pairNew(code, label, keys) {
     const device = await pairDevice({ origin, code, label, caSha256, keyPair: keys });
     assert.deepEqual([...device.permissions], []);
-    return { deviceId: device.deviceId, client: createDeviceClient({ origin, stationId: device.stationId,
+    return { deviceId: device.deviceId, stationId: device.stationId, client: createDeviceClient({ origin, stationId: device.stationId,
       deviceId: device.deviceId, privateKey: keys.privateKey }) };
   }
 
-  const { deviceId, client } = await pairNew(firstCode.code, "Nav laptop", keyPair);
+  const { deviceId, stationId, client } = await pairNew(firstCode.code, "Nav laptop", keyPair);
   await assert.rejects(client.link(), { code: "waiting_for_approval" });
   await assert.rejects(client.context(), { code: "waiting_for_approval" });
   await assert.rejects(pairDevice({ origin, code: firstCode.code, label: "Again", caSha256, keyPair: await generateDeviceKeyPair() }),
@@ -206,6 +217,18 @@ try {
   // /api/v1/auth/context needs auth_context_read, which the admin left out.
   await assert.rejects(client.context(), { code: "forbidden" });
   pass("approved from the console: link status read, the permission left out is refused (403)");
+
+  // A token needs the paired key's own signature over the challenge: one
+  // signed by another key is refused (#384 review).
+  const devicePath = `${origin}/api/v1/devices/${encodeURIComponent(deviceId)}`;
+  const { challenge } = await (await fetch(`${devicePath}/challenge`, { method: "POST" })).json();
+  const otherKey = (await generateDeviceKeyPair()).privateKey;
+  const forged = Buffer.from(await crypto.subtle.sign({ name: "Ed25519" }, otherKey,
+    tokenMessage(stationId, deviceId, Buffer.from(challenge, "hex")))).toString("hex");
+  const refusedToken = await fetch(`${devicePath}/token`, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ challenge, signature: forged }) });
+  assert.equal(refusedToken.status, 401);
+  pass("a challenge signed by another key gets no token");
 
   const refused = await pairNew(pairingCode(root).code, "Refused laptop", await generateDeviceKeyPair());
   await refused.client.accessRequest();

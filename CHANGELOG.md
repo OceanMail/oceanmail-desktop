@@ -99,6 +99,8 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 
 ### Fixed
 
+- Docs (#388): `docs/STATION_API_CONTRACT_GAPS.md` no longer says that every loopback route but health needs `station_status_read`. Its heading, paragraph and capability row now say that only the loopback diagnostics need it, and that the authenticated routes check their own permission (for example `auth_context_read`, `outbound_evidence_read`, an account's `sent_evidence_read`, `station_admin`), each checked against Station `main` at 2f12b45 with the file named. Docs only.
+
 - Sent status (#387): a state or class from the Station is looked up among the label, next-action and ordering tables' own keys only. A state such as `constructor` or `__proto__` read as an inherited member before (the label became a function); it now reads "Unknown / unconfirmed" with no actions, and such a class sorts after the known ones. The Station sends only fixed states today, so no user saw this.
 
 - Status bar: a click while the Dashboard or Watch still said "Loading…" put focus on a heading that the finished render then removed, so focus was lost. Both views now move focus to the new heading when the old one had it, and leave focus alone otherwise (#369).

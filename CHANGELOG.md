@@ -98,6 +98,8 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 
 ### Fixed
 
+- Sent status (#387): a state or class from the Station is looked up among the label, next-action and ordering tables' own keys only. A state such as `constructor` or `__proto__` read as an inherited member before (the label became a function); it now reads "Unknown / unconfirmed" with no actions, and such a class sorts after the known ones. The Station sends only fixed states today, so no user saw this.
+
 - Status bar: a click while the Dashboard or Watch still said "Loading…" put focus on a heading that the finished render then removed, so focus was lost. Both views now move focus to the new heading when the old one had it, and leave focus alone otherwise (#369).
 - Watch mode: the status bar moved focus to the Dashboard section, which in Watch has no heading, so a screen reader announced nothing. Watch now starts with a visually hidden "Watch" heading (also while loading), and a section with no heading gets the name "Dashboard" when it takes focus. The Station health read now applies its timeout to the body too: a Station that sends its headers and then stalls is "timeout", as one that never answers, instead of unreachable. Thunderbird reports that stall as `AbortError`, so the request's own signal decides (#354).
 - CHANGELOG: the shell-script CI line (#315) no longer gives a script count. It said 17, but the job checks 19 (the two `oceanmail-desktop` launchers are found by their shebang), and any count goes stale when a script is added (#351).

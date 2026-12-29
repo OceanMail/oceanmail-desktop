@@ -168,6 +168,19 @@ test("validNextActions exposes only actions valid for the row's current state", 
   assert.deepEqual(validNextActions(row({ state: "cancelled" })), ["restart"]);
 });
 
+test("#387 states and classes that are Object members read as unknown, with no actions", () => {
+  for (const state of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+    assert.equal(sentStateLabel(state), "Unknown / unconfirmed", state);
+    assert.deepEqual(validNextActions(row({ state })), [], state);
+  }
+  // A class named after an Object member sorts as an unknown class: after
+  // the known ones, and the order does not depend on where it started.
+  const odd = row({ id: "odd", transportClass: "constructor", firstSeenUnix: 1 });
+  const known = row({ id: "known", transportClass: "ordinary", firstSeenUnix: 2 });
+  assert.deepEqual(sortForDisplay([odd, known]).map((r) => r.id), ["known", "odd"]);
+  assert.deepEqual(sortForDisplay([known, odd]).map((r) => r.id), ["known", "odd"]);
+});
+
 test("combineSentStatusRows marks fixture rows and applies display ordering across both sources", () => {
   const real = [row({ id: "real-ordinary", transportClass: "ordinary", isFixture: false })];
   const fixture = [row({ id: "fixture-emergency", transportClass: "emergency", isFixture: false })];

@@ -44,6 +44,7 @@ const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const CODE_SECONDS = 300;
 const WAIT_SECONDS = 7 * 24 * 3600;
 const TOKEN_SECONDS = 3600;
+const MAX_PER_DEVICE = 8;
 const now = () => Math.floor(Date.now() / 1000);
 const sha256 = (b) => createHash("sha256").update(b).digest("hex");
 const ID = /^[A-Za-z0-9_.:-]{1,128}$/;
@@ -210,14 +211,19 @@ export function serve({ bind, stateDb }) {
       const usable = d && d.state !== "revoked" && !(d.state === "waiting" && d.paired_at_unix + WAIT_SECONDS < now());
       if (login[2] === "challenge") {
         if (!usable) return [401, { error: "unauthorized" }];
+        // As the Station: up to 8 outstanding per device, oldest dropped, so
+        // a new challenge does not cancel one another read is answering.
         const challenge = randomBytes(32).toString("hex");
-        challenges.set(id, { challenge, until: now() + 60 });
+        const list = (challenges.get(id) ?? []).filter((c) => c.until > now());
+        if (list.length >= MAX_PER_DEVICE) list.shift();
+        list.push({ challenge, until: now() + 60 });
+        challenges.set(id, list);
         return [200, { challenge, expires_at_unix: now() + 60 }];
       }
-      const open = challenges.get(id);
-      challenges.delete(id);
-      if (!usable || !open || open.until < now() || open.challenge !== body?.challenge ||
-          typeof body.signature !== "string") {
+      const list = challenges.get(id) ?? [];
+      const at = list.findIndex((c) => c.challenge === body?.challenge);
+      const open = at < 0 ? null : list.splice(at, 1)[0];
+      if (!usable || !open || open.until < now() || typeof body.signature !== "string") {
         return [401, { error: "unauthorized" }];
       }
       const key = await webcrypto.subtle.importKey("raw", Buffer.from(d.public_key, "hex"), { name: "Ed25519" }, false, ["verify"]);
@@ -225,6 +231,9 @@ export function serve({ bind, stateDb }) {
         tokenMessage(state.station_id, id, Buffer.from(open.challenge, "hex"))).catch(() => false);
       if (!ok) return [401, { error: "unauthorized" }];
       const token = randomBytes(32).toString("hex");
+      // Up to 8 live tokens per device, oldest dropped, as on the Station.
+      const mine = [...tokens].filter(([, t]) => t.id === id);
+      if (mine.length >= MAX_PER_DEVICE) tokens.delete(mine[0][0]);
       tokens.set(token, { id, until: now() + TOKEN_SECONDS });
       return [200, { access_token: token, token_type: "Bearer", expires_at_unix: now() + TOKEN_SECONDS }];
     }

@@ -58,6 +58,7 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 
 ### Changed
 
+- CI (#379): the Station pairing workflow now runs on a change to any file in `desktop/extension/`, since its live step installs the whole extension and `background.js` starts every Experiment at load. Before, a change to the accounts, mail-folders, dock-icon or notify-app-name Experiments, `compose-notice/` or `icons/` waited for the next daily run. Unit tests and their `test-support/` helpers still don't trigger it. CI only; no product change.
 - An approved computer logs in once, not twice, when it looks at its own access request (#362).
 - Docs (#346): `packaging/README.md`, `docs/MACOS_DOCK_ICON.md` and `docs/EXPERIMENT_API_INVENTORY.md` say that the `macos` job's Dock crop (`oceanmail-dock.png`) comes from a "Desktop packages" run started by hand until Desktop 0.9 (#330, #341), and name the last main run that produced it (51257974473, main ee7dae9). Docs only; no workflow change.
 - Transfers show their kind as a separate label beside the stage words (owner decision Q44): Mail, Charts or Software update, and "Kind not reported" when a transfer does not say. It is never guessed. The Dashboard's sample transfer now reads "⇣ RECEIVING Charts Pacific region charts", and the approvals rows that carry a direction also show "Mail". The kind never changes INCOMING or RECEIVING (#332).

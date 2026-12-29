@@ -377,8 +377,10 @@ test("#342 noteWaiting keeps the approval deadline with this pairing only, until
 // #383: a Station that marks its code used and resumes it for the same key
 // only (Station docs/DEVICE_PAIRING.md, "Resuming"). The first `drops`
 // finish requests are answered on the Station and then the connection fails,
-// so this computer never sees the answer.
-function resumingFetch({ drops = 1 } = {}) {
+// so this computer never sees the answer. The `start` requests counted in
+// `busy` (from 0) are answered 429 too_many_waiting_devices, a refusal that
+// leaves the code usable.
+function resumingFetch({ drops = 1, busy = [] } = {}) {
   let pairedKey = null;
   const station = fakePairingStation({ code: "7K3QZ9MXR2", caSha256: FP, onPaired: (key) => {
     pairedKey ??= key;
@@ -390,7 +392,12 @@ function resumingFetch({ drops = 1 } = {}) {
     const path = new URL(url).pathname;
     const body = JSON.parse(init.body);
     calls.push(path);
-    if (path.endsWith("/pair/start")) keys.push(body.public_key);
+    if (path.endsWith("/pair/start")) {
+      keys.push(body.public_key);
+      if (busy.includes(keys.length - 1)) {
+        return { status: 429, ok: false, json: async () => ({ error: "too_many_waiting_devices" }) };
+      }
+    }
     let step = station(path, body);
     if (!step) return { status: 404, ok: false, json: async () => ({}) };
     if (step.status === 201 && step.value.refused) step = { status: 403, value: { error: "pairing_rejected" } };
@@ -464,5 +471,17 @@ test("#383 a retry whose answer is lost again keeps the key, within the first 5 
   // 400 s after the first attempt: past the code's life, so a new key.
   await assert.rejects(svc.pair(svc.prepare(FORM)), { code: "pairing_rejected" });
   assert.equal(fetch.keys[1], fetch.keys[0]);
+  assert.notEqual(fetch.keys[2], fetch.keys[0]);
+});
+
+test("#383 a retry refused for another reason drops the kept key, even with the same code", async () => {
+  const fetch = resumingFetch({ busy: [1] });
+  const { svc } = service(fetch);
+  await assert.rejects(svc.pair(svc.prepare(FORM)), { code: "connection_failed" });
+  // The retry reuses the key, and the Station answers that too many devices wait.
+  await assert.rejects(svc.pair(svc.prepare(FORM)), { code: "too_many_waiting" });
+  assert.equal(fetch.keys[1], fetch.keys[0]);
+  // That refusal was an answer, not a lost one: the next try has a new key.
+  await assert.rejects(svc.pair(svc.prepare(FORM)), { code: "pairing_rejected" });
   assert.notEqual(fetch.keys[2], fetch.keys[0]);
 });

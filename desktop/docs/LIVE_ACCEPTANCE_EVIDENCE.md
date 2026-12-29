@@ -43,6 +43,23 @@ columns in Table view, Local Folders, and what is left after disable and after
 enable. It works the page from inside Thunderbird; it is not a person at a
 desktop, so it does not close a #14 box.
 
+`scripts/station-pairing-live.mjs` pairs on the extension's Station page in
+the pinned Thunderbird, workflow `desktop-station-pairing.yml`. On Linux it
+runs against a real Station built from oceanmail-station main. On Windows
+(#367, job `pairing-windows`) it runs in the installed package: the
+`windows-2025` runner installs the setup program, starts that package's
+Thunderbird with a fresh profile, and installs the extension from the
+install folder. Thunderbird, the packaged extension, the CA-trust
+Experiment, Thunderbird's permission prompt and the Windows paths are real
+there. The Station is not: it does not build on Windows, because its Postfix
+policy socket is a Unix socket. Its side is `scripts/lab-station.mjs`, a Node
+stand-in with its own CA. The Linux job runs the same integration checks
+(`station-pairing-integration.mjs`) against the real Station and the
+stand-in, and pairs in Thunderbird against both, so the stand-in is held to
+the Station's answers. The Windows job is informational, not a required
+check. The mail pane check does not run on Windows, because Dovecot has no
+Windows build.
+
 ### What is proved (STATIC / UNIT)
 
 - **Unrelated accounts are left alone.** `background.test.js` starts the

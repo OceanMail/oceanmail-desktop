@@ -18,6 +18,10 @@
 // restart forces a transparent re-login; console revocation takes effect
 // immediately.
 //
+// OCEANMAIL_LAB_STATION=1 runs the same checks against scripts/lab-station.mjs,
+// the Node stand-in that the Windows check uses because the Station does not
+// build there (#367). Linux runs both, so the stand-in answers as the Station.
+//
 // Node's fetch trusts the Station CA through NODE_EXTRA_CA_CERTS, which only
 // applies at process start, so the parent creates the CA and re-runs this
 // file as a child with that variable set.
@@ -35,11 +39,18 @@ import { setTimeout as delay } from "node:timers/promises";
 import { connect } from "node:tls";
 import { fileURLToPath } from "node:url";
 
-const stationBinary = resolve(process.env.OCEANMAIL_STATION_BINARY || "");
-const pairingBinary = resolve(process.env.OCEANMAIL_DEVICE_PAIRING_BINARY || "");
-if (!process.env.OCEANMAIL_STATION_BINARY || !process.env.OCEANMAIL_DEVICE_PAIRING_BINARY) {
-  throw new Error("Set OCEANMAIL_STATION_BINARY and OCEANMAIL_DEVICE_PAIRING_BINARY");
+const lab = process.env.OCEANMAIL_LAB_STATION === "1";
+const labStation = fileURLToPath(new URL("./lab-station.mjs", import.meta.url));
+const stationBinary = lab ? process.execPath : resolve(process.env.OCEANMAIL_STATION_BINARY || "");
+const stationArgs = lab ? [labStation] : [];
+const pairingBinary = lab ? process.execPath : resolve(process.env.OCEANMAIL_DEVICE_PAIRING_BINARY || "");
+const pairingArgs = lab ? [labStation, "console"] : [];
+if (!lab && (!process.env.OCEANMAIL_STATION_BINARY || !process.env.OCEANMAIL_DEVICE_PAIRING_BINARY)) {
+  throw new Error("Set OCEANMAIL_STATION_BINARY and OCEANMAIL_DEVICE_PAIRING_BINARY, or OCEANMAIL_LAB_STATION=1");
 }
+// Windows needs these for sockets and temporary files in a child.
+const WINDOWS_ENV = ["SystemRoot", "SYSTEMROOT", "TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "PATHEXT", "ComSpec"];
+const systemEnv = () => Object.fromEntries(WINDOWS_ENV.filter((k) => process.env[k]).map((k) => [k, process.env[k]]));
 
 async function freePort() {
   const server = createServer().listen(0, "127.0.0.1");
@@ -51,8 +62,8 @@ async function freePort() {
 
 function startStation(root, tlsPort) {
   return freePort().then((httpPort) => {
-    const child = spawn(stationBinary, [], {
-      env: { PATH: process.env.PATH, HOME: process.env.HOME,
+    const child = spawn(stationBinary, stationArgs, {
+      env: { ...systemEnv(), PATH: process.env.PATH, HOME: process.env.HOME,
         OCEANMAIL_BIND: `127.0.0.1:${httpPort}`,
         OCEANMAIL_LAN_TLS_BIND: `127.0.0.1:${tlsPort}`,
         OCEANMAIL_TLS_SANS: "127.0.0.1",
@@ -90,7 +101,7 @@ async function stop(child) {
 }
 
 function pairingConsole(root, ...args) {
-  return execFileSync(pairingBinary, [...args, "--state-db", join(root, "station.db")], { encoding: "utf8" });
+  return execFileSync(pairingBinary, [...pairingArgs, ...args, "--state-db", join(root, "station.db")], { encoding: "utf8" });
 }
 
 function pairingCode(root) {

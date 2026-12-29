@@ -26,8 +26,14 @@ export async function freePort() {
   return port;
 }
 
+// A child on Windows needs these to open sockets, find its temporary folder
+// and load system libraries (#367). Elsewhere they are not set.
+const WINDOWS_ENV = ["SystemRoot", "SYSTEMROOT", "TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "PATHEXT", "ComSpec"];
+
+export const systemEnv = () => Object.fromEntries(WINDOWS_ENV.filter((k) => process.env[k]).map((k) => [k, process.env[k]]));
+
 export function start(command, args, env) {
-  const child = spawn(command, args, { env: { PATH: process.env.PATH, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(command, args, { env: { ...systemEnv(), PATH: process.env.PATH, ...env }, stdio: ["ignore", "pipe", "pipe"] });
   let log = "";
   child.stdout.on("data", (d) => { log += d; });
   child.stderr.on("data", (d) => { log += d; });

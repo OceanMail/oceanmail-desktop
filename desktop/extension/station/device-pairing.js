@@ -7,8 +7,10 @@
 //      CA certificate. The code carries no permissions.
 //   2. This device trusts that CA in the OceanMail profile only (see
 //      experiment/station-trust.js), generates an Ed25519 key pair whose
-//      private key never leaves the device, and POSTs the public key and
-//      the code to /api/v1/devices/pair over TLS.
+//      private key never leaves the device, and pairs over TLS in two
+//      steps, /api/v1/devices/pair/start and .../finish. The code itself is
+//      never sent: each side proves that it knows it, and that it sees the
+//      same CA and device key (pairing-exchange.js).
 //   3. For access it asks for a challenge, signs
 //      "oceanmail-station-device-token-v1\0" || station_id || "\0" ||
 //      device_id || "\0" || challenge, and exchanges it for a 1-hour bearer
@@ -25,9 +27,11 @@
 import {
   ACCOUNT_SENT_MAX, parseAccountSent, parseAttempts, parseEvidenceTrail, parseLinkSummary, parseOutboundQueueSummary
 } from "./status-parse.js";
+import { failure } from "./pairing-code.js";
+import { startPairingExchange } from "./pairing-exchange.js";
 
-const CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-const CODE_LENGTH = 10;
+export { failure, normalizePairingCode } from "./pairing-code.js";
+
 const TOKEN_DOMAIN = "oceanmail-station-device-token-v1\0";
 const REQUEST_TIMEOUT_MS = 5000;
 // Refresh a token this many seconds before the Station says it expires.
@@ -44,23 +48,6 @@ export const KNOWN_STATION_PERMISSIONS = Object.freeze([
 export const REQUESTABLE_PERMISSIONS = Object.freeze([
   "auth_context_read", "station_status_read", "outbound_evidence_read"
 ]);
-
-export function failure(code) {
-  const error = new Error(`Station pairing: ${code}`);
-  error.code = code;
-  return error;
-}
-
-// Mirrors Station devices.rs normalize_code(): drop "-" and spaces,
-// uppercase, exactly 10 symbols of the Crockford-style alphabet.
-export function normalizePairingCode(input) {
-  if (typeof input !== "string") throw failure("invalid_code");
-  const code = input.replace(/[- ]/g, "").toUpperCase();
-  if (code.length !== CODE_LENGTH || ![...code].every((c) => CODE_ALPHABET.includes(c))) {
-    throw failure("invalid_code");
-  }
-  return code;
-}
 
 // SHA-256 of the CA certificate DER as the Station prints it (64 hex). Also
 // accepts the colon-separated form certificate viewers use.
@@ -178,24 +165,43 @@ function parsePermissions(value) {
   return Object.freeze(value.filter((p) => KNOWN_STATION_PERMISSIONS.includes(p)));
 }
 
-// Registers this device with the Station. Returns the identifiers to keep.
-export async function pairDevice({ origin, code, label, keyPair, fetchImpl = globalThis.fetch,
+// Registers this device with the Station. `caSha256` is the CA that this
+// device checked the Station's certificate against, never a hash the Station
+// sends. Returns the identifiers to keep, and only after the Station has
+// proved that it knows the code; otherwise it throws `exchange_refused`, and
+// the caller must undo its trust in that CA.
+export async function pairDevice({ origin, code, label, caSha256, keyPair, fetchImpl = globalThis.fetch,
   subtle = globalThis.crypto.subtle } = {}) {
-  const normalized = normalizePairingCode(code);
   if (!validDeviceLabel(label)) throw failure("invalid_label");
-  const response = await request(fetchImpl, origin, "/api/v1/devices/pair", {
-    method: "POST",
-    body: { code: normalized, public_key: await publicKeyHex(keyPair, subtle), label: label.trim() }
-  });
-  if (response.status === 403) throw failure("pairing_rejected");
-  if (response.status === 400) throw failure("invalid_request");
-  // The code stays usable: the Station has too many devices waiting.
-  if (response.status === 429 && response.value?.error === "too_many_waiting_devices") {
-    throw failure("too_many_waiting");
+  const name = label.trim();
+  const publicKey = await publicKeyHex(keyPair, subtle);
+  const exchange = await startPairingExchange({ code, label: name, deviceKey: unhex(publicKey),
+    caSha256: unhex(normalizeCaFingerprint(caSha256)), subtle });
+  const post = async (step, body) => {
+    const answer = await request(fetchImpl, origin, `/api/v1/devices/pair/${step}`, { method: "POST", body });
+    if (answer.status === 403) throw failure("pairing_rejected");
+    if (answer.status === 400) throw failure("invalid_request");
+    // The code stays usable: the Station has too many devices waiting.
+    if (answer.status === 429 && answer.value?.error === "too_many_waiting_devices") {
+      throw failure("too_many_waiting");
+    }
+    return answer;
+  };
+  const started = await post("start",
+    { slot: exchange.slot, public_key: publicKey, label: name, pA: exchange.share });
+  // A Station from before the exchange has no such route.
+  if (started.status === 404) throw failure("station_too_old");
+  if (!started.ok) throw statusFailure(started.status);
+  if (!ID.test(started.value?.pairing_id ?? "") || !ID.test(started.value.exchange_id ?? "")) {
+    throw failure("invalid_response");
   }
+  const { confirmation, check } = await exchange.confirm(
+    { pairingId: started.value.pairing_id, share: started.value.pB });
+  const response = await post("finish", { exchange_id: started.value.exchange_id, cA: confirmation });
   if (response.status !== 201) throw statusFailure(response.status);
   const value = response.value;
-  if (!value || !ID.test(value.device_id ?? "") || !ID.test(value.station_id ?? "")) {
+  check(value?.cB);
+  if (!ID.test(value.device_id ?? "") || !ID.test(value.station_id ?? "")) {
     throw failure("invalid_response");
   }
   return Object.freeze({

@@ -24,6 +24,8 @@ const ERROR_TEXT = {
   ca_mismatch: "The Station presented a different certificate authority than the fingerprint you entered. Nothing was trusted. Check the address and fingerprint.",
   verification_failed: "The Station's certificate does not match this address. Use the name or IP address the Station was configured with.",
   already_paired: "This profile was paired with a Station in another window. Reload this page to see it.",
+  exchange_refused: "The Station could not prove that it knows the code, so this computer did not pair with it. Another device may be answering in its place. Check the address, and start again with a new code at the Station.",
+  station_too_old: "This Station's software is older than this app and can't pair with it. Update the Station first.",
   pairing_rejected: "The Station refused the code. Codes are single use and expire after 5 minutes; ask for a new one.",
   invalid_request: "The Station refused the request as invalid.",
   too_many_waiting: "The Station has too many computers waiting for approval. Ask a Station admin to approve or refuse them, then try the same code again.",

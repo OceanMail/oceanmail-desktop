@@ -105,8 +105,9 @@ loopback diagnostics above are mounted there. It serves:
 - Devices: `GET /api/v1/devices`, `POST /api/v1/devices/pairings`,
   `GET|DELETE /api/v1/devices/pairings/{pairing_id}`, `GET /api/v1/devices/waiting`,
   `POST /api/v1/devices/{device_id}/approve`, `POST /api/v1/devices/{device_id}/refuse`,
-  `POST /api/v1/devices/pair`, `GET|PUT|DELETE /api/v1/pairing/request` (a device
-  that waits for approval, its own request only),
+  `POST /api/v1/devices/pair/start` and `.../pair/finish` (the code is proved,
+  never sent), `GET|PUT|DELETE /api/v1/pairing/request` (a device that waits for
+  approval, its own request only),
   `POST /api/v1/devices/{device_id}/challenge`,
   `POST /api/v1/devices/{device_id}/token`,
   `PUT /api/v1/devices/{device_id}/permissions`,

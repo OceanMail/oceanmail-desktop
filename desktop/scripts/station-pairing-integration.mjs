@@ -10,7 +10,8 @@
 //
 // Covers: the console pairing code carries the CA fingerprint; the Station
 // presents that CA in its TLS chain (what the Thunderbird CA-trust bridge
-// relies on); wrong code refused; pairing with the real code; a new device
+// relies on); the code exchange (station #782) with the real Station: a wrong
+// code and another CA refused, the real code pairs; a new device
 // waits for approval and can read nothing but its own access request, which
 // it can change; console approval gives exactly what the admin named; a
 // refused and a withdrawn device can't log in; device-key login; Station
@@ -158,12 +159,18 @@ try {
   pass("Station presents the pinned CA in its TLS chain (what the CA-trust bridge selects)");
 
   const keyPair = await generateDeviceKeyPair();
-  await assert.rejects(pairDevice({ origin, code: "00000-00000", label: "Integration laptop", keyPair }),
-    { code: "pairing_rejected" });
-  pass("wrong pairing code refused as pairing_rejected");
+  // An unknown slot, a right slot with the rest wrong, and a relay whose CA is
+  // not the Station's. The code then still pairs the right device.
+  const wrongEnd = firstCode.code.slice(0, -1) + (firstCode.code.endsWith("0") ? "1" : "0");
+  const wrongSlot = (firstCode.code.startsWith("0") ? "1" : "0") + firstCode.code.slice(1);
+  for (const [code, ca] of [[wrongSlot, caSha256], [wrongEnd, caSha256], [firstCode.code, "cd".repeat(32)]]) {
+    await assert.rejects(pairDevice({ origin, code, label: "Integration laptop", caSha256: ca, keyPair }),
+      { code: "pairing_rejected" });
+  }
+  pass("a wrong code, and a device that saw another CA, are refused as pairing_rejected");
 
   async function pairNew(code, label, keys) {
-    const device = await pairDevice({ origin, code, label, keyPair: keys });
+    const device = await pairDevice({ origin, code, label, caSha256, keyPair: keys });
     assert.deepEqual([...device.permissions], []);
     return { deviceId: device.deviceId, client: createDeviceClient({ origin, stationId: device.stationId,
       deviceId: device.deviceId, privateKey: keys.privateKey }) };
@@ -172,7 +179,7 @@ try {
   const { deviceId, client } = await pairNew(firstCode.code, "Nav laptop", keyPair);
   await assert.rejects(client.link(), { code: "waiting_for_approval" });
   await assert.rejects(client.context(), { code: "waiting_for_approval" });
-  await assert.rejects(pairDevice({ origin, code: firstCode.code, label: "Again", keyPair: await generateDeviceKeyPair() }),
+  await assert.rejects(pairDevice({ origin, code: firstCode.code, label: "Again", caSha256, keyPair: await generateDeviceKeyPair() }),
     { code: "pairing_rejected" });
   pass("paired and waiting: every read refused as waiting_for_approval; code is single use");
 

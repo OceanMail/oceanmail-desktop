@@ -12,34 +12,34 @@ on:
   push:
     branches: [main, "claude/**"]
     paths:
-      - "desktop/extension/station/**"
-      - "desktop/extension/experiment/station-trust*"
       - "desktop/scripts/station-pairing-integration.mjs"
       - "desktop/scripts/station-trust-live.py"
       - "desktop/scripts/station-pairing-live.mjs"
       - "desktop/scripts/marionette-client.mjs"
       - "desktop/scripts/live-desktop.mjs"
       - "desktop/scripts/fetch-thunderbird.sh"
-      # The live step installs the whole extension and opens its Station page.
-      - "desktop/extension/manifest.json"
-      - "desktop/extension/background.js"
-      - "desktop/extension/space/**"
+      # The live step installs the whole extension and opens its Station page,
+      # and background.js starts every Experiment at load (#379). Unit tests
+      # and their helpers are never loaded; oceanmail-desktop.yml runs them.
+      - "desktop/extension/**"
+      - "!desktop/extension/**/*.test.js"
+      - "!desktop/extension/**/test-support/**"
       - "desktop/packaging/common/oceanmail-user.js"
       - ".github/workflows/desktop-station-pairing.yml"
   pull_request:
     paths:
-      - "desktop/extension/station/**"
-      - "desktop/extension/experiment/station-trust*"
       - "desktop/scripts/station-pairing-integration.mjs"
       - "desktop/scripts/station-trust-live.py"
       - "desktop/scripts/station-pairing-live.mjs"
       - "desktop/scripts/marionette-client.mjs"
       - "desktop/scripts/live-desktop.mjs"
       - "desktop/scripts/fetch-thunderbird.sh"
-      # The live step installs the whole extension and opens its Station page.
-      - "desktop/extension/manifest.json"
-      - "desktop/extension/background.js"
-      - "desktop/extension/space/**"
+      # The live step installs the whole extension and opens its Station page,
+      # and background.js starts every Experiment at load (#379). Unit tests
+      # and their helpers are never loaded; oceanmail-desktop.yml runs them.
+      - "desktop/extension/**"
+      - "!desktop/extension/**/*.test.js"
+      - "!desktop/extension/**/test-support/**"
       - "desktop/packaging/common/oceanmail-user.js"
       - ".github/workflows/desktop-station-pairing.yml"
   schedule:

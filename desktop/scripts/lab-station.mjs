@@ -119,7 +119,8 @@ export function consoleCommand(args) {
   switch (args[0]) {
     case "start": {
       // A slot no live code has, so each code's exchange is found by its slot.
-      const taken = new Set(state.codes.filter((c) => !c.used && c.expires_at_unix > now()).map((c) => c.code.slice(0, 2)));
+      // A used code keeps its slot for its 5 minutes, for a resume.
+      const taken = new Set(state.codes.filter((c) => c.expires_at_unix > now()).map((c) => c.code.slice(0, 2)));
       let code;
       do code = Array.from(randomBytes(10), (b) => ALPHABET[b % 32]).join(""); while (taken.has(code.slice(0, 2)));
       const entry = { pairing_id: randomUUID(), code, expires_at_unix: now() + CODE_SECONDS, used: false };
@@ -176,7 +177,7 @@ export function serve({ bind, stateDb }) {
     const step = pathname.match(/^\/api\/v1\/devices\/pair\/(start|finish)$/);
     if (step && method === "POST") {
       if (step[1] === "start") {
-        const code = state.codes.find((c) => !c.used && c.expires_at_unix > now() && c.code.slice(0, 2) === body?.slot);
+        const code = state.codes.find((c) => c.expires_at_unix > now() && c.code.slice(0, 2) === body?.slot);
         if (!code || typeof body.public_key !== "string" || typeof body.label !== "string") {
           return [403, { error: "pairing_rejected" }];
         }
@@ -194,9 +195,20 @@ export function serve({ bind, stateDb }) {
       const reply = open.exchange(pathname, { ...body, exchange_id: open.inner });
       if (reply.status !== 201) return [reply.status, reply.value];
       const code = state.codes.find((c) => c.code === open.code);
-      if (!code || code.used) return [403, { error: "pairing_rejected" }];
+      if (!code || code.expires_at_unix <= now()) return [403, { error: "pairing_rejected" }];
+      if (code.used) {
+        // Resuming (Station #146): the same key with its used code, within
+        // the code's 5 minutes, gets the device that code made. Any other
+        // key, or a device since revoked or removed, is refused.
+        const made = state.devices[code.device_id];
+        if (!made || made.state === "revoked" || made.public_key !== open.key) return [403, { error: "pairing_rejected" }];
+        return [201, { device_id: code.device_id, station_id: state.station_id, label: made.label,
+          permissions: made.permissions, state: made.state === "waiting" ? "waiting_for_approval" : "approved",
+          cB: reply.value.cB }];
+      }
       code.used = true;
       const deviceId = randomUUID();
+      code.device_id = deviceId;
       state.devices[deviceId] = { public_key: open.key, label: open.label, state: "waiting",
         requested: [], permissions: [], paired_at_unix: now() };
       change();

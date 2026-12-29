@@ -134,7 +134,7 @@ if (process.env.OCEANMAIL_PAIRING_CHILD !== "1") {
 }
 
 // Child: the actual checks.
-const { createDeviceClient, generateDeviceKeyPair, keyFingerprint, pairDevice } =
+const { createDeviceClient, generateDeviceKeyPair, keyFingerprint, pairDevice, tokenMessage } =
   await import("../extension/station/device-pairing.js");
 const root = process.env.OCEANMAIL_PAIRING_ROOT;
 const tlsPort = Number(process.env.OCEANMAIL_PAIRING_TLS_PORT);
@@ -183,11 +183,11 @@ try {
   async function pairNew(code, label, keys) {
     const device = await pairDevice({ origin, code, label, caSha256, keyPair: keys });
     assert.deepEqual([...device.permissions], []);
-    return { deviceId: device.deviceId, client: createDeviceClient({ origin, stationId: device.stationId,
+    return { deviceId: device.deviceId, stationId: device.stationId, client: createDeviceClient({ origin, stationId: device.stationId,
       deviceId: device.deviceId, privateKey: keys.privateKey }) };
   }
 
-  const { deviceId, client } = await pairNew(firstCode.code, "Nav laptop", keyPair);
+  const { deviceId, stationId, client } = await pairNew(firstCode.code, "Nav laptop", keyPair);
   await assert.rejects(client.link(), { code: "waiting_for_approval" });
   await assert.rejects(client.context(), { code: "waiting_for_approval" });
   await assert.rejects(pairDevice({ origin, code: firstCode.code, label: "Again", caSha256, keyPair: await generateDeviceKeyPair() }),
@@ -217,6 +217,18 @@ try {
   // /api/v1/auth/context needs auth_context_read, which the admin left out.
   await assert.rejects(client.context(), { code: "forbidden" });
   pass("approved from the console: link status read, the permission left out is refused (403)");
+
+  // A token needs the paired key's own signature over the challenge: one
+  // signed by another key is refused (#384 review).
+  const devicePath = `${origin}/api/v1/devices/${encodeURIComponent(deviceId)}`;
+  const { challenge } = await (await fetch(`${devicePath}/challenge`, { method: "POST" })).json();
+  const otherKey = (await generateDeviceKeyPair()).privateKey;
+  const forged = Buffer.from(await crypto.subtle.sign({ name: "Ed25519" }, otherKey,
+    tokenMessage(stationId, deviceId, Buffer.from(challenge, "hex")))).toString("hex");
+  const refusedToken = await fetch(`${devicePath}/token`, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ challenge, signature: forged }) });
+  assert.equal(refusedToken.status, 401);
+  pass("a challenge signed by another key gets no token");
 
   const refused = await pairNew(pairingCode(root).code, "Refused laptop", await generateDeviceKeyPair());
   await refused.client.accessRequest();

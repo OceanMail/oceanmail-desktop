@@ -44,6 +44,8 @@
 // scheduling band — see the "important must not affect order" test in
 // sent-status-model.test.js.
 
+import { own } from "../lib/own-key.js";
+
 /**
  * @typedef {object} SentStatusRow
  * @property {string} id
@@ -177,13 +179,6 @@ export function mapAccountSentMessageToRow(message) {
 // Station scheduling band 2's fair/aged treatment of this Station's own
 // vessel/crew traffic) — there is no separate Priority band any more.
 const CLASS_BAND = { emergency: 0, ordinary: 1, unclassified: 1 };
-
-// A value from one of the tables in this module, by a key that came from
-// the Station: only the table's own keys count (#387). A plain lookup would
-// return inherited members for keys such as "constructor" or "__proto__".
-function own(table, key, fallback) {
-  return typeof key === "string" && Object.hasOwn(table, key) ? table[key] : fallback;
-}
 
 /**
  * Display ordering only — Station remains authoritative for actual

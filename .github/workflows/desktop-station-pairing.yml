@@ -29,6 +29,7 @@ on:
       # The Windows job builds and installs the Windows package (#367).
       - "desktop/packaging/build-windows.sh"
       - "desktop/packaging/windows/**"
+      - ".github/actions/build-windows-package/**"
       # The live step installs the whole extension and opens its Station page,
       # and background.js starts every Experiment at load (#379). Unit tests
       # and their helpers are never loaded; oceanmail-desktop.yml runs them.
@@ -49,6 +50,7 @@ on:
       # The Windows job builds and installs the Windows package (#367).
       - "desktop/packaging/build-windows.sh"
       - "desktop/packaging/windows/**"
+      - ".github/actions/build-windows-package/**"
       # The live step installs the whole extension and opens its Station page,
       # and background.js starts every Experiment at load (#379). Unit tests
       # and their helpers are never loaded; oceanmail-desktop.yml runs them.
@@ -127,7 +129,8 @@ jobs:
           OCEANMAIL_THUNDERBIRD_BIN: ${{ github.workspace }}/desktop/.vendor/thunderbird-153.9.0esr/thunderbird/thunderbird
         run: node scripts/station-pairing-live.mjs
 
-  # Builds the Windows package as desktop-packages.yml's windows-build does.
+  # Builds the Windows package with the same action as desktop-packages.yml's
+  # windows-build (#386).
   windows-package:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -141,13 +144,9 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
-      # packages.microsoft.com answers 403 on Ubuntu 24.04 runners (desktop #6).
-      - run: |
-          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
-          sudo apt-get update && sudo apt-get install -y p7zip-full gcc-mingw-w64-x86-64 nsis librsvg2-bin icoutils imagemagick
-      - run: packaging/build-windows.sh
-        env:
-          OCEANMAIL_BUILD: ${{ github.run_number }}
+      - uses: ./.github/actions/build-windows-package
+        with:
+          build-number: ${{ github.run_number }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pairing-windows-package

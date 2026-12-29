@@ -17,11 +17,15 @@ on:
     paths:
       - ".github/workflows/**"
       - ".github/actionlint.yaml"
+      # Local actions are checked where a workflow uses them (#386).
+      - ".github/actions/**"
   push:
     branches: [main]
     paths:
       - ".github/workflows/**"
       - ".github/actionlint.yaml"
+      # Local actions are checked where a workflow uses them (#386).
+      - ".github/actions/**"
   workflow_dispatch:
 
 permissions:

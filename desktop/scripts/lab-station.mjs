@@ -14,6 +14,7 @@
 //   GET, PUT, DELETE /api/v1/pairing/request        (a waiting device only)
 //   GET /api/v1/auth/context                        (auth_context_read)
 //   GET /api/v1/link, /link/outbound-queue/summary  (station_status_read)
+//   GET /api/v1/health                              (no sign-in)
 //
 //   node scripts/lab-station.mjs                    serve, with the Station's
 //        OCEANMAIL_LAN_TLS_BIND and OCEANMAIL_STATE_DB
@@ -228,6 +229,12 @@ export function serve({ bind, stateDb }) {
       return [200, { access_token: token, token_type: "Bearer", expires_at_unix: now() + TOKEN_SECONDS }];
     }
 
+    // Unauthenticated on the Station's TLS listener too; the CA-trust probe
+    // reads it.
+    if (pathname === "/api/v1/health" && method === "GET") {
+      return [200, { status: "ok", service: "oceanmail-station", api_version: "v1",
+        service_version: "lab-stand-in", station_id: state.station_id }];
+    }
     const held = tokens.get(bearer);
     const id = held && held.until > now() ? held.id : null;
     const d = id && state.devices[id];
@@ -294,11 +301,16 @@ export function serve({ bind, stateDb }) {
         } catch {
           [status, value] = [400, { error: "invalid_request" }];
         }
-        console.log(`${req.method} ${req.url.split("?")[0]} ${status}`);
+        // Time and client port, so a log shows waits and connection reuse.
+        console.log(`${new Date().toISOString().slice(11, 23)} :${req.socket.remotePort} ${req.method} ${req.url.split("?")[0]} ${status}`);
         res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
         res.end(JSON.stringify(value));
       });
     });
+  // Node closes an idle keep-alive connection after 5 s; the Station keeps it.
+  // Thunderbird's quiet 30 s poll then met a closed connection (#367).
+  server.keepAliveTimeout = 10 * 60_000;
+  server.on("tlsClientError", (err) => console.log(`TLS client error: ${err.code ?? err.message}`));
   server.listen(port, host, () => console.log(`lab Station on https://${host}:${port}`));
   return server;
 }

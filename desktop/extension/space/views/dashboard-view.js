@@ -37,8 +37,10 @@ import { replaceKeepingHeadingFocus } from "../lib/status-bar-nav.js";
  *   the current page stays up during the read (no loading state), and if
  *   the button still has focus when the page is redrawn, focus goes to the
  *   new button (#377).
+ * @param {() => boolean} [options.pageIsCurrent] - set by the button too: the
+ *   isCurrent of the render that is not a press, which every press checks.
  */
-export async function mountDashboardView(container, isCurrent = () => true, { statusClient = null, fromToggle = false } = {}) {
+export async function mountDashboardView(container, isCurrent = () => true, { statusClient = null, fromToggle = false, pageIsCurrent = isCurrent } = {}) {
   if (!isCurrent()) {
     // Already superseded before doing anything: leave whatever the current
     // render put in the container alone, including its own loading state.
@@ -76,12 +78,22 @@ export async function mountDashboardView(container, isCurrent = () => true, { st
     renderDashboard(model, previewOn ? DASHBOARD_PREVIEW : null, {
       onTogglePreview: () => {
         previewOn = !previewOn;
-        mountDashboardView(container, isCurrent, { statusClient, fromToggle: true });
+        // The page stays up during the read, so the button can be pressed
+        // again before it ends: only the newest press may draw.
+        // Each press checks the page's own isCurrent, not the previous
+        // press's check, which the press itself makes stale.
+        const mine = ++toggleGeneration;
+        mountDashboardView(container, () => mine === toggleGeneration && pageIsCurrent(), {
+          statusClient, fromToggle: true, pageIsCurrent
+        });
       }
     })
   );
   if (toggleHadFocus) findToggle(container)?.focus();
 }
+
+// Bumped by every sample-preview press (#377).
+let toggleGeneration = 0;
 
 function findToggle(container) {
   return [...container.querySelectorAll("button")].find((b) => b.getAttribute("data-action") === "toggle-preview") ?? null;

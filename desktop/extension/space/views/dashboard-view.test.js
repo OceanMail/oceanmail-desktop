@@ -509,3 +509,29 @@ test("#377 the toggle keeps focus when not paired (no read)", async () => {
   assert.equal(document.activeElement, now);
   assert.equal(now.attributes["aria-pressed"], "true");
 });
+
+// Codex review on PR #380: with the page up during a toggle read, the button
+// can be pressed again; an older read that ends last must not draw.
+test("#377 a second preview press supersedes the first press's read", async () => {
+  forbidFetch();
+  console.warn = () => {};
+  const container = stubDom();
+  const client = pendingClient();
+  const render = renders(container);
+  const first = render(mountDashboardView, client);
+  client.reads[0].resolve(LINK);
+  await first;
+
+  previewToggle(container).listeners.click[0]();
+  previewToggle(container).listeners.click[0]();
+  assert.equal(client.reads.length, 3);
+  client.reads[2].resolve(LINK);
+  await settle();
+  assert.match(text(container), /Answering \(paired\)/);
+  assert.doesNotMatch(text(container), /Demo data/, "two presses: preview off again");
+
+  client.reads[1].reject(coded("connection_failed"));
+  await settle();
+  assert.match(text(container), /Answering \(paired\)/, "the older read stays out");
+  assert.doesNotMatch(text(container), /Not answering/);
+});

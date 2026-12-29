@@ -59,6 +59,7 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 
 ### Changed
 
+- CI (#386): one local action, `.github/actions/build-windows-package`, now installs the cross-build tools and builds the Windows package. Both `desktop-packages.yml` (`windows-build`) and `desktop-station-pairing.yml` (`windows-package`) use it, so a change to the Windows build is made once. Each job keeps its own upload. CI only; no product change.
 - CI (#379): the Station pairing workflow now runs on a change to any file in `desktop/extension/`, since its live step installs the whole extension and `background.js` starts every Experiment at load. Before, a change to the accounts, mail-folders, dock-icon or notify-app-name Experiments, `compose-notice/` or `icons/` waited for the next daily run. Unit tests and their `test-support/` helpers still don't trigger it. CI only; no product change.
 - An approved computer logs in once, not twice, when it looks at its own access request (#362).
 - Docs (#346): `packaging/README.md`, `docs/MACOS_DOCK_ICON.md` and `docs/EXPERIMENT_API_INVENTORY.md` say that the `macos` job's Dock crop (`oceanmail-dock.png`) comes from a "Desktop packages" run started by hand until Desktop 0.9 (#330, #341), and name the last main run that produced it (51257974473, main ee7dae9). Docs only; no workflow change.
@@ -99,6 +100,8 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 ### Fixed
 
 - Dashboard (#377): the "Show sample preview" / "Hide sample preview" button keeps keyboard focus. Pressing it redraws the page, and focus now moves to the new button, which shows its new `aria-pressed` state. While a paired Station is read again, the page stays up instead of dropping to a loading state. Focus that has moved elsewhere during the read is left alone. If the button is pressed again before a read ends, only the newest press draws the page.
+- Docs (#388): `docs/STATION_API_CONTRACT_GAPS.md` no longer says that every loopback route but health needs `station_status_read`. Its heading, paragraph and capability row now say that only the loopback diagnostics need it, and that the authenticated routes check their own permission (for example `auth_context_read`, `outbound_evidence_read`, an account's `sent_evidence_read`, `station_admin`), each checked against Station `main` at 2f12b45 with the file named. Docs only.
+
 - Sent status (#387): a state or class from the Station is looked up among the label, next-action and ordering tables' own keys only. A state such as `constructor` or `__proto__` read as an inherited member before (the label became a function); it now reads "Unknown / unconfirmed" with no actions, and such a class sorts after the known ones. The Station sends only fixed states today, so no user saw this.
 
 - Status bar: a click while the Dashboard or Watch still said "Loading…" put focus on a heading that the finished render then removed, so focus was lost. Both views now move focus to the new heading when the old one had it, and leave focus alone otherwise (#369).

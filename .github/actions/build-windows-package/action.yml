@@ -1,0 +1,27 @@
+name: Build the Windows package
+description: >-
+  Installs the cross-build tools on an Ubuntu runner and runs
+  desktop/packaging/build-windows.sh, which writes the setup program and the
+  portable zip to desktop/dist/. Used by desktop-packages.yml and
+  desktop-station-pairing.yml, so the Windows build is set up in one place
+  (#386). Each caller uploads what it needs.
+inputs:
+  build-number:
+    description: OCEANMAIL_BUILD, the fourth part of the Windows version.
+    required: true
+runs:
+  using: composite
+  steps:
+    # packages.microsoft.com answers 403 on Ubuntu 24.04 runners and fails
+    # apt-get update; nothing here comes from it (desktop #6).
+    - name: Install the cross-build tools
+      shell: bash
+      run: |
+        sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
+        sudo apt-get update && sudo apt-get install -y p7zip-full gcc-mingw-w64-x86-64 nsis librsvg2-bin icoutils imagemagick
+    - name: Build
+      shell: bash
+      working-directory: desktop
+      env:
+        OCEANMAIL_BUILD: ${{ inputs.build-number }}
+      run: packaging/build-windows.sh

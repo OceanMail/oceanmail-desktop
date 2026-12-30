@@ -394,3 +394,29 @@ test("#393 an approval state the preview does not know, Object members included,
     assert.equal(stateWord(state), state);
   }
 });
+
+// #397: the rule and waiting names come from the Station too. Each is shown
+// as sent when the preview has no label for it, Object members included.
+const OBJECT_MEMBERS = ["constructor", "__proto__", "toString"];
+
+test("#397 a rule or waiting name the preview does not know, Object members included, shows as sent", () => {
+  assert.equal(itemStateText({ state: "approved", by: { by: "rule", rule: "message_under_size_limit" }, waiting: "no_link" }),
+    "Approved by rule: Message is under the size limit, waiting for a radio link");
+  for (const name of OBJECT_MEMBERS) {
+    assert.equal(itemStateText({ state: "approved", by: { by: "rule", rule: name }, waiting: "queued" }),
+      `Approved by rule: ${name}, queued`);
+    assert.equal(itemStateText({ state: "approved", by: { by: "user" }, waiting: name }),
+      `Approved by you, ${name}`);
+  }
+});
+
+test("#397 the history's rule name the preview does not know, Object members included, shows as sent", () => {
+  for (const name of [...OBJECT_MEMBERS, "sender_in_address_book"]) {
+    const data = sampleData();
+    data.approvalEvidence = () => ({ evidence: [{ from_state: "notice_received", to_state: "approved",
+      approved_by: "rule", rule: name, at_unix: data.nowUnix }] });
+    const t = text(withDom((r) => mountApprovalsScreen(r, { data })));
+    const shown = name === "sender_in_address_book" ? "Sender is in my address book" : name;
+    assert.ok(t.includes(`Waiting → Approved (rule: ${shown}),`), `${name}: ${t}`);
+  }
+});

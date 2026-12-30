@@ -8,6 +8,7 @@ import {
   mountApprovalsScreen,
   sampleData,
   itemStateText,
+  stateWord,
   stepLabel
 } from "./station-preview-view.js";
 import { parseEvidenceTrail, TRAIL_STEP_RECORD_MAX } from "../../station/status-parse.js";
@@ -385,4 +386,11 @@ test("#332: every approvals row with a direction shows the kind Mail beside it; 
     }
   }
   assert.equal(withDirection, 4, "two waiting, one approved and one downloading");
+});
+
+test("#393 an approval state the preview does not know, Object members included, shows as sent", () => {
+  assert.equal(stateWord("approved"), "Approved");
+  for (const state of ["constructor", "__proto__", "toString", "on_hold"]) {
+    assert.equal(stateWord(state), state);
+  }
 });

@@ -6,6 +6,7 @@
 // One label per evidence step, shared by every Desktop view of the trail
 // (this plain-text renderer and the Station preview screens).
 import { TRAIL_STEP_RECORD_MAX } from "../../station/status-parse.js";
+import { own } from "../lib/own-key.js";
 
 export const TRAIL_STEP_LABELS = Object.freeze({
   ocp_custody_given: "Taken in from another station",
@@ -20,7 +21,7 @@ export const TRAIL_STEP_LABELS = Object.freeze({
 });
 
 export function trailStepLabel(step) {
-  return TRAIL_STEP_LABELS[step] ?? step;
+  return own(TRAIL_STEP_LABELS, step, step);
 }
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;

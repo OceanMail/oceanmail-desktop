@@ -1,6 +1,6 @@
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { mountSentStatusView } from "./sent-status-view.js";
+import { mountSentStatusView, stateBadgeClass } from "./sent-status-view.js";
 import { getSentStatusFixturesForAccount } from "../fixtures/sent-status-fixtures.js";
 import { formatTimestamp } from "../lib/freshness.js";
 import { mapStationHistoryEntryToRow } from "../models/sent-status-model.js";
@@ -979,3 +979,10 @@ test("#262: a full list says older messages may be left out; one short of full d
   }
 });
 
+
+test("#393 a State the view does not know, Object members included, gets the neutral badge", () => {
+  assert.equal(stateBadgeClass("delivered"), "badge-success");
+  for (const state of ["constructor", "__proto__", "toString", "no_such_state", undefined]) {
+    assert.equal(stateBadgeClass(state), "badge-neutral", String(state));
+  }
+});

@@ -100,6 +100,7 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 
 ### Fixed
 
+- Pairing (#383): when the Station's answer to a pairing is lost (a dropped connection or a timeout), a retry with the same code on the same Station reuses this computer's key, held in memory only, for up to the code's 5 minutes. The Station then resumes that pairing as the same device, instead of refusing the used code and keeping a waiting device that nobody holds. Any other failure, another code or Station, or a success drops the key. The pairing integration check covers the resume against a real Station.
 - Sent status and the Station preview (#393): the State badge, the preview's approval-state words, rule and waiting labels, and the evidence-step labels now look a Station value up among their tables' own keys only, as the Sent status model does since #387. A state such as `constructor` gets the neutral badge, and the preview shows it as sent, instead of an inherited member's text. `own()` now lives in `space/lib/own-key.js`, shared by all of them.
 
 - Docs (#388): `docs/STATION_API_CONTRACT_GAPS.md` no longer says that every loopback route but health needs `station_status_read`. Its heading, paragraph and capability row now say that only the loopback diagnostics need it, and that the authenticated routes check their own permission (for example `auth_context_read`, `outbound_evidence_read`, an account's `sent_evidence_read`, `station_admin`), each checked against Station `main` at 2f12b45 with the file named. Docs only.

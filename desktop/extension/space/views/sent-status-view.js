@@ -75,6 +75,7 @@ import { trailStepLabel } from "./link-status-format.js";
 import { ACCOUNT_SENT_MAX } from "../../station/status-parse.js";
 import { getSentStatusFixturesForAccount } from "../fixtures/sent-status-fixtures.js";
 import { normalizeImportance } from "../lib/importance.js";
+import { own } from "../lib/own-key.js";
 import { formatBytes, formatTimestamp } from "../lib/freshness.js";
 
 const STATE_BADGE = {
@@ -87,6 +88,11 @@ const STATE_BADGE = {
   cancelled: "badge-neutral",
   unknown: "badge-neutral"
 };
+
+/** The State badge's class; a state this view does not know is neutral (#393). */
+export function stateBadgeClass(state) {
+  return own(STATE_BADGE, state, "badge-neutral");
+}
 
 const ACTION_LABEL = { cancel: "Cancel", retry: "Retry", restart: "Restart" };
 
@@ -277,7 +283,7 @@ function buildRow(row) {
 
   const stateCell = document.createElement("td");
   const stateBadge = document.createElement("span");
-  stateBadge.className = `badge ${STATE_BADGE[row.state] || "badge-neutral"}`;
+  stateBadge.className = `badge ${stateBadgeClass(row.state)}`;
   stateBadge.textContent = sentStateLabel(row.state);
   stateCell.appendChild(stateBadge);
   tr.appendChild(stateCell);

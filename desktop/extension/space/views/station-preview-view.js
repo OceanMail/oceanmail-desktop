@@ -35,6 +35,7 @@ import {
 } from "../fixtures/station-preview-fixtures.js";
 import { parseEvidenceTrail, TRAIL_STEP_RECORD_MAX } from "../../station/status-parse.js";
 import { trailStepLabel } from "./link-status-format.js";
+import { own } from "../lib/own-key.js";
 import { buildStationOverview } from "../models/station-overview-model.js";
 import { directionNode } from "../lib/transfer-direction.js";
 import { kindNode } from "../lib/transfer-kind.js";
@@ -315,10 +316,10 @@ const WAITING_LABELS = Object.freeze({
 const NOT_CONNECTED = "Preview only: approving needs a paired Station. Nothing is sent from this screen.";
 
 export function itemStateText(item) {
-  const by = item.by ? (item.by.by === "rule" ? `by rule: ${RULE_LABELS[item.by.rule] ?? item.by.rule}` : "by you") : "";
+  const by = item.by ? (item.by.by === "rule" ? `by rule: ${own(RULE_LABELS, item.by.rule, item.by.rule)}` : "by you") : "";
   switch (item.state) {
     case "notice_received": return "Waiting for your approval";
-    case "approved": return `Approved ${by}, ${WAITING_LABELS[item.waiting] ?? item.waiting}`;
+    case "approved": return `Approved ${by}, ${own(WAITING_LABELS, item.waiting, item.waiting)}`;
     case "download_in_progress": return `Approved ${by}, downloading ${formatBytes(item.bytes_received)} of ${formatBytes(item.total_bytes)}`;
     case "downloaded": return `Approved ${by}, downloaded`;
     case "declined": return "Declined";
@@ -434,7 +435,7 @@ function historyDetails(evidence, nowUnix) {
   const list = el("ol", "preview-history-list");
   for (const e of evidence ? evidence.evidence : []) {
     let text = e.to_state === "notice_received" ? "Notice arrived" : `${stateWord(e.from_state)} → ${stateWord(e.to_state)}`;
-    if (e.approved_by === "rule") text += ` (rule: ${RULE_LABELS[e.rule] ?? e.rule})`;
+    if (e.approved_by === "rule") text += ` (rule: ${own(RULE_LABELS, e.rule, e.rule)})`;
     else if (e.approved_by === "user") text += " (by you)";
     // `actor` is an internal principal string, not a name for people: not shown.
     list.appendChild(el("li", "", `${text}, ${whenText(e.at_unix, nowUnix)}`));
@@ -443,8 +444,14 @@ function historyDetails(evidence, nowUnix) {
   return details;
 }
 
-function stateWord(state) {
-  return { notice_received: "Waiting", approved: "Approved", download_in_progress: "Downloading", downloaded: "Downloaded", declined: "Declined" }[state] ?? String(state);
+const STATE_WORDS = Object.freeze({
+  notice_received: "Waiting", approved: "Approved", download_in_progress: "Downloading",
+  downloaded: "Downloaded", declined: "Declined"
+});
+
+/** One word for an approval state; one it does not know is shown as sent (#393). */
+export function stateWord(state) {
+  return own(STATE_WORDS, state, String(state));
 }
 
 // ---------------------------------------------------------------- helpers

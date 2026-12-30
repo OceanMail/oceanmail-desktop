@@ -12,6 +12,9 @@ import {
 } from "./device-store.js";
 
 const LOCK_NAME = "oceanmail-station-pairing";
+// As long as a pairing code lives on the Station (Station
+// docs/DEVICE_PAIRING.md): a key kept for a retry is not used after that.
+const RESUME_SECONDS = 300;
 
 export function createPairingService({ storage, idb, permissions, trust, fetchImpl, subtle,
   locks = globalThis.navigator && globalThis.navigator.locks,
@@ -61,6 +64,22 @@ export function createPairingService({ storage, idb, permissions, trust, fetchIm
     await permissions.remove({ origins: [prepared.station.permissionPattern] }).catch(() => {});
   }
 
+  // The key of an attempt whose answer was lost (#383). The Station may have
+  // paired it: the same code with the same key, within the code's 5 minutes,
+  // resumes that pairing (Station docs/DEVICE_PAIRING.md, "Resuming"), and
+  // any other key is refused. Kept in memory only, never in the profile,
+  // for one retry with the same address and code.
+  let resumable = null;
+
+  // The kept key for this address and code, if any, and until when it may be
+  // used; a fresh key gets the code's whole 5 minutes. Takes it either way.
+  function takeResumableKey({ station, code }) {
+    const kept = resumable;
+    resumable = null;
+    if (kept && kept.origin === station.origin && kept.code === code && kept.untilUnix >= nowUnix()) return kept;
+    return null;
+  }
+
   function pair(prepared) {
     return exclusive(() => pairExclusive(prepared));
   }
@@ -76,10 +95,13 @@ export function createPairingService({ storage, idb, permissions, trust, fetchIm
     // From here on, a failed attempt also gives back a host permission it
     // was granted (one that existed before is kept).
     let keyPair;
+    let resumeUntilUnix;
     let trustResult;
     try {
       // Everything that can fail without touching the profile happens first.
-      keyPair = await generateDeviceKeyPair(subtle);
+      const kept = takeResumableKey(prepared);
+      keyPair = kept ? kept.keyPair : await generateDeviceKeyPair(subtle);
+      resumeUntilUnix = kept ? kept.untilUnix : nowUnix() + RESUME_SECONDS;
       trustResult = await trust.trustStationCa(station.host, station.port, caSha256);
     } catch (err) {
       await dropNewPermission(prepared);
@@ -100,7 +122,15 @@ export function createPairingService({ storage, idb, permissions, trust, fetchIm
     // so a retry starts clean and keeps cleanup ownership.
     let record;
     try {
-      const paired = await pairDevice({ origin: station.origin, code, label, caSha256, keyPair, fetchImpl, subtle });
+      const paired = await pairDevice({ origin: station.origin, code, label, caSha256, keyPair, fetchImpl, subtle })
+        .catch((err) => {
+          // No answer (a dropped connection or a timeout): the Station may
+          // have paired this key, so a retry with this code keeps it.
+          if (err?.code === "connection_failed") {
+            resumable = { origin: station.origin, code, keyPair, untilUnix: resumeUntilUnix };
+          }
+          throw err;
+        });
       record = { origin: station.origin, stationId: paired.stationId, deviceId: paired.deviceId,
         caSha256, label, pairedAtUnix: nowUnix() };
       // Remember a pre-existing CA's prior trust so forgetting the Station

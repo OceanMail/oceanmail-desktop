@@ -132,7 +132,7 @@ export function createPairingService({ storage, idb, permissions, trust, fetchIm
           throw err;
         });
       record = { origin: station.origin, stationId: paired.stationId, deviceId: paired.deviceId,
-        caSha256, label, pairedAtUnix: nowUnix() };
+        caSha256, label: paired.label, pairedAtUnix: nowUnix() };
       // Remember a pre-existing CA's prior trust so forgetting the Station
       // restores it instead of deleting a certificate this app did not add.
       if (trustResult.code === "trusted" && Number.isInteger(trustResult.previousTrust)) {

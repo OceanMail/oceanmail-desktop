@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { FOLLOW_MS, mountDashboardView, readDashboardStation, setDashboardPreview } from "./dashboard-view.js";
 import { mountWatchView } from "./watch-view.js";
-import { descendants, elementRefusingMarkup, installDocument, textParts } from "./test-support/fake-dom.js";
+import { descendants, elementRefusingMarkup, installDocument, makeDocument, textParts } from "./test-support/fake-dom.js";
 
 // Reproduces a stale-async-response race: `renderStationDashboardSection`
 // (space.js) can call this again (the user re-clicks the Watch/Dashboard
@@ -469,6 +469,37 @@ test("#377 focus on the sample-preview button moves to the new button, both ways
     assert.equal(document.activeElement, now);
     assert.equal(now.attributes["aria-pressed"], pressed);
   }
+});
+
+test("#381 focus moves in the container's own document, not the global one", async () => {
+  forbidFetch();
+  const globalBody = installDocument(Element);
+  const elsewhere = new Element("button");
+  globalBody.appendChild(elsewhere);
+  elsewhere.focus();
+  const popup = makeDocument(Element);
+  const section = new Element("div");
+  popup.body.appendChild(section);
+  let release;
+  const client = fakeClient(() => new Promise((resolve) => { release = resolve; }));
+  const first = mountDashboardView(section, () => true, { statusClient: client });
+  const loading = section.querySelector("h1");
+  loading.focus();
+  release(LINK);
+  await first;
+  const heading = section.querySelector("h1, h2");
+  assert.notEqual(heading, loading);
+  assert.equal(popup.activeElement, heading, "the heading keeps focus");
+
+  const old = previewToggle(section);
+  old.focus();
+  old.listeners.click[0]();
+  release(LINK);
+  await settle();
+  const now = previewToggle(section);
+  assert.notEqual(now, old);
+  assert.equal(popup.activeElement, now, "the preview button keeps focus");
+  assert.equal(document.activeElement, elsewhere, "focus in the global document is left alone");
 });
 
 test("#377 a toggle render moves no focus when focus left the button during the read", async () => {

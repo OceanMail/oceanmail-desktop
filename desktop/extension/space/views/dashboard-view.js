@@ -15,7 +15,7 @@ import { gridValue } from "../lib/grid-wording.js";
 import { errorKind } from "./watch-view.js";
 import { liveSessionNodes } from "./live-session-view.js";
 import { DASHBOARD_PREVIEW } from "../fixtures/dashboard-preview-fixtures.js";
-import { replaceKeepingHeadingFocus } from "../lib/status-bar-nav.js";
+import { focusedElement, replaceKeepingHeadingFocus } from "../lib/status-bar-nav.js";
 
 /**
  * @param {HTMLElement} container
@@ -73,7 +73,7 @@ export async function mountDashboardView(container, isCurrent = () => true, { st
 
   // #377: the button that started this render is about to be replaced.
   const oldToggle = fromToggle ? findToggle(container) : null;
-  const toggleHadFocus = Boolean(oldToggle) && globalThis.document?.activeElement === oldToggle;
+  const toggleHadFocus = Boolean(oldToggle) && focusedElement(container) === oldToggle;
 
   // #369: focus on the loading heading (the status bar's target) moves to
   // the finished Dashboard's heading instead of being lost.

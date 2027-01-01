@@ -60,7 +60,7 @@ function fakeTrust(result = { ok: true, code: "trusted" }) {
 
 function fakeFetch({ pairStatus = 201, paired = {} } = {}) {
   const station = fakePairingStation({ code: "7K3QZ9MXR2", caSha256: FP,
-    onPaired: () => ({ device_id: "dev-1", station_id: "station-1", permissions: [] }) });
+    onPaired: (_key, label) => ({ device_id: "dev-1", station_id: "station-1", label, permissions: [] }) });
   const calls = [];
   const fetchImpl = async (url, init) => {
     calls.push(new URL(url).pathname);
@@ -381,10 +381,11 @@ test("#342 noteWaiting keeps the approval deadline with this pairing only, until
 // `busy` (from 0) are answered 429 too_many_waiting_devices, a refusal that
 // leaves the code usable.
 function resumingFetch({ drops = 1, busy = [] } = {}) {
-  let pairedKey = null;
-  const station = fakePairingStation({ code: "7K3QZ9MXR2", caSha256: FP, onPaired: (key) => {
-    pairedKey ??= key;
-    return key === pairedKey ? { device_id: "dev-1", station_id: "station-1", permissions: [] } : { refused: true };
+  let first = null;
+  const station = fakePairingStation({ code: "7K3QZ9MXR2", caSha256: FP, onPaired: (key, label) => {
+    first ??= { key, label };
+    return key === first.key
+      ? { device_id: "dev-1", station_id: "station-1", label: first.label, permissions: [] } : { refused: true };
   } });
   const keys = [];
   const calls = [];
@@ -423,6 +424,14 @@ test("#383 a retry after a lost answer reuses the key and resumes the same devic
   assert.equal(fetch.keys[1], fetch.keys[0]);
   assert.equal(await keyFingerprint(deps.idb.rows.get("device").publicKey),
     (await svc.restore()).keyFingerprint);
+});
+
+test("#399 a resumed pairing keeps the first name, also when the form has a new one", async () => {
+  const { svc } = service(resumingFetch());
+  await assert.rejects(svc.pair(svc.prepare(FORM)), { code: "connection_failed" });
+  const { record } = await svc.pair(svc.prepare({ ...FORM, label: "Galley laptop" }));
+  assert.equal(record.label, "Nav laptop");
+  assert.equal((await svc.restore()).record.label, "Nav laptop");
 });
 
 test("#383 a retry with another code, or another Station, uses a new key", async () => {

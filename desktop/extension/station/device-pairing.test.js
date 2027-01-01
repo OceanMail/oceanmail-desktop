@@ -18,10 +18,10 @@ const FP = "ab".repeat(32);
 function fakeStation({ stationId = "station-1", tokenSeconds = 3600, now = () => 1000, caSha256 = FP, paired = {} } = {}) {
   const state = { devices: new Map(), challenges: new Map(), tokens: new Map(), calls: [], nextDevice: 1 };
   const reply = (status, value) => ({ status, ok: status >= 200 && status < 300, json: async () => value });
-  const pairing = fakePairingStation({ code: "7K3QZ9MXR2", caSha256, onPaired: (publicKey) => {
+  const pairing = fakePairingStation({ code: "7K3QZ9MXR2", caSha256, onPaired: (publicKey, label) => {
     const deviceId = `dev-${state.nextDevice++}`;
     state.devices.set(deviceId, subtle.importKey("raw", Buffer.from(publicKey, "hex"), { name: "Ed25519" }, true, ["verify"]));
-    return { device_id: deviceId, station_id: stationId, permissions: [] };
+    return { device_id: deviceId, station_id: stationId, label, permissions: [] };
   } });
   async function fetchImpl(url, init) {
     const { pathname, searchParams } = new URL(url);
@@ -155,7 +155,7 @@ test("device private key is non-extractable; public key is 32 raw bytes", async 
 test("pairing sends the public key, the trimmed label and never the code", async () => {
   const { station, paired } = await pairedClient();
   assert.deepEqual({ ...paired, permissions: [...paired.permissions] },
-    { deviceId: "dev-1", stationId: "station-1", permissions: [] });
+    { deviceId: "dev-1", stationId: "station-1", label: "Nav laptop", permissions: [] });
   const [start, finish, ...more] = station.state.calls;
   assert.deepEqual(more, []);
   assert.deepEqual(Object.keys(start.body).sort(), ["label", "pA", "public_key", "slot"]);

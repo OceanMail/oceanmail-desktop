@@ -161,7 +161,7 @@ try {
   async function pairNew(code, label, keys) {
     const device = await pairDevice({ origin, code, label, caSha256, keyPair: keys });
     assert.deepEqual([...device.permissions], []);
-    return { deviceId: device.deviceId, stationId: device.stationId, client: createDeviceClient({ origin, stationId: device.stationId,
+    return { deviceId: device.deviceId, stationId: device.stationId, label: device.label, client: createDeviceClient({ origin, stationId: device.stationId,
       deviceId: device.deviceId, privateKey: keys.privateKey }) };
   }
 
@@ -234,12 +234,13 @@ try {
     fetchImpl: losesFinish }), { code: "connection_failed" });
   const lostWaiting = JSON.parse(pairingConsole(root, "waiting")).filter((d) => d.label === "Lost laptop");
   assert.equal(lostWaiting.length, 1);
-  const resumed = await pairNew(lostCode, "Lost laptop", lostKeys);
+  const resumed = await pairNew(lostCode, "Renamed laptop", lostKeys);
   assert.equal(resumed.deviceId, lostWaiting[0].device_id);
+  assert.equal(resumed.label, "Lost laptop");
   await assert.rejects(pairDevice({ origin, code: lostCode, label: "Lost laptop", caSha256,
     keyPair: await generateDeviceKeyPair() }), { code: "pairing_rejected" });
   assert.equal(await resumed.client.withdrawPairing(), true);
-  pass("a lost pair/finish answer: the same code and key resume the same device, another key is refused");
+  pass("a lost pair/finish answer: the same code and key resume the same device under its first name, another key is refused");
 
   const firstLog = station.fullLog();
   await stop(station);

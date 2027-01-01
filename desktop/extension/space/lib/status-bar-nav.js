@@ -71,21 +71,34 @@ export function focusDashboard(doc) {
 }
 
 /**
+ * The element that has focus in the document `node` is in.
+ * @param {Node} node
+ * @returns {Element | null}
+ */
+export function focusedElement(node) {
+  return (node.ownerDocument ?? globalThis.document)?.activeElement ?? null;
+}
+
+/**
  * Replaces a view's content, and keeps focus on its heading (#369). When
  * the status bar has put focus on the old content's first h1 or h2 (for
  * example the "Loading…" state's heading), the finished render would
  * remove that node and drop focus to the page. Then the new first h1 or h2
  * takes focus. A render whose heading did not have focus moves nothing.
+ * Focus is read from the container's own document (#381), which is not the
+ * global one when a view is mounted in another window or frame.
  * @param {Element} container
  * @param {Node[]} nodes - the new content
  */
 export function replaceKeepingHeadingFocus(container, nodes) {
   const old = container.querySelector("h1, h2");
-  const doc = globalThis.document;
-  const hadFocus = Boolean(old) && doc?.activeElement === old;
+  const hadFocus = Boolean(old) && focusedElement(container) === old;
   container.replaceChildren(...nodes);
   if (!hadFocus) return;
   const heading = container.querySelector("h1, h2");
+  // New content without a heading: focus is not moved, so the browser drops
+  // it to the page. Every view that uses this renders a heading; nothing else
+  // in the content is known to be a sensible place for focus.
   if (!heading) return;
   if (!heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1");
   heading.focus();

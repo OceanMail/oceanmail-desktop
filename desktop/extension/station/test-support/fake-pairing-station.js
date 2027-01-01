@@ -57,7 +57,8 @@ const share = (secret, w, point) => ed.encode(ed.add(times(ed, secret, ed.G), ti
  * Answers pair/start and pair/finish as the Station does: a wrong code, a CA
  * other than its own, or a changed key or label all end in 403, and only a
  * right `cA` gets `cB`. `answer(path, body)` returns `{ status, value }`, or
- * null for another path. `onPaired(publicKeyHex)` gives the 201's own fields.
+ * null for another path. `onPaired(publicKeyHex, label)` gives the 201's own
+ * fields.
  */
 export function fakePairingStation({ code, caSha256, onPaired }) {
   const w = mod(BigInt(`0x${hex(sha512(text(`oceanmail-pairing-1\0${code}`)))}`), ed.order);
@@ -75,14 +76,15 @@ export function fakePairingStation({ code, caSha256, onPaired }) {
       const kc = Buffer.from(hkdfSync("sha256", sha256(TT).subarray(16), Buffer.alloc(0),
         Buffer.concat([text("ConfirmationKeys"), aad]), 32));
       const mac = (key) => createHmac("sha256", key).update(TT).digest("hex");
-      open.set(id, { cA: mac(kc.subarray(0, 16)), cB: mac(kc.subarray(16)), publicKey: body.public_key });
+      open.set(id, { cA: mac(kc.subarray(0, 16)), cB: mac(kc.subarray(16)), publicKey: body.public_key,
+        label: body.label });
       return { status: 200, value: { exchange_id: id, pairing_id: pairingId, ca_sha256: caSha256, pB: hex(pB) } };
     }
     if (path === "/api/v1/devices/pair/finish") {
       const exchange = open.get(body.exchange_id);
       open.delete(body.exchange_id);
       if (!exchange || exchange.cA !== body.cA) return refused;
-      return { status: 201, value: { ...onPaired(exchange.publicKey), cB: exchange.cB } };
+      return { status: 201, value: { ...onPaired(exchange.publicKey, exchange.label), cB: exchange.cB } };
     }
     return null;
   };

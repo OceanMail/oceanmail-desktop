@@ -48,7 +48,9 @@ export async function stop(child) {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
   const gone = once(child, "exit");
   child.kill("SIGTERM");
-  await Promise.race([gone, delay(10_000).then(() => child.kill("SIGKILL"))]);
+  // A child that ignores SIGTERM is killed after 10 s. Either way this returns
+  // only once it has exited, so a restart can take its port and files.
+  await Promise.race([gone, delay(10_000).then(() => { child.kill("SIGKILL"); return gone; })]);
 }
 
 /**

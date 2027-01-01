@@ -1,7 +1,7 @@
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { mountDashboardView, readDashboardStation, setDashboardPreview } from "./dashboard-view.js";
+import { FOLLOW_MS, mountDashboardView, readDashboardStation, setDashboardPreview } from "./dashboard-view.js";
 import { mountWatchView } from "./watch-view.js";
 import { descendants, elementRefusingMarkup, installDocument, makeDocument, textParts } from "./test-support/fake-dom.js";
 
@@ -565,4 +565,80 @@ test("#377 a second preview press supersedes the first press's read", async () =
   await settle();
   assert.match(text(container), /Answering \(paired\)/, "the older read stays out");
   assert.doesNotMatch(text(container), /Not answering/);
+});
+
+// #229: the Active transfer card follows the session while it is shown.
+const session = (received_bytes) => ({
+  ...LINK,
+  session: {
+    state: "running", side: "placed", phase: "items", updated_at_unix: 1_000, modem_backlog_bytes: null, sending: null,
+    receiving: { items: 1, wanted_bytes: 1_000, received_bytes, elapsed_s: 10 }
+  }
+});
+const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
+
+async function following(t, answers, isCurrent) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const container = stubDom();
+  forbidFetch();
+  console.warn = () => {};
+  const client = fakeClient(async () => {
+    const next = answers.length > 1 ? answers.shift() : answers[0];
+    if (next instanceof Error) throw next;
+    return next;
+  });
+  await mountDashboardView(container, isCurrent, { statusClient: client });
+  const tick = async () => {
+    t.mock.timers.tick(FOLLOW_MS);
+    await nextTurn();
+  };
+  return { container, client, tick };
+}
+
+test("the Active transfer card is read again and rewritten in place, and nothing else is", async (t) => {
+  const { container, client, tick } = await following(t, [session(100), session(700), coded("connection_failed"), { ...LINK, session: { state: "none" } }]);
+  assert.match(text(container), /RECEIVING 1 item 10%/);
+  const [nodes, writes] = [[...container.children], container.writes];
+  await tick();
+  assert.match(text(container), /RECEIVING 1 item 70%/);
+  await tick();
+  assert.match(text(container), /not known, because the Station was not read/);
+  assert.doesNotMatch(text(container), /70%/, "no figure from before stays");
+  await tick();
+  assert.match(text(container), /carries no session now/, "a Station that did not answer is asked again");
+  assert.deepEqual(container.children, nodes);
+  assert.equal(container.writes, writes);
+  assert.equal(client.calls, 4);
+});
+
+test("the follow-up ends when the Dashboard is drawn again, on a refusal, and rests while hidden", async (t) => {
+  let current = true;
+  const gone = await following(t, [session(100)], () => current);
+  current = false;
+  await gone.tick();
+  await gone.tick();
+  assert.equal(gone.client.calls, 1, "another render took over");
+  t.mock.timers.reset();
+
+  const again = await following(t, [session(100)]);
+  await mountDashboardView(again.container, undefined, { statusClient: again.client });
+  await again.tick();
+  assert.equal(again.client.calls, 3, "two mounts, one follow-up");
+  document.visibilityState = "hidden";
+  await again.tick();
+  assert.equal(again.client.calls, 3);
+  document.visibilityState = "visible";
+  await again.tick();
+  assert.equal(again.client.calls, 4);
+  t.mock.timers.reset();
+
+  const refused = await following(t, [session(100), coded("forbidden")]);
+  await refused.tick();
+  await refused.tick();
+  assert.equal(refused.client.calls, 2);
+  t.mock.timers.reset();
+
+  const unread = await following(t, [coded("forbidden")]);
+  await unread.tick();
+  assert.equal(unread.client.calls, 1);
 });

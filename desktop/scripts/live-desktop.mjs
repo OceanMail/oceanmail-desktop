@@ -37,7 +37,10 @@ export function start(command, args, env) {
   let log = "";
   child.stdout.on("data", (d) => { log += d; });
   child.stderr.on("data", (d) => { log += d; });
+  // The tail, for an error message; all of it, for a check that reads the
+  // whole log (the pairing code never appears in the Station's).
   child.log = () => log.slice(-4000);
+  child.fullLog = () => log;
   return child;
 }
 
@@ -45,7 +48,9 @@ export async function stop(child) {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
   const gone = once(child, "exit");
   child.kill("SIGTERM");
-  await Promise.race([gone, delay(10_000).then(() => child.kill("SIGKILL"))]);
+  // A child that ignores SIGTERM is killed after 10 s. Either way this returns
+  // only once it has exited, so a restart can take its port and files.
+  await Promise.race([gone, delay(10_000).then(() => { child.kill("SIGKILL"); return gone; })]);
 }
 
 /**

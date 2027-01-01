@@ -31,13 +31,14 @@ import { createHash, X509Certificate } from "node:crypto";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile, chmod } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { execFileSync, spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { connect } from "node:tls";
 import { fileURLToPath } from "node:url";
+
+import { freePort, start, stop } from "./live-desktop.mjs";
 
 const lab = process.env.OCEANMAIL_LAB_STATION === "1";
 const labStation = fileURLToPath(new URL("./lab-station.mjs", import.meta.url));
@@ -48,34 +49,17 @@ const pairingArgs = lab ? [labStation, "console"] : [];
 if (!lab && (!process.env.OCEANMAIL_STATION_BINARY || !process.env.OCEANMAIL_DEVICE_PAIRING_BINARY)) {
   throw new Error("Set OCEANMAIL_STATION_BINARY and OCEANMAIL_DEVICE_PAIRING_BINARY, or OCEANMAIL_LAB_STATION=1");
 }
-// Windows needs these for sockets and temporary files in a child.
-const WINDOWS_ENV = ["SystemRoot", "SYSTEMROOT", "TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "PATHEXT", "ComSpec"];
-const systemEnv = () => Object.fromEntries(WINDOWS_ENV.filter((k) => process.env[k]).map((k) => [k, process.env[k]]));
-
-async function freePort() {
-  const server = createServer().listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const { port } = server.address();
-  server.close();
-  return port;
-}
-
-function startStation(root, tlsPort) {
-  return freePort().then((httpPort) => {
-    const child = spawn(stationBinary, stationArgs, {
-      env: { ...systemEnv(), PATH: process.env.PATH, HOME: process.env.HOME,
-        OCEANMAIL_BIND: `127.0.0.1:${httpPort}`,
-        OCEANMAIL_LAN_TLS_BIND: `127.0.0.1:${tlsPort}`,
-        OCEANMAIL_TLS_SANS: "127.0.0.1",
-        OCEANMAIL_STATE_DB: join(root, "station.db"),
-        OCEANMAIL_POSTQUEUE: join(root, "postqueue") },
-      stdio: ["ignore", "pipe", "pipe"]
-    });
-    let log = "";
-    child.stdout.on("data", (d) => { log += d; });
-    child.stderr.on("data", (d) => { log += d; });
-    child.log = () => log;
-    return child;
+// The Station (or the stand-in) with its state under `root`; `start()` adds
+// the Windows environment a child needs (#367).
+async function startStation(root, tlsPort) {
+  const httpPort = await freePort();
+  return start(stationBinary, stationArgs, {
+    HOME: process.env.HOME,
+    OCEANMAIL_BIND: `127.0.0.1:${httpPort}`,
+    OCEANMAIL_LAN_TLS_BIND: `127.0.0.1:${tlsPort}`,
+    OCEANMAIL_TLS_SANS: "127.0.0.1",
+    OCEANMAIL_STATE_DB: join(root, "station.db"),
+    OCEANMAIL_POSTQUEUE: join(root, "postqueue")
   });
 }
 
@@ -92,12 +76,6 @@ async function waitForTls(port, child) {
     await delay(100);
   }
   throw new Error(`Station TLS listener never came up:\n${child.log()}`);
-}
-
-async function stop(child) {
-  if (child.exitCode !== null) return;
-  child.kill("SIGTERM");
-  await once(child, "exit");
 }
 
 function pairingConsole(root, ...args) {
@@ -264,7 +242,7 @@ try {
   assert.equal(await resumed.client.withdrawPairing(), true);
   pass("a lost pair/finish answer: the same code and key resume the same device under its first name, another key is refused");
 
-  const firstLog = station.log();
+  const firstLog = station.fullLog();
   await stop(station);
   station = await startStation(root, tlsPort);
   await waitForTls(tlsPort, station);
@@ -275,7 +253,7 @@ try {
   await assert.rejects(client.link(), { code: "unauthorized" });
   pass("console revocation takes effect on the next request");
 
-  const log = firstLog + station.log();
+  const log = firstLog + station.fullLog();
   assert.ok(!log.includes(firstCode.code.replace("-", "")) && !log.includes(firstCode.code),
     "pairing code not in Station log");
   pass("pairing code never appears in the Station log");

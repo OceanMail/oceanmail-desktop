@@ -241,7 +241,7 @@ try {
   assert.equal(await resumed.client.withdrawPairing(), true);
   pass("a lost pair/finish answer: the same code and key resume the same device, another key is refused");
 
-  const firstLog = station.log();
+  const firstLog = station.fullLog();
   await stop(station);
   station = await startStation(root, tlsPort);
   await waitForTls(tlsPort, station);
@@ -252,7 +252,7 @@ try {
   await assert.rejects(client.link(), { code: "unauthorized" });
   pass("console revocation takes effect on the next request");
 
-  const log = firstLog + station.log();
+  const log = firstLog + station.fullLog();
   assert.ok(!log.includes(firstCode.code.replace("-", "")) && !log.includes(firstCode.code),
     "pairing code not in Station log");
   pass("pairing code never appears in the Station log");

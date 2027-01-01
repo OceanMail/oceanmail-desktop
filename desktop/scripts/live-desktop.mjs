@@ -37,7 +37,10 @@ export function start(command, args, env) {
   let log = "";
   child.stdout.on("data", (d) => { log += d; });
   child.stderr.on("data", (d) => { log += d; });
+  // The tail, for an error message; all of it, for a check that reads the
+  // whole log (the pairing code never appears in the Station's).
   child.log = () => log.slice(-4000);
+  child.fullLog = () => log;
   return child;
 }
 

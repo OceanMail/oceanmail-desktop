@@ -315,6 +315,7 @@ test("link parse reads the running session, or says it is unknown; it never fail
     rawLiveSession({ receiving: { ...receiving, wanted_bytes: 2 ** 64 } }),
     rawLiveSession({ sending: { ...sending, peer_reported_bytes: -1 } }),
     rawLiveSession({ sending: { ...sending, handed_to_modem_bytes: 16_001 } }),
+    rawLiveSession({ sending: { ...sending, peer_reported_bytes: 16_001 } }),
     rawLiveSession({ modem_backlog_bytes: "12" })
   ]) {
     assert.deepEqual(session(bad), { state: "unknown" }, JSON.stringify(bad));

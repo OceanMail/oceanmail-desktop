@@ -11,6 +11,56 @@
 // build. Deliberately exposes exactly one operation (ensureAccount) — do not
 // grow this into a general account-control surface.
 
+/**
+ * Saves a server's password in the profile's password store, as the Account
+ * Hub does when "Remember password" is ticked. Thunderbird keeps a password
+ * that isn't saved only until it closes, so the next start stops at a
+ * password prompt.
+ *
+ * A password already saved for this server and user is left alone: the user
+ * may have changed it. A failure (a primary password the user declines to
+ * enter, for one) leaves Thunderbird's own prompt and must not stop the
+ * account from working.
+ */
+async function savePassword(CreateInBackend, server, origin, password) {
+  if (!password) {
+    return;
+  }
+  try {
+    const saved = await Services.logins.searchLoginsAsync({
+      origin,
+      httpRealm: origin
+    });
+    if (!saved.some((login) => login.username === server.username)) {
+      await CreateInBackend.rememberPassword(server, password);
+    }
+  } catch (err) {
+    console.warn(`[OceanMail] could not save the password for ${origin}:`, err);
+  }
+}
+
+/** Saves the passwords of an account's IMAP server and, if it has one, SMTP. */
+async function savePasswords(CreateInBackend, MailServices, account, config) {
+  const incoming = account.incomingServer;
+  await savePassword(
+    CreateInBackend,
+    incoming,
+    `imap://${config.incomingHostname}`,
+    config.incomingPassword
+  );
+  if (config.outgoingRequiresAuth) {
+    const outgoing = MailServices.outgoingServer.getServerByKey(
+      account.defaultIdentity.smtpServerKey
+    );
+    await savePassword(
+      CreateInBackend,
+      outgoing,
+      `smtp://${config.outgoingHostname}`,
+      config.outgoingPassword
+    );
+  }
+}
+
 var oceanmailAccounts = class extends ExtensionAPI {
   getAPI(context) {
     return {
@@ -149,12 +199,17 @@ var oceanmailAccounts = class extends ExtensionAPI {
               ) {
                 MailServices.accounts.defaultAccount = account;
               }
+              // Profiles made before passwords were saved have none.
+              await savePasswords(CreateInBackend, MailServices, account, config);
               return { created: false, accountId: account.key };
             }
           }
 
           const account =
             await CreateInBackend.createAccountInBackend(accountConfig);
+          // Not through accountConfig.rememberPassword: a failure there would
+          // leave the account half made.
+          await savePasswords(CreateInBackend, MailServices, account, config);
           return { created: true, accountId: account.key };
         },
       },

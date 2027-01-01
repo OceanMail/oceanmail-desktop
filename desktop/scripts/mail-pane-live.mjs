@@ -109,6 +109,9 @@ const HIDE_COLUMN = `
 pane.threadPane.onColumnsVisibilityChanged({ value: args[0], target: { hasAttribute: () => false } });
 await wait(300);`;
 
+const SAVED_LOGINS = `
+return (await Services.logins.getAllLogins()).map((l) => [l.hostname, l.username, l.password].join(" ")).sort();`;
+
 const SET_ENABLED = `
 const addon = await AddonManager.getAddonByID("oceanmail@oceanmail.dev");
 await (args[0] ? addon.enable() : addon.disable());`;
@@ -164,6 +167,11 @@ try {
   assert.equal((await run(PANE)).localFoldersHidden, true);
   pass("each OceanMail account shows Inbox, Available, Saved; the other account is unchanged");
 
+  // Without these the next start stops at a password prompt.
+  const logins = ["bob", "eve", "ship"].map((login) => `imap://127.0.0.1 ${login} ${LAB_PASSWORD}`);
+  assert.deepEqual(await run(SAVED_LOGINS), logins);
+  pass("the OceanMail accounts' passwords are saved for the next start");
+
   for (const login of ["ship", "bob"]) {
     const seen = await run(OPEN, login, "Available");
     assert.equal(seen.overlay, true);
@@ -208,6 +216,7 @@ try {
 
   await run(SET_ENABLED, true);
   await until("OceanMail's rows again", (p) => p.rows === 2, PANE);
+  assert.deepEqual(await run(SAVED_LOGINS), logins, "no password is saved twice");
   const again = await run(TREE);
   for (const login of ["ship", "bob"]) {
     assert.deepEqual(again[login].slice(0, 3), ["Inbox", "Available", "Saved"], `the order under ${login}: ${again[login]}`);

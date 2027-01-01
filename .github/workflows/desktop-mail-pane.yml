@@ -12,6 +12,7 @@ on:
     paths:
       - "desktop/extension/background.js"
       - "desktop/extension/manifest.json"
+      - "desktop/extension/experiment/implementation.js"
       - "desktop/extension/experiment/mail-folders*"
       - "desktop/packaging/common/oceanmail-user.js"
       - "desktop/scripts/mail-pane-live.mjs"
@@ -23,6 +24,7 @@ on:
     paths:
       - "desktop/extension/background.js"
       - "desktop/extension/manifest.json"
+      - "desktop/extension/experiment/implementation.js"
       - "desktop/extension/experiment/mail-folders*"
       - "desktop/packaging/common/oceanmail-user.js"
       - "desktop/scripts/mail-pane-live.mjs"

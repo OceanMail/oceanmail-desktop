@@ -350,5 +350,7 @@ test("a password that can't be saved does not stop the account", async () => {
   assert.equal(result.created, true);
   assert.deepEqual(p.logins, []);
   assert.equal(p.warnings.length, 1);
-  assert.doesNotMatch(JSON.stringify(p.warnings), /"secret"/, "the password is not logged");
+  // Each argument as the console would show it: an Error is {} in JSON.
+  const logged = p.warnings.flat().map(String).join(" ");
+  assert.ok(!logged.includes(CONFIG.incomingPassword), "the password is not logged");
 });

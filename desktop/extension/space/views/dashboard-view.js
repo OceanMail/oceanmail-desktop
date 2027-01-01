@@ -33,8 +33,14 @@ import { replaceKeepingHeadingFocus } from "../lib/status-bar-nav.js";
  * @param {object|(() => object|null)|null} [options.statusClient] - the
  *   paired device client (exposing link()), a function returning the
  *   current one, or null. Null means not paired: no Station read is made.
+ * @param {boolean} [options.fromToggle] - set by the sample-preview button:
+ *   the current page stays up during the read (no loading state), and if
+ *   the button still has focus when the page is redrawn, focus goes to the
+ *   new button (#377).
+ * @param {() => boolean} [options.pageIsCurrent] - set by the button too: the
+ *   isCurrent of the render that is not a press, which every press checks.
  */
-export async function mountDashboardView(container, isCurrent = () => true, { statusClient = null } = {}) {
+export async function mountDashboardView(container, isCurrent = () => true, { statusClient = null, fromToggle = false, pageIsCurrent = isCurrent } = {}) {
   if (!isCurrent()) {
     // Already superseded before doing anything: leave whatever the current
     // render put in the container alone, including its own loading state.
@@ -46,7 +52,9 @@ export async function mountDashboardView(container, isCurrent = () => true, { st
   if (!client) {
     station = { state: "not_paired", link: null, linkReadAtUnix: null };
   } else {
-    replaceKeepingHeadingFocus(container, [el("h1", "", "Dashboard"), el("p", "placeholder-copy", "Loading Station state…")]);
+    if (!fromToggle) {
+      replaceKeepingHeadingFocus(container, [el("h1", "", "Dashboard"), el("p", "placeholder-copy", "Loading Station state…")]);
+    }
     station = await readDashboardStation(client);
     if (!isCurrent()) {
       // A newer render (e.g. a fast second toggle click) has already started
@@ -60,16 +68,35 @@ export async function mountDashboardView(container, isCurrent = () => true, { st
     internetOnline: typeof navigator !== "undefined" ? navigator.onLine : true
   });
 
+  // #377: the button that started this render is about to be replaced.
+  const oldToggle = fromToggle ? findToggle(container) : null;
+  const toggleHadFocus = Boolean(oldToggle) && globalThis.document?.activeElement === oldToggle;
+
   // #369: focus on the loading heading (the status bar's target) moves to
   // the finished Dashboard's heading instead of being lost.
   replaceKeepingHeadingFocus(container,
     renderDashboard(model, previewOn ? DASHBOARD_PREVIEW : null, {
       onTogglePreview: () => {
         previewOn = !previewOn;
-        mountDashboardView(container, isCurrent, { statusClient });
+        // The page stays up during the read, so the button can be pressed
+        // again before it ends: only the newest press may draw.
+        // Each press checks the page's own isCurrent, not the previous
+        // press's check, which the press itself makes stale.
+        const mine = ++toggleGeneration;
+        mountDashboardView(container, () => mine === toggleGeneration && pageIsCurrent(), {
+          statusClient, fromToggle: true, pageIsCurrent
+        });
       }
     })
   );
+  if (toggleHadFocus) findToggle(container)?.focus();
+}
+
+// Bumped by every sample-preview press (#377).
+let toggleGeneration = 0;
+
+function findToggle(container) {
+  return [...container.querySelectorAll("button")].find((b) => b.getAttribute("data-action") === "toggle-preview") ?? null;
 }
 
 /**

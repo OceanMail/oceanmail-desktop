@@ -101,6 +101,7 @@ Rules: every PR that changes behaviour adds a line under **Unreleased** (Added /
 
 ### Fixed
 
+- Dashboard (#377): the "Show sample preview" / "Hide sample preview" button keeps keyboard focus. Pressing it redraws the page, and focus now moves to the new button, which shows its new `aria-pressed` state. While a paired Station is read again, the page stays up instead of dropping to a loading state. Focus that has moved elsewhere during the read is left alone. If the button is pressed again before a read ends, only the newest press draws the page.
 - Pairing (#383): when the Station's answer to a pairing is lost (a dropped connection or a timeout), a retry with the same code on the same Station reuses this computer's key, held in memory only, for up to the code's 5 minutes. The Station then resumes that pairing as the same device, instead of refusing the used code and keeping a waiting device that nobody holds. Any other failure, another code or Station, or a success drops the key. The pairing integration check covers the resume against a real Station.
 - Sent status and the Station preview (#393): the State badge, the preview's approval-state words, rule and waiting labels, and the evidence-step labels now look a Station value up among their tables' own keys only, as the Sent status model does since #387. A state such as `constructor` gets the neutral badge, and the preview shows it as sent, instead of an inherited member's text. `own()` now lives in `space/lib/own-key.js`, shared by all of them.
 

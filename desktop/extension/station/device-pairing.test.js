@@ -72,6 +72,9 @@ function fakeStation({ stationId = "station-1", tokenSeconds = 3600, now = () =>
         expires_at_unix: now() + tokenSeconds
       });
     }
+    if (state.accountReply && /^\/api\/v1\/(devices\/self\/accounts|accounts\/[^/]+\/approvals)/.test(pathname)) {
+      return reply(...state.accountReply({ method: init.method, pathname, body, state: searchParams.get("state") }));
+    }
     const sentPath = pathname.match(/^\/api\/v1\/accounts\/([^/]+)\/sent$/);
     if (sentPath) {
       const accountId = decodeURIComponent(sentPath[1]);
@@ -318,7 +321,10 @@ test("accountSent: this account's rows only, validated, extra fields dropped", a
   assert.equal(sent.account_id, "alice@ship.test");
   assert.equal(sent.messages.length, 1);
   assert.deepEqual(Object.keys(sent.messages[0]).sort(),
-    ["currently_present_in_postfix", "message_id", "observation_id", "strongest_recorded_step"]);
+    ["currently_present_in_postfix", "message_id", "next_hop_answer", "observation_id", "strongest_recorded_step",
+      "submitted_at_unix", "waiting_for_link"]);
+  assert.deepEqual([sent.messages[0].submitted_at_unix, sent.messages[0].waiting_for_link, sent.messages[0].next_hop_answer],
+    [null, null, null], "a Station that doesn't send these yet leaves them unknown");
   assert.equal(Object.isFrozen(sent.messages[0]), true);
   await client.accountSent("alice@ship.test", { limit: 20 });
   assert.equal(station.state.calls.at(-1).pathname, "/api/v1/accounts/alice%40ship.test/sent");
@@ -360,8 +366,106 @@ test("accountSent: rejects another account's rows, unknown steps and steps with 
   station.state.sentReply = () => [200, body({}, { strongest_recorded_step: "ocp_custody_received_by_next_hop" })];
   const ok = await client.accountSent("alice@ship.test");
   assert.equal(ok.messages[0].strongest_recorded_step, "ocp_custody_received_by_next_hop");
+  const answer = { observed_at_unix: 5, status: 0, peer: "wkrp", peer_authenticated: true, text: "stored by wkrp" };
+  station.state.sentReply = () => [200, body({}, { submitted_at_unix: 4, waiting_for_link: false, next_hop_answer: answer })];
+  const full = (await client.accountSent("alice@ship.test")).messages[0];
+  assert.deepEqual([full.submitted_at_unix, full.waiting_for_link, { ...full.next_hop_answer }],
+    [4, false, { observed_at_unix: 5, status: 0, peer_authenticated: true, text: "stored by wkrp" }]);
+  for (const bad of [{ waiting_for_link: "no" }, { submitted_at_unix: "4" }, { next_hop_answer: { ...answer, status: 9 } },
+    { next_hop_answer: { ...answer, text: 1 } }]) {
+    station.state.sentReply = () => [200, body({}, bad)];
+    await assert.rejects(client.accountSent("alice@ship.test"), { code: "invalid_response" }, JSON.stringify(bad));
+  }
   station.state.sentReply = () => [503, { error: "unavailable" }];
   await assert.rejects(client.accountSent("alice@ship.test"), { code: "unavailable" });
+});
+
+// --- signing a mail account in to the Station, and its waiting mail ----------
+
+test("signInAccount sends the password once, to the account route only, and names each refusal", async () => {
+  const { client, station } = await pairedClient({ now: () => 1000 });
+  await client.accountSent("alice@ship.test"); // the client has a token now
+  station.state.accountReply = ({ body }) => [201, { account_id: body.account, permissions: ["sent_evidence_read"] }];
+  const before = station.state.calls.length;
+  assert.equal(await client.signInAccount("alice", "s3cret pass"), undefined);
+  assert.equal(station.state.calls.length, before + 1);
+  const call = station.state.calls.at(-1);
+  assert.deepEqual([call.method, call.pathname, call.body],
+    ["POST", "/api/v1/devices/self/accounts", { account: "alice", password: "s3cret pass" }]);
+  assert.match(call.auth, /^Bearer [0-9a-f]{64}$/);
+
+  for (const [status, error, code] of [
+    [403, "account_credential_rejected", "credential_rejected"], [403, "forbidden", "forbidden"],
+    [409, "account_departed", "account_departed"], [429, "too_many_failures", "rate_limited"],
+    [503, "account_verification_not_configured", "sign_in_not_configured"], [503, "service_unavailable", "unavailable"]
+  ]) {
+    station.state.accountReply = () => [status, { error }];
+    await assert.rejects(client.signInAccount("alice", "s3cret pass"), (err) => {
+      assert.equal(err.code, code);
+      assert.doesNotMatch(`${err.message} ${err.detail ?? ""} ${err.stack}`, /s3cret/);
+      return true;
+    });
+  }
+  station.state.accountReply = () => [201, { account_id: "bob" }];
+  await assert.rejects(client.signInAccount("alice", "x"), { code: "invalid_response" });
+  const calls = station.state.calls.length;
+  for (const [account, password] of [["a/b", "x"], ["alice", ""], ["alice", null]]) {
+    await assert.rejects(client.signInAccount(account, password), { code: "invalid_argument" });
+  }
+  assert.equal(station.state.calls.length, calls);
+});
+
+test("accountGrants and signOutAccount: this device's own accounts", async () => {
+  const { client, station } = await pairedClient();
+  station.state.accountReply = () => [200, { account_grants: [{ account_id: "alice", permissions: ["sent_evidence_read", "new_one"] }] }];
+  assert.deepEqual(structuredClone(await client.accountGrants()), [{ accountId: "alice", permissions: ["sent_evidence_read", "new_one"] }]);
+  station.state.accountReply = () => [200, { account_grants: "none" }];
+  await assert.rejects(client.accountGrants(), { code: "invalid_response" });
+  station.state.accountReply = () => [200, { account_id: "alice", removed: true }];
+  await client.signOutAccount("alice");
+  const call = station.state.calls.at(-1);
+  assert.deepEqual([call.method, call.pathname], ["DELETE", "/api/v1/devices/self/accounts/alice"]);
+});
+
+const FP32 = "1".repeat(32);
+const rawItem = (patch = {}) => ({
+  fingerprint: FP32, notice: { sender: "joe@example.test", message_bytes: 4200, attachment_bytes: [1200] },
+  state: "notice_received", ...patch
+});
+
+test("accountApprovals: every state of this account's items, validated", async () => {
+  const { client, station } = await pairedClient();
+  const list = (items, account_id = "alice") => () => [200, { account_id, state: "all", items }];
+  station.state.accountReply = list([rawItem(), rawItem({ state: "approved", by: { by: "user" }, waiting: "no_link" }),
+    rawItem({ state: "download_in_progress", by: { by: "rule", rule: "message_under_size_limit" }, bytes_received: 10, total_bytes: 4200 }),
+    rawItem({ state: "downloaded", by: { by: "user" }, total_bytes: 4200 }), rawItem({ state: "declined" })]);
+  const { items } = await client.accountApprovals("alice");
+  assert.deepEqual(items.map((i) => [i.state, i.rule, i.waiting, i.bytes_received, i.total_bytes]), [
+    ["notice_received", null, null, null, null], ["approved", null, "no_link", null, null],
+    ["download_in_progress", "message_under_size_limit", null, 10, 4200], ["downloaded", null, null, null, 4200],
+    ["declined", null, null, null, null]]);
+  assert.equal(station.state.calls.at(-1).pathname, "/api/v1/accounts/alice/approvals");
+  for (const reply of [list([], "bob"), list([rawItem({ state: "lost" })]), list([rawItem({ fingerprint: "../x" })]),
+    list([rawItem({ state: "approved", waiting: "queued" })]), list([rawItem({ notice: { sender: "a", message_bytes: -1, attachment_bytes: [] } })])]) {
+    station.state.accountReply = reply;
+    await assert.rejects(client.accountApprovals("alice"), { code: "invalid_response" });
+  }
+});
+
+test("approveMessage and declineMessage: one call each, the changed item back, 409 is already_changed", async () => {
+  const { client, station } = await pairedClient();
+  station.state.accountReply = () => [200, { account_id: "alice", item: rawItem({ state: "approved", by: { by: "user" }, waiting: "queued" }) }];
+  assert.equal((await client.approveMessage("alice", FP32)).state, "approved");
+  const call = station.state.calls.at(-1);
+  assert.deepEqual([call.method, call.pathname, call.body], ["POST", `/api/v1/accounts/alice/approvals/${FP32}/approve`, undefined]);
+  station.state.accountReply = () => [200, { account_id: "alice", item: rawItem({ state: "declined" }) }];
+  assert.equal((await client.declineMessage("alice", FP32)).state, "declined");
+  assert.match(station.state.calls.at(-1).pathname, /\/reject$/);
+  station.state.accountReply = () => [409, { error: "illegal_transition", state: "declined", requested: "approved" }];
+  await assert.rejects(client.approveMessage("alice", FP32), { code: "already_changed" });
+  station.state.accountReply = () => [200, { account_id: "alice", item: rawItem({ fingerprint: "2".repeat(32) }) }];
+  await assert.rejects(client.approveMessage("alice", FP32), { code: "invalid_response" });
+  await assert.rejects(client.approveMessage("alice", "../x"), { code: "invalid_argument" });
 });
 
 // --- #342: waiting for an admin's approval ------------------------------------

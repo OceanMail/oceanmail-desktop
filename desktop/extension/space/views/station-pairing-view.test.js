@@ -711,7 +711,7 @@ test("#342 pairing with the code leads to the access request, not to access", as
   assert.equal(client.contextCalls, 0);
   assert.deepEqual(Object.keys(boxes(root)), ["auth_context_read", "station_status_read", "outbound_evidence_read"]);
   assert.ok(Object.values(boxes(root)).every((box) => box.checked === false));
-  assert.match(text(root), /Mail accounts sign in separately after the approval/);
+  assert.match(text(root), /After the approval, sign each mail account in on its Sent status or Available page/);
 });
 
 test("#342 the ticked access goes to the Station as one request, and can be changed", async () => {

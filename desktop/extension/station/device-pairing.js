@@ -25,7 +25,8 @@
 // client-side checks only validate what the Station returns.
 
 import {
-  ACCOUNT_SENT_MAX, parseAccountSent, parseAttempts, parseEvidenceTrail, parseLinkSummary, parseOutboundQueueSummary
+  ACCOUNT_SENT_MAX, parseAccountGrants, parseAccountSent, parseApprovalItem, parseApprovals, parseAttempts,
+  parseEvidenceTrail, parseLinkSummary, parseOutboundQueueSummary
 } from "./status-parse.js";
 import { failure } from "./pairing-code.js";
 import { startPairingExchange } from "./pairing-exchange.js";
@@ -34,10 +35,14 @@ export { failure, normalizePairingCode } from "./pairing-code.js";
 
 const TOKEN_DOMAIN = "oceanmail-station-device-token-v1\0";
 const REQUEST_TIMEOUT_MS = 5000;
+// An account sign-in waits for the Station's own IMAP login, which it gives
+// 15 s (account_grants.rs IMAP_TIMEOUT); a mail store delays a wrong password.
+const SIGN_IN_TIMEOUT_MS = 20_000;
 // Refresh a token this many seconds before the Station says it expires.
 const TOKEN_REFRESH_MARGIN_S = 60;
 const ID = /^[A-Za-z0-9_.:-]{1,128}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
+const FINGERPRINT = /^[0-9a-f]{32}$/;
 
 export const KNOWN_STATION_PERMISSIONS = Object.freeze([
   "auth_context_read", "station_status_read", "outbound_evidence_read", "station_admin"
@@ -128,7 +133,8 @@ export async function keyFingerprint(publicKey, subtle = globalThis.crypto.subtl
   return hex(new Uint8Array(await subtle.digest("SHA-256", raw))).match(/.{4}/g).join(" ");
 }
 
-async function request(fetchImpl, origin, path, { method = "GET", body, token } = {}) {
+async function request(fetchImpl, origin, path,
+  { method = "GET", body, token, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
   const headers = {};
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -137,7 +143,7 @@ async function request(fetchImpl, origin, path, { method = "GET", body, token } 
     response = await fetchImpl(`${origin}${path}`, {
       method, headers, body: body === undefined ? undefined : JSON.stringify(body),
       cache: "no-store", credentials: "omit", redirect: "error",
-      referrerPolicy: "no-referrer", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+      referrerPolicy: "no-referrer", signal: AbortSignal.timeout(timeoutMs)
     });
   } catch {
     // Raw network errors can embed URLs/headers. Never propagate them.
@@ -296,21 +302,24 @@ export function createDeviceClient({ origin, stationId, deviceId, privateKey,
     return token;
   }
 
-  async function authedGet(path) {
+  // One call with this device's token. `refused` names the failures that mean
+  // something of their own on this route, by status and the Station's code.
+  async function authed(path, { method, body, timeoutMs, refused } = {}) {
     for (let attempt = 0; attempt < 2; attempt++) {
-      const response = await request(fetchImpl, origin, path, { token: await currentToken() });
+      const response = await request(fetchImpl, origin, path, { method, body, timeoutMs, token: await currentToken() });
       // A Station restart drops all tokens; re-prove possession once.
       if (response.status === 401 && attempt === 0) { token = null; continue; }
       // The Station has just taken this device's key and still refuses the
       // read: the device waits for an admin's approval. A removed or revoked
       // device fails in currentToken() instead, as "unauthorized".
       if (response.status === 401) throw failure("waiting_for_approval");
-      if (!response.ok) throw statusFailure(response.status);
+      if (!response.ok) throw refused?.(response) ?? statusFailure(response.status);
       if (response.value === null) throw failure("invalid_response");
       return response.value;
     }
     throw failure("unauthorized");
   }
+  const authedGet = (path) => authed(path);
 
   // This device's own access request. Returns null once the device no longer
   // waits, which means approved: a refused, withdrawn or expired device can't
@@ -337,9 +346,22 @@ export function createDeviceClient({ origin, stationId, deviceId, privateKey,
     return value === null ? null : parseAccessRequest(value, expected);
   }
 
-  async function readStatus(path, parse) {
-    const value = await authedGet(path);
+  async function readStatus(path, parse, options) {
+    const value = await authed(path, options);
     try { return parse(value); } catch { throw failure("invalid_response"); }
+  }
+
+  const accountPath = (accountId) => `/api/v1/accounts/${encodeURIComponent(accountId)}`;
+
+  // Approves or declines one waiting message. 409: it is no longer in a state
+  // that allows this (approved, downloading or declined meanwhile).
+  function decide(accountId, fingerprint, decision) {
+    if (!validAccountId(accountId) || !FINGERPRINT.test(fingerprint ?? "")) {
+      return Promise.reject(failure("invalid_argument"));
+    }
+    return readStatus(`${accountPath(accountId)}/approvals/${fingerprint}/${decision}`,
+      (value) => parseApprovalItem(value, accountId, fingerprint),
+      { method: "POST", refused: ({ status }) => (status === 409 ? failure("already_changed") : null) });
   }
 
   return Object.freeze({
@@ -403,9 +425,46 @@ export function createDeviceClient({ origin, stationId, deviceId, privateKey,
         return Promise.reject(failure("invalid_argument"));
       }
       const suffix = limit === undefined ? "" : `?limit=${limit}`;
-      return readStatus(`/api/v1/accounts/${encodeURIComponent(accountId)}/sent${suffix}`,
+      return readStatus(`${accountPath(accountId)}/sent${suffix}`,
         (value) => parseAccountSent(value, accountId));
     },
+    // The mail accounts this device is signed in to on the Station (ADR-013
+    // section 4), as [{ accountId, permissions }].
+    accountGrants: () => readStatus("/api/v1/devices/self/accounts", parseAccountGrants),
+    // Signs this device in to one account with that account's own mail
+    // password. The Station checks it once against its mail store and doesn't
+    // keep it; nothing here keeps it either.
+    signInAccount: async (accountId, password) => {
+      if (!validAccountId(accountId) || typeof password !== "string" || !password) {
+        throw failure("invalid_argument");
+      }
+      const value = await authed("/api/v1/devices/self/accounts", {
+        method: "POST", body: { account: accountId, password }, timeoutMs: SIGN_IN_TIMEOUT_MS,
+        refused: ({ status, value: answer }) => {
+          if (status === 403 && answer?.error === "account_credential_rejected") return failure("credential_rejected");
+          if (status === 409) return failure("account_departed");
+          if (status === 503 && answer?.error === "account_verification_not_configured") {
+            return failure("sign_in_not_configured");
+          }
+          return null;
+        }
+      });
+      if (value.account_id !== accountId) throw failure("invalid_response");
+    },
+    signOutAccount: async (accountId) => {
+      if (!validAccountId(accountId)) throw failure("invalid_argument");
+      await authed(`/api/v1/devices/self/accounts/${encodeURIComponent(accountId)}`, { method: "DELETE" });
+    },
+    // Needs the account grant's retrieval_plan_read: this account's incoming
+    // mail that the Station was told about and holds for a decision, in every
+    // state (Station docs/DELIVERY_APPROVAL_API.md).
+    accountApprovals: (accountId) => {
+      if (!validAccountId(accountId)) return Promise.reject(failure("invalid_argument"));
+      return readStatus(`${accountPath(accountId)}/approvals?state=all`, (value) => parseApprovals(value, accountId));
+    },
+    // Need retrieval_plan_write. Each gives the message as it is afterwards.
+    approveMessage: (accountId, fingerprint) => decide(accountId, fingerprint, "approve"),
+    declineMessage: (accountId, fingerprint) => decide(accountId, fingerprint, "reject"),
     forgetToken: () => { token = null; tokenExpires = 0; }
   });
 }

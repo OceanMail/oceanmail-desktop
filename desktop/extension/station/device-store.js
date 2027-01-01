@@ -10,6 +10,10 @@
 import { parseStoredPairing } from "./device-pairing.js";
 
 export const PAIRING_KEY = "oceanmailStationPairing";
+// Written after a mail account is signed in to or out of the Station, so the
+// background page reads the Sent column again at once. The value is a time and
+// names no account.
+export const ACCOUNTS_CHANGED_KEY = "oceanmailStationAccountsChanged";
 const DB_NAME = "oceanmail-station-device";
 const STORE = "keys";
 const KEY_ID = "device";

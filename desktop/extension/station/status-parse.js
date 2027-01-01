@@ -33,7 +33,7 @@ const NO_RECORDER = new Set([
   "read_by_recipient"
 ]);
 const OCP_CUSTODY_STATUSES = new Set([0, 1, 2]); // stored, mismatch, refused
-const OCP_JOINS = new Set(["message_id", "fingerprint"]);
+const OCP_JOINS = new Set(["message_id", "queue_id", "fingerprint"]);
 const QUEUE_EVENTS = new Set(["left_postfix_queue", "reappeared"]);
 const ATTEMPT_STATES = new Set(["no_finish_recorded", "process_exit_success", "process_exit_failure"]);
 const OBSERVERS = new Set(["not_configured", "rigctld_read_only"]);
@@ -267,11 +267,82 @@ export function parseAccountSent(value, accountId) {
         observation_id: str(m.observation_id, 512),
         message_id: optStr(m.message_id, 998),
         strongest_recorded_step: step ?? null,
-        currently_present_in_postfix: bool(m.currently_present_in_postfix)
+        currently_present_in_postfix: bool(m.currently_present_in_postfix),
+        // The next three are null from a Station that doesn't send them yet.
+        submitted_at_unix: optInt(m.submitted_at_unix),
+        // null: unknown, never "not waiting".
+        waiting_for_link: m.waiting_for_link === null || m.waiting_for_link === undefined
+          ? null : bool(m.waiting_for_link),
+        next_hop_answer: nextHopAnswer(m.next_hop_answer)
       });
     })),
     note: str(value.note)
   });
+}
+
+// What the next hop answered for a message: custody stored (0), or a mismatch
+// (1) or refusal (2). `text` is the Station's own wording, peer included.
+function nextHopAnswer(value) {
+  if (value === null || value === undefined) return null;
+  if (!isObj(value) || !OCP_CUSTODY_STATUSES.has(value.status)) fail();
+  return Object.freeze({
+    observed_at_unix: int(value.observed_at_unix),
+    status: value.status,
+    peer_authenticated: bool(value.peer_authenticated),
+    text: str(value.text)
+  });
+}
+
+// GET /api/v1/devices/self/accounts. Permissions stay as the Station names
+// them; nothing here grants anything.
+export function parseAccountGrants(value) {
+  if (!isObj(value)) fail();
+  return Object.freeze(arr(value.account_grants, 500).map((g) => {
+    if (!isObj(g)) fail();
+    return Object.freeze({
+      accountId: str(g.account_id, 128),
+      permissions: Object.freeze(arr(g.permissions, 32).map((p) => str(p, 64)))
+    });
+  }));
+}
+
+// Station docs/DELIVERY_APPROVAL_API.md "Item JSON".
+const APPROVAL_STATES = new Set(["notice_received", "approved", "download_in_progress", "downloaded", "declined"]);
+
+function approvalItem(item) {
+  if (!isObj(item) || !APPROVAL_STATES.has(item.state) || !isObj(item.notice) ||
+      typeof item.fingerprint !== "string" || !/^[0-9a-f]{32}$/.test(item.fingerprint)) fail();
+  const approved = item.state !== "notice_received" && item.state !== "declined";
+  if (approved && !(isObj(item.by) && (item.by.by === "user" || item.by.by === "rule"))) fail();
+  const moving = item.state === "download_in_progress";
+  return Object.freeze({
+    fingerprint: item.fingerprint,
+    sender: str(item.notice.sender, 998),
+    // The whole message, attachments included.
+    message_bytes: count(item.notice.message_bytes),
+    attachment_bytes: Object.freeze(arr(item.notice.attachment_bytes, 1000).map(count)),
+    state: item.state,
+    rule: approved && item.by.by === "rule" ? str(item.by.rule, 128) : null,
+    waiting: item.state === "approved" ? str(item.waiting, 128) : null,
+    bytes_received: moving ? count(item.bytes_received) : null,
+    total_bytes: moving || item.state === "downloaded" ? count(item.total_bytes) : null
+  });
+}
+
+export function parseApprovals(value, accountId) {
+  if (!isObj(value) || typeof accountId !== "string" || value.account_id !== accountId) fail();
+  return Object.freeze({
+    account_id: value.account_id,
+    items: Object.freeze(arr(value.items, 10000).map(approvalItem))
+  });
+}
+
+// The answer to an approval or a refusal: the same item, changed.
+export function parseApprovalItem(value, accountId, fingerprint) {
+  if (!isObj(value) || value.account_id !== accountId) fail();
+  const item = approvalItem(value.item);
+  if (item.fingerprint !== fingerprint) fail();
+  return item;
 }
 
 export function parseAttempts(value) {

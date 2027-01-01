@@ -4,7 +4,6 @@ import { mountSentStatusView, stateBadgeClass } from "./sent-status-view.js";
 import { getSentStatusFixturesForAccount } from "../fixtures/sent-status-fixtures.js";
 import { formatTimestamp } from "../lib/freshness.js";
 import { mapStationHistoryEntryToRow } from "../models/sent-status-model.js";
-import { ACCOUNT_SENT_MAX } from "../../station/status-parse.js";
 import { descendants, elementRefusingMarkup, installDocument, textParts } from "./test-support/fake-dom.js";
 
 // Minimal DOM test double (same approach as available-view.test.js). It
@@ -133,12 +132,12 @@ test("every data row is marked as demo and every queue-mutation action is disabl
 // below ties every badge to the row that produced it.
 const EXPECTED_STATE_BADGES = {
   "ship@station.test": [
-    ["Weather report", "Queued at Station"],
-    ["Arrival notice", "Delivered"]
+    ["Weather report", "Queued"],
+    ["Arrival notice", "Received"]
   ],
   "bob@station.test": [
     ["Parts request", "Transmitting"],
-    ["Engine photo", "Remotely accepted — receipt unconfirmed"]
+    ["Engine photo", "Delivered to Outbox"]
   ]
 };
 
@@ -180,16 +179,16 @@ for (const [email, expectedRows] of Object.entries(EXPECTED_STATE_BADGES)) {
       assert.equal(badges[0].textContent, expectedBadge, `wrong State badge for row "${subject}"`);
     }
 
-    // Belt and braces: across the whole table, "Delivered" appears in State
+    // Belt and braces: across the whole table, "Received" appears in State
     // cells only as many times as the fixtures genuinely have delivered rows.
     const deliveredBadges = rows
       .flatMap((row) => descendants(row.children[stateColumn] ?? new Element("td")))
-      .filter((node) => isBadge(node) && node.textContent === "Delivered");
-    const expectedDelivered = expectedRows.filter(([, badge]) => badge === "Delivered");
+      .filter((node) => isBadge(node) && node.textContent === "Received");
+    const expectedDelivered = expectedRows.filter(([, badge]) => badge === "Received");
     assert.equal(
       deliveredBadges.length,
       expectedDelivered.length,
-      "a weaker state must never be rendered as Delivered"
+      "a weaker state must never be rendered as Received"
     );
   });
 }
@@ -382,18 +381,18 @@ async function withRow(email, subject, overrides, fn) {
 }
 
 const WEAKER_STATES = [
-  ["queued", "Queued at Station"],
+  ["queued", "Queued"],
   ["transmitting", "Transmitting"],
-  ["left_local_queue", "Left local queue — downstream unconfirmed"],
+  ["left_local_queue", "Unknown"],
   ["failed", "Failed"],
   ["cancelled", "Cancelled"],
-  ["unknown", "Unknown / unconfirmed"],
+  ["unknown", "Unknown"],
   // An unrecognised state reads as unknown, never as its raw value.
-  ["some_future_state", "Unknown / unconfirmed"]
+  ["some_future_state", "Unknown"]
 ];
 
 for (const [state, label] of WEAKER_STATES) {
-  test(`#74: "${state}" with no byte evidence reads "${label}" and "Not measured", never Delivered or 100%`, async () => {
+  test(`#74: "${state}" with no byte evidence reads "${label}" and "Not measured", never Received or 100%`, async () => {
     await withRow("ship@station.test", "Weather report", { state, bytesTotal: null, bytesTransferred: null }, async () => {
       const { rows, columns, bySubject } = await renderedRows("ship@station.test");
       const row = bySubject("Weather report");
@@ -401,8 +400,8 @@ for (const [state, label] of WEAKER_STATES) {
       assert.equal(badges.length, 1);
       assert.equal(badges[0].textContent, label);
       assert.deepEqual(progressReading(row.children[columns.progress]), { label: "Not measured", width: null });
-      // Only the genuinely delivered Arrival notice row is Delivered.
-      const delivered = rows.flatMap((r) => descendants(r)).filter((n) => isBadge(n) && n.textContent === "Delivered");
+      // Only the genuinely delivered Arrival notice row is Received.
+      const delivered = rows.flatMap((r) => descendants(r)).filter((n) => isBadge(n) && n.textContent === "Received");
       assert.equal(delivered.length, 1);
     });
   });
@@ -699,286 +698,14 @@ test("#98: lab_peer_transport_unverified evidence is never confirmed receipt or 
     const { columns, bySubject } = await renderedRows("ship@station.test");
     const row = bySubject("Weather report");
     const badges = descendants(row.children[columns.state]).filter(isBadge);
-    assert.deepEqual(badges.map((b) => b.textContent), ["Left local queue — downstream unconfirmed"]);
+    assert.deepEqual(badges.map((b) => b.textContent), ["Unknown"]);
     const notes = evidenceNotes(row.children[columns.evidence]);
     assert.ok(notes.includes("Confirmed receipt: not yet available"), notes.join(" | "));
     assert.ok(notes.includes("Confirmed transport/delivery: not yet available"), notes.join(" | "));
     assert.deepEqual(progressReading(row.children[columns.progress]), { label: "Not measured", width: null });
-    assert.doesNotMatch(allText(row), /Delivered|Remotely accepted|lab_peer|1765600300/);
+    assert.doesNotMatch(allText(row), /Delivered|Received|lab_peer|1765600300/);
   });
 });
-
-// --- #82: the paired account's rows from the Station ------------------------
-// The view reads GET /api/v1/accounts/{account_id}/sent through an injected
-// paired device client (accountSent). The client's own validation is tested in
-// station/device-pairing.test.js; these responses are already parsed.
-const sentMessage = (id, patch = {}) => ({
-  observation_id: `station-a:postfix:${id}:1700000000`,
-  message_id: `<${id}@ship.test>`,
-  strongest_recorded_step: "accepted_into_station_postfix",
-  currently_present_in_postfix: true,
-  ...patch
-});
-const sentResponse = (accountId, messages) => ({
-  account_id: accountId, binding_source: "postfix-policy-end-of-message", messages, note: "n"
-});
-const stationClient = (byAccount, calls = []) => async () => ({
-  accountSent: async (accountId) => {
-    calls.push(accountId);
-    const answer = byAccount[accountId];
-    if (answer instanceof Error) throw answer;
-    return answer;
-  }
-});
-const coded = (code) => Object.assign(new Error("x"), { code });
-// The Station keys Sent status by the account's login, not its address
-// (Station main 69c500a): the lab account ship@station.test logs in as "ship".
-const SHIP_L = Object.freeze({ ...SHIP, login: "ship" });
-const BOB_L = Object.freeze({ ...BOB, login: "bob" });
-const FIXTURE_SUBJECTS = /Weather report|Arrival notice|Engine photo|Parts request/;
-
-test("#82: paired and granted: rows come from the Station for this account only, no demo rows", async () => {
-  const fetchCalls = installFetchTripwire();
-  const container = new Element("main");
-  const calls = [];
-  const getClient = stationClient({
-    [SHIP_L.login]: sentResponse(SHIP_L.login, [
-      sentMessage("A1"),
-      sentMessage("A2", { currently_present_in_postfix: false, strongest_recorded_step: "left_postfix_queue" })
-    ])
-  }, calls);
-
-  await mountSentStatusView(container, SHIP_L, { getClient });
-
-  assert.deepEqual(calls, [SHIP_L.login]);
-  assert.deepEqual(subjects(container).sort(), ["Message-ID <A1@ship.test>", "Message-ID <A2@ship.test>"]);
-  const text = allText(container);
-  assert.match(text, /From the Station/);
-  assert.doesNotMatch(text, FIXTURE_SUBJECTS);
-  assert.doesNotMatch(text, /\bDemo\b|demo data|Real delivery evidence unavailable/);
-  assert.equal(fetchCalls.length, 0, "the view reads only through the paired client");
-});
-
-test("#82: Station rows never claim more than the furthest recorded step", async () => {
-  installFetchTripwire();
-  const container = new Element("main");
-  const getClient = stationClient({
-    [SHIP_L.login]: sentResponse(SHIP_L.login, [
-      sentMessage("Q1"),
-      sentMessage("L1", { currently_present_in_postfix: false, strongest_recorded_step: "left_postfix_queue" }),
-      sentMessage("N1", { currently_present_in_postfix: false, strongest_recorded_step: "ocp_custody_received_by_next_hop" }),
-      sentMessage("U1", { currently_present_in_postfix: false, strongest_recorded_step: null, message_id: null })
-    ])
-  });
-
-  await mountSentStatusView(container, SHIP_L, { getClient });
-
-  const stateColumn = columnIndex(container, "State");
-  const rows = container.querySelector("#sent-status-tbody").children;
-  const states = rows.map((row) => allText(row.children[stateColumn]).trim());
-  assert.deepEqual(states, [
-    "Queued at Station",
-    "Left local queue — downstream unconfirmed",
-    "Left local queue — downstream unconfirmed",
-    "Unknown / unconfirmed"
-  ]);
-  const text = allText(container);
-  assert.doesNotMatch(text, /Delivered|Remotely accepted|Confirmed receipt: (?!not yet available)/);
-  assert.match(text, /Furthest step the Station recorded: Stored by the next hop/);
-  assert.match(text, /Furthest step the Station recorded: none/);
-  assert.match(text, /Subject not reported/);
-  assert.match(text, /Not reported/, "recipients are not invented");
-  // A queued row's cancel stays disabled: the Station cannot cancel.
-  const buttons = descendants(container).filter((node) => node.tag === "button");
-  assert.ok(buttons.length > 0 && buttons.every((b) => b.disabled === true));
-});
-
-test("#82: the Station has no rows for this account: an empty state, not demo rows", async () => {
-  installFetchTripwire();
-  const container = new Element("main");
-  await mountSentStatusView(container, SHIP_L, { getClient: stationClient({ [SHIP_L.login]: sentResponse(SHIP_L.login, []) }) });
-  const text = allText(container);
-  assert.match(text, /The Station has no sent messages recorded for this account/);
-  assert.doesNotMatch(text, FIXTURE_SUBJECTS);
-});
-
-const PROBLEMS = [
-  ["not paired", async () => null, /not paired with a Station/],
-  ["pairing restore fails", async () => { throw new Error("restore"); }, /not paired with a Station/],
-  ["no grant (403)", stationClient({ [SHIP_L.login]: coded("forbidden") }), /did not give this computer access to this account's Sent status \(403\)/],
-  ["refused (401)", stationClient({ [SHIP_L.login]: coded("unauthorized") }), /refused this computer \(401\)/],
-  ["not answering", stationClient({ [SHIP_L.login]: coded("connection_failed") }), /Station is not answering/],
-  ["Station error", stationClient({ [SHIP_L.login]: coded("unavailable") }), /answered with an error/],
-  ["response failed validation", stationClient({ [SHIP_L.login]: coded("invalid_response") }), /answered with an error/],
-  ["another account's response", stationClient({ [SHIP_L.login]: sentResponse(BOB_L.login, [sentMessage("B1")]) }), /answered with an error/]
-];
-
-for (const [label, getClient, why] of PROBLEMS) {
-  test(`#82: ${label}: the view says why and shows only labelled demo rows`, async () => {
-    installFetchTripwire();
-    const container = new Element("main");
-    await mountSentStatusView(container, SHIP_L, { getClient });
-    const text = allText(container);
-    assert.match(text, /Station rows not shown/);
-    assert.match(text, why);
-    assert.match(text, /demo data/);
-    assert.deepEqual(subjects(container).map((s) => s.replace(/\s*Demo$/, "")).sort(), ["Arrival notice", "Weather report"]);
-    assert.doesNotMatch(text, /B1@ship\.test|From the Station/);
-  });
-}
-
-// A client whose answers the test releases by hand, to land them late.
-function deferredClient() {
-  const pending = new Map();
-  return {
-    getClient: async () => ({
-      accountSent: (accountId) => new Promise((resolve, reject) => pending.set(accountId, { resolve, reject }))
-    }),
-    answer: (accountId, value) => pending.get(accountId).resolve(value),
-    fail: (accountId, err) => pending.get(accountId).reject(err),
-    waitFor: async (accountId) => {
-      for (let i = 0; !pending.has(accountId); i++) {
-        if (i > 1000) throw new Error(`no read for ${accountId}`);
-        await new Promise((r) => setImmediate(r));
-      }
-    }
-  };
-}
-
-test("#82/#99: switching account A to B renders only B's Station rows", async () => {
-  installFetchTripwire();
-  const container = new Element("main");
-  const getClient = stationClient({
-    [SHIP_L.login]: sentResponse(SHIP_L.login, [sentMessage("A1")]),
-    [BOB_L.login]: sentResponse(BOB_L.login, [sentMessage("B1"), sentMessage("B2")])
-  });
-  await mountSentStatusView(container, SHIP_L, { getClient });
-  await mountSentStatusView(container, BOB_L, { getClient });
-  assert.deepEqual(subjects(container).sort(), ["Message-ID <B1@ship.test>", "Message-ID <B2@ship.test>"]);
-  assert.doesNotMatch(allText(container), /A1@ship\.test|ship@station\.test|Ship One/);
-});
-
-test("#82/#99: a late response for A after switching to B is discarded", async () => {
-  installFetchTripwire();
-  const container = new Element("main");
-  const station = deferredClient();
-
-  const first = mountSentStatusView(container, SHIP_L, { getClient: station.getClient });
-  await station.waitFor(SHIP_L.login);
-  const second = mountSentStatusView(container, BOB_L, { getClient: station.getClient });
-  await station.waitFor(BOB_L.login);
-
-  station.answer(BOB_L.login, sentResponse(BOB_L.login, [sentMessage("B1")]));
-  await second;
-  station.answer(SHIP_L.login, sentResponse(SHIP_L.login, [sentMessage("A1")]));
-  await first;
-
-  assert.deepEqual(subjects(container), ["Message-ID <B1@ship.test>"]);
-  const text = allText(container);
-  assert.doesNotMatch(text, /A1@ship\.test|ship@station\.test|Ship One/);
-  assert.match(text, /bob@station\.test/);
-});
-
-test("#82/#99: a late failure for A after switching to B changes nothing", async () => {
-  installFetchTripwire();
-  const container = new Element("main");
-  const station = deferredClient();
-  const first = mountSentStatusView(container, SHIP_L, { getClient: station.getClient });
-  await station.waitFor(SHIP_L.login);
-  const second = mountSentStatusView(container, BOB_L, { getClient: station.getClient });
-  await station.waitFor(BOB_L.login);
-  station.answer(BOB_L.login, sentResponse(BOB_L.login, [sentMessage("B1")]));
-  await second;
-  station.fail(SHIP_L.login, coded("forbidden"));
-  await first;
-  assert.deepEqual(subjects(container), ["Message-ID <B1@ship.test>"]);
-  assert.doesNotMatch(allText(container), /Station rows not shown|Weather report|Arrival notice/);
-});
-
-test("#82/#99: while the Station read is pending, the previous account's rows are already gone", async () => {
-  installFetchTripwire();
-  const container = new Element("main");
-  const station = deferredClient();
-  await mountSentStatusView(container, SHIP);
-  const pending = mountSentStatusView(container, BOB_L, { getClient: station.getClient });
-  assert.doesNotMatch(allText(container), /Weather report|Arrival notice|ship@station\.test/);
-  assert.match(allText(container), /Reading this account's Sent status from the Station/);
-  await station.waitFor(BOB_L.login);
-  station.answer(BOB_L.login, sentResponse(BOB_L.login, []));
-  await pending;
-});
-
-test("#82: the login differs from the address: rows are read and matched under the login", async () => {
-  installFetchTripwire();
-  const container = new Element("main");
-  const calls = [];
-  const account = { email: "ship@station.test", name: "Ship One", login: "ship" };
-  const getClient = stationClient({
-    ship: sentResponse("ship", [sentMessage("S1")]),
-    "ship@station.test": coded("forbidden")
-  }, calls);
-  await mountSentStatusView(container, account, { getClient });
-  assert.deepEqual(calls, ["ship"]);
-  assert.deepEqual(subjects(container), ["Message-ID <S1@ship.test>"]);
-  // A response keyed by the address is another account to the Station.
-  const byAddress = stationClient({ ship: sentResponse("ship@station.test", [sentMessage("X1")]) });
-  await mountSentStatusView(container, account, { getClient: byAddress });
-  assert.match(allText(container), /Station rows not shown/);
-  assert.doesNotMatch(allText(container), /X1@ship\.test/);
-});
-
-test("#82: no login on the page: the Station is not asked, and the view says why", async () => {
-  installFetchTripwire();
-  const container = new Element("main");
-  const calls = [];
-  await mountSentStatusView(container, SHIP, { getClient: stationClient({}, calls) });
-  assert.deepEqual(calls, [], "never falls back to reading by address");
-  const text = allText(container);
-  assert.match(text, /opened without the account's login/);
-  assert.match(text, /demo data/);
-});
-
-test("#82: the empty state says the Station lists only mail sent with a login", async () => {
-  installFetchTripwire();
-  const container = new Element("main");
-  await mountSentStatusView(container, SHIP_L, { getClient: stationClient({ ship: sentResponse("ship", []) }) });
-  assert.match(allText(container), /records a message only when the account logs in to send \(SMTP AUTH\)/);
-});
-
-test("#262: the view asks the Station for the most messages one read returns, not its default 50", async () => {
-  installFetchTripwire();
-  const container = new Element("main");
-  const opts = [];
-  const getClient = async () => ({
-    accountSent: async (accountId, o) => {
-      opts.push(o);
-      return sentResponse(accountId, [sentMessage("A1")]);
-    }
-  });
-  await mountSentStatusView(container, SHIP_L, { getClient });
-  assert.deepEqual(opts, [{ limit: ACCOUNT_SENT_MAX }]);
-  assert.doesNotMatch(allText(container), /Older messages not shown/);
-});
-
-test("#262: a full list says older messages may be left out; one short of full does not", async () => {
-  installFetchTripwire();
-  for (const [count, shown] of [[ACCOUNT_SENT_MAX, true], [ACCOUNT_SENT_MAX - 1, false]]) {
-    const container = new Element("main");
-    const messages = Array.from({ length: count }, (_, i) => sentMessage(`M${i}`));
-    const getClient = stationClient({ [SHIP_L.login]: sentResponse(SHIP_L.login, messages) });
-    await mountSentStatusView(container, SHIP_L, { getClient });
-    const text = allText(container);
-    if (shown) {
-      assert.match(text, /Older messages not shown/);
-      assert.match(text, new RegExp(`newest ${ACCOUNT_SENT_MAX} messages`));
-      assert.match(text, /may hold older ones/);
-    } else {
-      assert.doesNotMatch(text, /Older messages not shown/, `count ${count}`);
-    }
-    assert.equal(subjects(container).length, count);
-  }
-});
-
 
 test("#393 a State the view does not know, Object members included, gets the neutral badge", () => {
   assert.equal(stateBadgeClass("delivered"), "badge-success");

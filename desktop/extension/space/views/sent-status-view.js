@@ -48,31 +48,11 @@
 // #113: the view builds every node with createElement and textContent; no
 // markup is written, so account and row text is never parsed as HTML.
 //
-// #82: with a paired device client (options.getClient), the view reads this
-// account's own Sent rows from the Station: GET
-// /api/v1/accounts/{account_id}/sent, which lists only messages Postfix
-// reported as submitted by this account (SMTP AUTH), and needs this device's
-// sent_evidence_read grant for that account. The Station keys account_id by
-// the account's login, not its address: Sent rows come from Postfix's
-// sasl_username and grants are checked by IMAP LOGIN (Station main 69c500a).
-// The view reads with `account.login` (the incoming server username, passed
-// by experiment/mail-folders.js; the lab account ship@station.test logs in
-// as "ship"), and never falls back to the address. On success only the
-// Station's rows are shown, never mixed with demo rows. Not paired, refused
-// (401/403), not answering or a Station error: the view says why and shows
-// this account's demo rows, labelled as demo data. Evidence is never
-// strengthened (models/sent-status-model.js mapAccountSentMessageToRow).
-//
-// #99: the same container is reused across account switches. Each mount
-// takes a token; a mount whose Station read finishes after a newer mount has
-// started renders nothing, so a late answer for account A never lands on
-// account B's page.
+// #82: this page is sample data only, for the Desktop preview. The page a
+// user opens from an account's Sent folder is sent-station-view.js, which
+// reads the paired Station and never shows a sample row.
 
-import {
-  combineSentStatusRows, mapAccountSentMessageToRow, sentStateLabel, sortForDisplay, validNextActions
-} from "../models/sent-status-model.js";
-import { trailStepLabel } from "./link-status-format.js";
-import { ACCOUNT_SENT_MAX } from "../../station/status-parse.js";
+import { combineSentStatusRows, sentStateLabel, validNextActions } from "../models/sent-status-model.js";
 import { getSentStatusFixturesForAccount } from "../fixtures/sent-status-fixtures.js";
 import { normalizeImportance } from "../lib/importance.js";
 import { own } from "../lib/own-key.js";
@@ -96,120 +76,18 @@ export function stateBadgeClass(state) {
 
 const ACTION_LABEL = { cancel: "Cancel", retry: "Retry", restart: "Restart" };
 
-// Newest mount per container (#99).
-const mountTokens = new WeakMap();
-
-// #82: why the Station's rows are not shown, by the client's error code.
-const READ_PROBLEM = Object.freeze({
-  not_paired: "This computer is not paired with a Station, so the Station's Sent status for this account is not shown.",
-  forbidden: "The Station did not give this computer access to this account's Sent status (403). The account holder can grant it on the Station.",
-  unauthorized: "The Station refused this computer (401). Pair it again from the Station page.",
-  waiting_for_approval: "This computer waits for a Station admin's approval, so the Station's Sent status for this account is not shown.",
-  connection_failed: "The Station is not answering, so this account's Sent status could not be read.",
-  invalid_argument: "This account's login is not one the Station can look up.",
-  no_login: "This page was opened without the account's login, so the Station cannot be asked for its Sent status.",
-  error: "The Station answered with an error, so this account's Sent status is not shown."
-});
-
 /**
  * @param {HTMLElement} container
- * @param {{email: string, name: string, login?: string|null}} account - the OceanMail account
- *   (`login`: the account's login, which the Station keys Sent status by;
- *   demo rows are still looked up by address)
- *   this Sent-status view is scoped to. Never Station's vessel-wide queue
- *   history, which has no per-account filter and would leak other users'
- *   traffic metadata into this account's own Sent view.
- * @param {{ getClient?: () => Promise<{ accountSent: Function } | null> }} [options]
- *   - the paired device client getter (#82). Without it the view shows this
- *   account's demo rows only, as before.
+ * @param {{email: string, name: string}} account - whose sample rows to show,
+ *   looked up by address; never Station's vessel-wide queue history, which
+ *   has no per-account filter.
  */
-export async function mountSentStatusView(container, account, { getClient } = {}) {
-  const token = {};
-  mountTokens.set(container, token);
-  const current = () => mountTokens.get(container) === token;
-
-  if (typeof getClient !== "function") {
-    renderDemo(container, account, null);
-    return;
-  }
-
+export async function mountSentStatusView(container, account) {
   // Written before the first await, so this account's page replaces the
-  // previous one at once; no other account's rows stay on screen meanwhile.
-  renderReading(container, account);
-
-  let client = null;
-  try {
-    client = await getClient();
-  } catch {
-    client = null;
-  }
-  if (!current()) return;
-  if (!client || typeof client.accountSent !== "function") {
-    renderDemo(container, account, "not_paired");
-    return;
-  }
-  const login = typeof account.login === "string" && account.login ? account.login : null;
-  if (!login) {
-    renderDemo(container, account, "no_login");
-    return;
-  }
-
-  let sent;
-  try {
-    sent = await client.accountSent(login, { limit: ACCOUNT_SENT_MAX });
-  } catch (err) {
-    if (!current()) return;
-    renderDemo(container, account, READ_PROBLEM[err?.code] ? err.code : "error");
-    return;
-  }
-  if (!current()) return;
-  // The client already rejects a response for another account; check again
-  // here so no other account's rows can reach this page.
-  if (!sent || sent.account_id !== login) {
-    renderDemo(container, account, "error");
-    return;
-  }
-  renderStation(container, account, sent);
-}
-
-function renderDemo(container, account, problem) {
+  // previous one at once (#99).
   const rows = combineSentStatusRows([], getSentStatusFixturesForAccount(account.email));
-  const notices = problem ? [problemNotice(problem), demoNotice()] : [demoNotice()];
-  const { tbody } = writeFrame(container, account, notices);
+  const { tbody } = writeFrame(container, account, [demoNotice()]);
   fillRows(tbody, rows, "No sent messages tracked yet.");
-}
-
-function renderReading(container, account) {
-  const notice = el("div", "notice notice-info");
-  notice.setAttribute("role", "status");
-  notice.textContent = "Reading this account's Sent status from the Station…";
-  const { tbody } = writeFrame(container, account, [notice]);
-  fillRows(tbody, [], "Reading from the Station…");
-}
-
-function renderStation(container, account, sent) {
-  const rows = sortForDisplay(sent.messages.map(mapAccountSentMessageToRow));
-  const notice = el("div", "notice notice-info");
-  notice.setAttribute("role", "note");
-  notice.appendChild(el("span", "badge badge-info", "From the Station"));
-  notice.appendChild(el("span", "", " Only messages the Station recorded as sent from this account: " +
-    "it learns that when this account logs in to send. Mail the Station did not see sent that way is not listed. " +
-    "Each row shows the furthest step the Station recorded for it, and nothing further is assumed."));
-  const notices = [notice];
-  // #262: the Station lists the newest messages first, up to the limit
-  // asked for. A full list means older ones may be left out: say so.
-  if (sent.messages.length >= ACCOUNT_SENT_MAX) {
-    const more = el("div", "notice notice-warning");
-    more.setAttribute("role", "note");
-    more.appendChild(el("span", "badge badge-warning", "Older messages not shown"));
-    more.appendChild(el("span", "", ` Showing the newest ${sent.messages.length} messages the Station lists for this ` +
-      "account, the most one read returns. The Station may hold older ones; they are not shown here."));
-    notices.push(more);
-  }
-  const { tbody } = writeFrame(container, account, notices);
-  fillRows(tbody, rows, "The Station has no sent messages recorded for this account. It records a message only " +
-    "when the account logs in to send (SMTP AUTH); mail sent without logging in, as the development lab " +
-    "accounts do, is never listed.");
 }
 
 function writeFrame(container, account, notices) {
@@ -236,25 +114,12 @@ function fillRows(tbody, rows, emptyText) {
   }
 }
 
-function problemNotice(code) {
-  const notice = el("div", "notice notice-warning");
-  notice.setAttribute("role", "note");
-  notice.appendChild(el("span", "badge badge-warning", "Station rows not shown"));
-  notice.appendChild(el("span", "", ` ${READ_PROBLEM[code]}`));
-  return notice;
-}
-
 function buildRow(row) {
   const tr = document.createElement("tr");
   tr.className = row.isFixture ? "is-fixture-row" : "";
 
   const subjectCell = document.createElement("td");
-  if (!row.isFixture && row.subject == null) {
-    // The Station's account Sent rows carry no subject (#82).
-    subjectCell.textContent = row.messageId ? `Message-ID ${row.messageId}` : "Subject not reported";
-  } else {
-    subjectCell.textContent = row.subject || "(no subject)";
-  }
+  subjectCell.textContent = row.subject || "(no subject)";
   if (row.isFixture) {
     subjectCell.appendChild(document.createTextNode(" "));
     const fx = document.createElement("span");
@@ -264,7 +129,7 @@ function buildRow(row) {
   }
   tr.appendChild(subjectCell);
 
-  tr.appendChild(textCell(row.recipients.join(", ") || (row.isFixture ? "—" : "Not reported")));
+  tr.appendChild(textCell(row.recipients.join(", ") || "—"));
 
   const importantCell = document.createElement("td");
   importantCell.style.textAlign = "center";
@@ -310,10 +175,6 @@ function buildRow(row) {
     `Confirmed transport/delivery: ${row.transmittedAtUnix ? formatTimestamp(row.transmittedAtUnix) : "not yet available"}`));
   evidenceCell.appendChild(el("div", "gap-note",
     `Confirmed receipt: ${row.confirmedReceiptAtUnix ? formatTimestamp(row.confirmedReceiptAtUnix) : "not yet available"}`));
-  if (!row.isFixture && "strongestRecordedStep" in row) {
-    evidenceCell.appendChild(el("div", "gap-note", `Furthest step the Station recorded: ${
-      row.strongestRecordedStep ? trailStepLabel(row.strongestRecordedStep) : "none"}`));
-  }
   if (row.waitingReason) {
     evidenceCell.appendChild(el("div", "gap-note", `Waiting: ${row.waitingReason}`));
   }
@@ -359,7 +220,7 @@ function buildFrame(account, notices) {
   lead.appendChild(document.createTextNode("What happened to mail sent from "));
   lead.appendChild(el("strong", "", account.email));
   lead.appendChild(document.createTextNode(
-    " after it left this computer. Your Sent folder stays exactly as it is; this adds delivery status next to it. Handing a message to the Station happens almost at once, but local acceptance is not remote delivery: a message the Station has accepted reads \"Queued at Station\", and it is delivered only when the evidence says so."));
+    " after it left this computer. Your Sent folder stays exactly as it is; this adds delivery status next to it. Handing a message to the Station happens almost at once, but local acceptance is not remote delivery: a message the Station has accepted reads \"Queued\", and it is delivered only when the evidence says so."));
 
   const table = el("table", "data-table");
   const thead = el("thead");

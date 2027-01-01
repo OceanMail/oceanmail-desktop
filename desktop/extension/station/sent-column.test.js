@@ -28,7 +28,7 @@ test("messageIdKey strips whitespace and one pair of angle brackets, and nothing
   }
 });
 
-test("each listed message gets the Sent-details wording for its state", () => {
+test("each listed message gets the Sent status page's wording for its state", () => {
   const status = sentColumnStatusForAccount({
     account_id: "ship",
     messages: [
@@ -39,13 +39,13 @@ test("each listed message gets the Sent-details wording for its state", () => {
     ]
   }, "ship");
   assert.deepEqual(status, {
-    "q@ship.test": "Queued at Station",
-    "left@ship.test": "Left local queue — downstream unconfirmed",
-    "hop@ship.test": "Left local queue — downstream unconfirmed",
-    "u@ship.test": "Unknown / unconfirmed"
+    "q@ship.test": "Queued",
+    "left@ship.test": "Unknown — see Sent status",
+    "hop@ship.test": "In Transit",
+    "u@ship.test": "Unknown — see Sent status"
   });
   for (const text of Object.values(status)) {
-    assert.doesNotMatch(text, /\b(Sent|Delivered)\b/, "never says more than the evidence");
+    assert.doesNotMatch(text, /^Sent|Delivered|Received/, "never says more than the evidence");
   }
 });
 
@@ -68,7 +68,7 @@ test("rows without a usable Message-ID are skipped; an id listed with two states
       row("same@ship.test", { present: true, id: "obs-2" })
     ]
   }, "ship");
-  assert.deepEqual(status, { "same@ship.test": "Queued at Station", "dup@ship.test": SENT_COLUMN_CONFLICTING });
+  assert.deepEqual(status, { "same@ship.test": "Queued", "dup@ship.test": SENT_COLUMN_CONFLICTING });
   assert.equal(sentColumnText(status, "<dup@ship.test>"), SENT_COLUMN_CONFLICTING);
 });
 
@@ -80,14 +80,14 @@ test("#280: a conflicting id says the records disagree in a full list too; an id
   assert.equal(sentColumnText(full, "dup@ship.test"), SENT_COLUMN_CONFLICTING);
   assert.equal(sentColumnText(full, "older@ship.test"), SENT_COLUMN_NOT_CHECKED);
   const odd = sentColumnStatusForAccount({ account_id: "ship", messages: [row("toString", { present: true })] }, "ship");
-  assert.deepEqual(odd, { toString: "Queued at Station" });
+  assert.deepEqual(odd, { toString: "Queued" });
 });
 
 test("sentColumnText: no read is unavailable, a missing id is not reported", () => {
-  const status = { "q@ship.test": "Queued at Station" };
+  const status = { "q@ship.test": "Queued" };
   assert.equal(sentColumnText(null, "q@ship.test"), SENT_COLUMN_UNAVAILABLE);
   assert.equal(sentColumnText(undefined, "q@ship.test"), SENT_COLUMN_UNAVAILABLE);
-  assert.equal(sentColumnText(status, "<q@ship.test>"), "Queued at Station");
+  assert.equal(sentColumnText(status, "<q@ship.test>"), "Queued");
   assert.equal(sentColumnText(status, "other@ship.test"), SENT_COLUMN_NOT_REPORTED);
   assert.equal(sentColumnText(status, ""), SENT_COLUMN_NOT_REPORTED);
   assert.equal(sentColumnText({}, "toString"), SENT_COLUMN_NOT_REPORTED, "only own keys match");

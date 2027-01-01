@@ -8,7 +8,8 @@
 //   sentColumnStatusForAccount()'s result per login.
 // - An account whose read fails, or every account when there is no client,
 //   gets no entry, so its column says the status is unavailable: never an
-//   older read or a guess.
+//   older read or a guess. One the Station refuses (403) says where to sign
+//   it in instead, the same for every message.
 // - Refreshes can overlap (start, the timer, a pairing change). Only the
 //   newest one sets the status; an older one that finishes last is dropped.
 // - onChange runs only when the column's text changed.
@@ -19,7 +20,7 @@
 //   with null once it reads again, so the log is not repeated every minute.
 
 import { ACCOUNT_SENT_MAX } from "./status-parse.js";
-import { sentColumnStatusForAccount } from "./sent-column.js";
+import { SENT_COLUMN_NOT_SIGNED_IN, SENT_COLUMN_UNLISTED_KEY, sentColumnStatusForAccount } from "./sent-column.js";
 
 /**
  * @param {object} deps
@@ -75,6 +76,7 @@ export function createSentColumnService({ getClient, getLogins, hasAccounts, onC
         } catch (err) {
           // Refused, unreachable or invalid: this account shows "unavailable".
           nextReasons[login] = failureReason(err);
+          if (nextReasons[login] === "forbidden") next[login] = { [SENT_COLUMN_UNLISTED_KEY]: SENT_COLUMN_NOT_SIGNED_IN };
         }
       }
     } else {

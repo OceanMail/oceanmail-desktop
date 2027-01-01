@@ -277,7 +277,7 @@ export async function mountStationPairing(container, { service, onClient, defaul
         ...(keyFingerprint ? [el("p", { className: "gap-note",
           text: "The admin sees the same key fingerprint on the Station's approval page. If it differs, it is another computer." })] : []),
         el("p", { className: "gap-note",
-          text: `If nobody approves it by ${new Date(request.removedAtUnix * 1000).toLocaleString()}, the Station removes this pairing. Mail accounts sign in separately after the approval.` })
+          text: `If nobody approves it by ${new Date(request.removedAtUnix * 1000).toLocaleString()}, the Station removes this pairing. After the approval, sign each mail account in on its Sent status or Available page.` })
       );
       const lock = (locked) => { askBtn.disabled = locked; cancelBtn.disabled = locked; };
 

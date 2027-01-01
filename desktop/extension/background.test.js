@@ -2150,13 +2150,13 @@ test("Experiment Sent column: only the given account's own status, and nothing a
     folder: Object.assign(Object.create(account.folders.sent), { server: { key: account.account.incomingServer.key } })
   });
   const status = {
-    ship: { "m1@ship.test": "Queued at Station" },
+    ship: { "m1@ship.test": "Queued" },
     // Status listed under a login that is not an OceanMail account here.
-    someone: { "m2@gmail.example": "Left local queue — downstream unconfirmed" }
+    someone: { "m2@gmail.example": "In Transit" }
   };
   await api.syncFolders([ship.account.key], {}, status);
   const text = (h) => columns.defs.oceanmailStatus.textCallback(h);
-  assert.equal(text(header(ship, "<m1@ship.test>")), "Queued at Station");
+  assert.equal(text(header(ship, "<m1@ship.test>")), "Queued");
   assert.equal(text(header(ship, "m2@gmail.example")), "Not reported by the Station", "another login's rows are never used");
   assert.equal(text(header(gmail, "m2@gmail.example")), "", "an unrelated account's Sent stays blank");
   // A later sync without a status map drops the old one: no older read is kept.
@@ -2304,8 +2304,8 @@ test("refreshSentColumnStatus reads each OceanMail login and passes the result t
   };
   const next = await mod.refreshSentColumnStatus({ getClient: async () => client });
   assert.deepEqual(asked, ["ship", "bob"]);
-  assert.deepEqual(next, { ship: { "m1@ship.test": "Left local queue — downstream unconfirmed" } },
-    "a refused read leaves that account out, so its column says unavailable");
+  assert.deepEqual(next, { ship: { "m1@ship.test": "Unknown — see Sent status" }, bob: { "": "No access at the Station — see Sent status" } },
+    "a refused read shows no message's state, and says where to sign in");
   await mod.syncMailFolders();
   assert.deepEqual(calls.syncSentStatus.at(-1), next);
 });
@@ -2371,7 +2371,7 @@ test("Sent column (#237): the first Station read runs at start and reaches a fol
   release();
   await mod.initializeOceanMail();
   await settle(() => calls.syncSentStatus.some((s) => s?.ship), "a sync with the first read");
-  assert.deepEqual(calls.syncSentStatus.at(-1).ship, { "start@ship.test": "Left local queue — downstream unconfirmed" });
+  assert.deepEqual(calls.syncSentStatus.at(-1).ship, { "start@ship.test": "Unknown — see Sent status" });
 });
 
 test("Sent column (#237): an unchanged read does not run an extra folder sync", async () => {

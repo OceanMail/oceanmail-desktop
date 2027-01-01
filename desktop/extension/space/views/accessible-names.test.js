@@ -12,6 +12,8 @@ import { mountDashboardView } from "./dashboard-view.js";
 import { mountNotificationSettingsView } from "./notification-settings-view.js";
 import { mountPreviewShell } from "./preview-shell.js";
 import { mountSentStatusView } from "./sent-status-view.js";
+import { mountSentStationView } from "./sent-station-view.js";
+import { mountAvailableStationView } from "./available-station-view.js";
 import { mountStationPairing } from "./station-pairing-view.js";
 import { mountStationPreview, STATION_PREVIEW_SCREENS } from "./station-preview-view.js";
 import { mountStationView } from "./station-view.js";
@@ -132,18 +134,32 @@ test("Available, with rows and for an account with none", () => {
 
 test("Sent status: demo, Station rows, empty, and a refused read", async () => {
   const message = { observation_id: "o1", message_id: "<a@ship.test>", strongest_recorded_step: "left_postfix_queue", currently_present_in_postfix: false };
+  const account = { ...SHIP, login: "ship" };
   const answer = (messages) => async () => ({ accountSent: async (id) => ({ account_id: id, binding_source: "b", messages, note: "n" }) });
   const cases = {
     demo: undefined,
     station: answer([message]),
     empty: answer([]),
-    refused: async () => ({ accountSent: async () => { throw refused("forbidden"); } })
+    refused: async () => ({ accountGrants: async () => [], accountSent: async () => { throw refused("forbidden"); } })
   };
   for (const [name, getClient] of Object.entries(cases)) {
     const body = installDocument();
-    await mountSentStatusView(body, SHIP, { getClient });
+    if (getClient) await mountSentStationView(body, account, { getClient });
+    else await mountSentStatusView(body, account);
     await settle();
     assertAccessible(body, `Sent status (${name})`);
+  }
+});
+
+test("Available from the Station: waiting mail, none, and the sign-in form", async () => {
+  const item = { fingerprint: "1".repeat(32), sender: "joe@example.test", message_bytes: 10, attachment_bytes: [], state: "notice_received",
+    rule: null, waiting: null, bytes_received: null, total_bytes: null };
+  const answer = (items) => ({ accountApprovals: async (id) => ({ account_id: id, items }) });
+  for (const [name, client] of Object.entries({ rows: answer([item]), empty: answer([]),
+    refused: { accountGrants: async () => [], accountApprovals: async () => { throw refused("forbidden"); } } })) {
+    const body = installDocument();
+    await mountAvailableStationView(body, { ...SHIP, login: "ship" }, { getClient: async () => client, later: () => null });
+    assertAccessible(body, `Available from the Station (${name})`);
   }
 });
 

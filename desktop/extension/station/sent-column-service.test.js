@@ -13,7 +13,7 @@ const read = (accountId, messageId, step = "left_postfix_queue") => ({
     currently_present_in_postfix: false
   }]
 });
-const LEFT = "Left local queue — downstream unconfirmed";
+const LEFT = "Unknown — see Sent status";
 
 function service({ client = null, logins = ["ship", "bob"], hasAccounts = true } = {}) {
   const changes = [];

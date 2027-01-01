@@ -21,11 +21,11 @@ const header = (messageId, { sent = true, serverKey = "server1" } = {}) => ({
   messageId,
   folder: { server: { key: serverKey }, getFlag: (flag) => sent && flag === 0x200 }
 });
-const status = { ship: { "q@ship.test": "Queued at Station" } };
+const status = { ship: { "q@ship.test": "Queued" } };
 
 test("a listed message shows the text the background passed", () => {
-  assert.equal(sentStatusText(header("q@ship.test"), accounts, status), "Queued at Station");
-  assert.equal(sentStatusText(header(" <q@ship.test> "), accounts, status), "Queued at Station");
+  assert.equal(sentStatusText(header("q@ship.test"), accounts, status), "Queued");
+  assert.equal(sentStatusText(header(" <q@ship.test> "), accounts, status), "Queued");
 });
 
 test("an account read that does not list the message says not reported", () => {
@@ -35,7 +35,7 @@ test("an account read that does not list the message says not reported", () => {
 });
 
 test("no read for the account says unavailable", () => {
-  for (const given of [undefined, {}, { bob: { "q@ship.test": "Queued at Station" } }]) {
+  for (const given of [undefined, {}, { bob: { "q@ship.test": "Queued" } }]) {
     assert.equal(sentStatusText(header("q@ship.test"), accounts, given), SENT_COLUMN_UNAVAILABLE);
   }
   const noLogin = new Map([["server1", { incomingServer: { key: "server1", username: "" } }]]);

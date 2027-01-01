@@ -6,9 +6,8 @@
 // - Matching is by Message-ID only. Subject, time and recipients are never
 //   used: the Station sends none of them here, and a guess could show
 //   another message's status.
-// - The words are the Sent-details view's (sent-status-model.js), so the
-//   column never says more than the evidence does: at most "Left local
-//   queue — downstream unconfirmed", never "Sent" or "Delivered".
+// - The words are the Sent status page's (outbound-status-model.js): at most
+//   "In Transit", never "Sent" or "Delivered".
 // - Only an account's own Sent read is used, never the vessel-wide
 //   evidence routes.
 //
@@ -16,7 +15,7 @@
 // module, so the background passes it the plain result of
 // sentColumnStatusForAccount() and the experiment only looks keys up.
 
-import { mapAccountSentMessageToRow, sentStateLabel } from "../space/models/sent-status-model.js";
+import { outboundColumnText } from "../space/models/outbound-status-model.js";
 import { ACCOUNT_SENT_MAX } from "./status-parse.js";
 
 // Shown when there is no usable Station read for the account: not paired,
@@ -37,6 +36,11 @@ export const SENT_COLUMN_NOT_CHECKED = `Not checked — the Station lists only i
 // reported" nor "not checked"; no one state is picked. The Sent status page
 // shows every row.
 export const SENT_COLUMN_CONFLICTING = "Station records disagree — see Sent status";
+
+// Shown for every message of an account whose read the Station refused (403):
+// the account is not signed in there, or not allowed to this computer. The
+// Sent status page says which, and has the sign-in form.
+export const SENT_COLUMN_NOT_SIGNED_IN = "No access at the Station — see Sent status";
 
 // Key of the text for a message the list leaves out. It is never a
 // Message-ID key: messageIdKey() returns null, never "", for an empty id.
@@ -75,7 +79,7 @@ export function sentColumnStatusForAccount(sent, login) {
   for (const message of sent.messages || []) {
     const key = messageIdKey(message?.message_id);
     if (!key) continue;
-    const text = sentStateLabel(mapAccountSentMessageToRow(message).state);
+    const text = outboundColumnText(message);
     if (Object.hasOwn(byId, key) && byId[key] !== text) conflicting.add(key);
     byId[key] = text;
   }

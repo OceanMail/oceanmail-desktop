@@ -11,7 +11,7 @@
 // delivery status instead): Available and Sent-status are not Spaces at
 // all — they are opened by experiment/mail-folders.js loading this same
 // index.html with `?page=available|sent&account=<email>&accountName=<name>`
-// (Sent also carries `&accountLogin=<login>`, #82)
+// (and `&accountLogin=<login>`, which the Station knows the account by, #82)
 // into a content region it manages inside Thunderbird's native Mail
 // 3-pane, once per OceanMail account (Available from its own pseudo-folder
 // row; Sent-status from a banner shown on the account's real, native Sent
@@ -37,8 +37,8 @@ import {
   focusDashboard,
   STATUS_BAR_CHANNEL
 } from "./lib/status-bar-nav.js";
-import { mountAvailableView } from "./views/available-view.js";
-import { mountSentStatusView } from "./views/sent-status-view.js";
+import { mountAvailableStationView } from "./views/available-station-view.js";
+import { mountSentStationView } from "./views/sent-station-view.js";
 import { mountDashboardView } from "./views/dashboard-view.js";
 import { mountWatchView } from "./views/watch-view.js";
 import { mountStationView } from "./views/station-view.js";
@@ -64,6 +64,11 @@ const PAGE_TITLES = {
   settings: "Notifications",
   "station-preview": "Station preview"
 };
+
+const ACCOUNT_VIEWS = Object.assign(Object.create(null), {
+  available: mountAvailableStationView,
+  sent: mountSentStationView
+});
 
 const storageArea =
   typeof browser !== "undefined" && browser.storage && browser.storage.local
@@ -141,12 +146,8 @@ async function mountPage() {
   const root = document.getElementById("page-root");
   if (page === "preview") {
     await mountPreviewPage(root);
-  } else if (page === "available") {
-    mountAvailableView(root, requireAccount());
-  } else if (page === "sent") {
-    // #82: the account's own Sent rows come through the paired device
-    // client (the same restored pairing the status bar reads through).
-    await mountSentStatusView(root, requireAccount(), { getClient: statusBarClient });
+  } else if (ACCOUNT_VIEWS[page]) {
+    await mountAccountPage();
   } else if (page === "welcome") {
     mountWelcomeView(root, { closePage: closeThisTab });
   } else if (page === "settings") {
@@ -227,6 +228,12 @@ async function closeThisTab() {
     // fall through to window.close()
   }
   window.close();
+}
+
+// The pages of one mail account, read from the Station through the paired
+// device client (the same restored pairing the status bar reads through).
+async function mountAccountPage() {
+  await ACCOUNT_VIEWS[page](document.getElementById("page-root"), requireAccount(), { getClient: statusBarClient });
 }
 
 function requireAccount() {
@@ -450,8 +457,7 @@ function onPairingChanged() {
   }
   pairedClient.reset();
   refreshStatusPill().catch(() => {});
-  if (page === "sent") {
-    mountSentStatusView(document.getElementById("page-root"), requireAccount(), { getClient: statusBarClient })
-      .catch((err) => console.error("[OceanMail] Sent status after a pairing change failed:", err));
+  if (ACCOUNT_VIEWS[page]) {
+    mountAccountPage().catch((err) => console.error(`[OceanMail] ${page} after a pairing change failed:`, err));
   }
 }

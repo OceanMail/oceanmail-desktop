@@ -16,7 +16,8 @@ import { mountAvailableView } from "./available-view.js";
 import { mountDashboardView } from "./dashboard-view.js";
 import { mountNotificationSettingsView } from "./notification-settings-view.js";
 import { mountPreviewShell } from "./preview-shell.js";
-import { mountSentStatusView } from "./sent-status-view.js";
+import { mountSentStationView } from "./sent-station-view.js";
+import { mountAvailableStationView } from "./available-station-view.js";
 import { mountStationPairing } from "./station-pairing-view.js";
 import { mountStationPreview, STATION_PREVIEW_SCREENS } from "./station-preview-view.js";
 import { mountStationView } from "./station-view.js";
@@ -137,8 +138,17 @@ test("Available", async () => {
 
 test("Sent status, with Station rows", async () => {
   const message = { observation_id: "o1", message_id: "<a@ship.test>", strongest_recorded_step: "left_postfix_queue", currently_present_in_postfix: false };
-  kept += await assertRemountClean("Sent status", (c, log) => mountSentStatusView(c, SHIP, {
+  kept += await assertRemountClean("Sent status", (c, log) => mountSentStationView(c, { ...SHIP, login: "ship" }, {
     getClient: async () => recorder("client", log, async (_path, [id]) => ({ account_id: id, binding_source: "b", messages: [message], note: "n" }))
+  }));
+});
+
+test("Available, with the Station's waiting mail", async () => {
+  const item = { fingerprint: "1".repeat(32), sender: "joe@example.test", message_bytes: 10, attachment_bytes: [], state: "notice_received",
+    rule: null, waiting: null, bytes_received: null, total_bytes: null };
+  kept += await assertRemountClean("Available (Station)", (c, log) => mountAvailableStationView(c, { ...SHIP, login: "ship" }, {
+    later: () => null,
+    getClient: async () => recorder("client", log, async (_path, [id]) => ({ account_id: id, items: [item] }))
   }));
 });
 

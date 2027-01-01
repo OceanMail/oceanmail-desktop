@@ -41,7 +41,7 @@ import {
 import { createNotifier } from "./space/lib/notice-policy.js";
 import { createPreferencesStore } from "./space/lib/preferences.js";
 import { createPairingService } from "./station/pairing-service.js";
-import { PAIRING_KEY } from "./station/device-store.js";
+import { ACCOUNTS_CHANGED_KEY, PAIRING_KEY } from "./station/device-store.js";
 import { createCachedPairedClient, createSentColumnService } from "./station/sent-column-service.js";
 
 const OCEANMAIL_SPACES = [
@@ -876,9 +876,11 @@ const sentColumnIntervalId = setInterval(() => {
 }, 60_000);
 
 // A pairing stored, replaced or forgotten (on the Station page) is read at
-// once, not on the next minute (#237).
+// once, not on the next minute (#237). So is a mail account signed in to or
+// out of the Station.
 browser.storage?.onChanged?.addListener?.((changes, areaName) => {
-  if (areaName === "local" && changes && Object.hasOwn(changes, PAIRING_KEY)) {
+  if (areaName === "local" && changes &&
+      (Object.hasOwn(changes, PAIRING_KEY) || Object.hasOwn(changes, ACCOUNTS_CHANGED_KEY))) {
     refreshSentColumnAndSync().catch(() => {});
   }
 });

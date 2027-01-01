@@ -117,7 +117,14 @@ export class Element {
     return Promise.all((this.listeners[type] || []).map((fn) => fn(event)));
   }
   click() { this.dispatchEvent({ type: "click", target: this, currentTarget: this, preventDefault() {}, stopPropagation() {} }); }
-  focus() { globalThis.document.activeElement = this; }
+  // The document of the tree this element is in, as a browser adopts a node
+  // on insertion; for a loose element, the global one.
+  get ownerDocument() {
+    let root = this;
+    while (root.parentNode) root = root.parentNode;
+    return root.homeDocument ?? globalThis.document ?? null;
+  }
+  focus() { this.ownerDocument.activeElement = this; }
   blur() {}
   select() {}
   scrollIntoView() {}
@@ -200,8 +207,14 @@ export function parseHtml(html) {
 // `ElementClass` nodes, and returns its <body>. Each test file restores the
 // original document itself (afterEach), as before.
 export function installDocument(ElementClass = Element) {
+  globalThis.document = makeDocument(ElementClass);
+  return globalThis.document.body;
+}
+
+// A fake document that is not the global one: a popup or a frame.
+export function makeDocument(ElementClass = Element) {
   const body = new ElementClass("body");
-  globalThis.document = {
+  body.homeDocument = {
     body,
     activeElement: null,
     createElement: (tag) => new ElementClass(tag),
@@ -214,5 +227,5 @@ export function installDocument(ElementClass = Element) {
     addEventListener() {},
     removeEventListener() {}
   };
-  return body;
+  return body.homeDocument;
 }

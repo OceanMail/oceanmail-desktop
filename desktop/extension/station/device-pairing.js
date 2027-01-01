@@ -169,7 +169,9 @@ function parsePermissions(value) {
 // device checked the Station's certificate against, never a hash the Station
 // sends. Returns the identifiers to keep, and only after the Station has
 // proved that it knows the code; otherwise it throws `exchange_refused`, and
-// the caller must undo its trust in that CA.
+// the caller must undo its trust in that CA. `label` in the result is the
+// device's name on the Station: a resumed pairing keeps its first name, so it
+// can differ from the one asked for (#399).
 export async function pairDevice({ origin, code, label, caSha256, keyPair, fetchImpl = globalThis.fetch,
   subtle = globalThis.crypto.subtle } = {}) {
   if (!validDeviceLabel(label)) throw failure("invalid_label");
@@ -201,12 +203,13 @@ export async function pairDevice({ origin, code, label, caSha256, keyPair, fetch
   if (response.status !== 201) throw statusFailure(response.status);
   const value = response.value;
   check(value?.cB);
-  if (!ID.test(value.device_id ?? "") || !ID.test(value.station_id ?? "")) {
+  if (!ID.test(value.device_id ?? "") || !ID.test(value.station_id ?? "") || !validDeviceLabel(value.label)) {
     throw failure("invalid_response");
   }
   return Object.freeze({
     deviceId: value.device_id,
     stationId: value.station_id,
+    label: value.label,
     permissions: parsePermissions(value.permissions)
   });
 }

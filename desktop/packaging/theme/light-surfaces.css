@@ -1,0 +1,38 @@
+/* The OceanMail light theme has a navy frame around light surfaces.
+ * Thunderbird has only one text colour for both (`tab_background_text`), and
+ * takes the whole window for dark when the frame is. So the sender and
+ * subject above an open message were white on near-white, and the message
+ * list and the message were black. No theme property can say otherwise.
+ *
+ * This applies to the light theme only: the night theme is dark throughout.
+ * It uses Thunderbird's own names, so check it on each ESR move
+ * (docs/EXPERIMENT_API_INVENTORY.md). */
+
+/* The frame stays as it is. Everything inside it is light. */
+:root[lwtheme][lwt-toolbar="light"] {
+  & #tabpanelcontainer,
+  & #composeContentBox,
+  &:not([windowtype]) body {
+    color-scheme: light;
+  }
+
+  /* The tabs behind the open one are on the navy frame. Some Linux desktops
+   * gave their toolbar a dark text colour of its own. */
+  & #tabs-toolbar {
+    color: var(--lwt-text-color);
+  }
+
+  /* Surfaces Thunderbird paints in the toolbar colour. */
+  & :is(
+    #singleMessage,
+    #attachmentView,
+    #quick-filter-bar,
+    #MsgHeadersToolbar,
+    #FormatToolbox,
+    #contactsSidebar .sidebar-header,
+    .address-container,
+    #msgSubject
+  ) {
+    color: var(--toolbar-text-color);
+  }
+}

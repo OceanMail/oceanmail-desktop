@@ -3,8 +3,9 @@ name: Desktop mail pane
 # Installs the extension in the pinned Thunderbird (headless, via Marionette)
 # next to an account that isn't OceanMail's, and checks what it does to the
 # mail pane: folder rows, Available, columns, the Sent banner, and that turning
-# it off leaves nothing. Mail comes from a throwaway Dovecot on 127.0.0.1. No
-# Station, vessel network or radio involved.
+# it off leaves nothing. Then checks that the OceanMail theme's text is readable
+# around an open message, light and dark. Mail comes from a throwaway Dovecot
+# on 127.0.0.1. No Station, vessel network or radio involved.
 
 on:
   push:
@@ -15,7 +16,9 @@ on:
       - "desktop/extension/experiment/implementation.js"
       - "desktop/extension/experiment/mail-folders*"
       - "desktop/packaging/common/oceanmail-user.js"
+      - "desktop/packaging/theme/**"
       - "desktop/scripts/mail-pane-live.mjs"
+      - "desktop/scripts/theme-live.mjs"
       - "desktop/scripts/lab-imap.mjs"
       - "desktop/scripts/live-desktop.mjs"
       - "desktop/scripts/marionette-client.mjs"
@@ -27,7 +30,9 @@ on:
       - "desktop/extension/experiment/implementation.js"
       - "desktop/extension/experiment/mail-folders*"
       - "desktop/packaging/common/oceanmail-user.js"
+      - "desktop/packaging/theme/**"
       - "desktop/scripts/mail-pane-live.mjs"
+      - "desktop/scripts/theme-live.mjs"
       - "desktop/scripts/lab-imap.mjs"
       - "desktop/scripts/live-desktop.mjs"
       - "desktop/scripts/marionette-client.mjs"
@@ -64,3 +69,8 @@ jobs:
         run: |
           scripts/fetch-thunderbird.sh
           node scripts/mail-pane-live.mjs
+      - name: Theme in the pinned Thunderbird (Marionette)
+        working-directory: desktop
+        env:
+          OCEANMAIL_THUNDERBIRD_BIN: ${{ github.workspace }}/desktop/.vendor/thunderbird-153.9.0esr/thunderbird/thunderbird
+        run: node scripts/theme-live.mjs

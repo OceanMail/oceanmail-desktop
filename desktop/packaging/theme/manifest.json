@@ -93,6 +93,9 @@
       "content_color_scheme": "auto"
     }
   },
+  "theme_experiment": {
+    "stylesheet": "light-surfaces.css"
+  },
   "icons": {
     "32": "icon.svg"
   }

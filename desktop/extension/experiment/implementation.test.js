@@ -34,6 +34,8 @@ const CONFIG = Object.freeze({
 
 // One Thunderbird profile: its accounts, SMTP servers and default account.
 function profile() {
+  const logins = [];
+  const warnings = [];
   const accounts = [];
   const smtpServers = new Map();
   let nextKey = 1;
@@ -90,7 +92,23 @@ function profile() {
     }
   };
 
+  const Services = {
+    logins: {
+      async searchLoginsAsync({ origin, httpRealm }) {
+        return logins.filter((l) => l.origin === origin && l.httpRealm === httpRealm);
+      }
+    }
+  };
+
   const CreateInBackend = {
+    // Thunderbird's own saves under "<type>://<hostname>", realm the same.
+    async rememberPassword(server, password) {
+      const outgoing = "QueryInterface" in server;
+      const origin = outgoing
+        ? `smtp://${server.QueryInterface(Ci.nsISmtpServer).hostname}`
+        : `${server.type}://${server.hostName}`;
+      logins.push({ origin, httpRealm: origin, username: server.username, password });
+    },
     checkIncomingServerAlreadyExists(config) {
       calls.check++;
       const i = config.incoming;
@@ -148,12 +166,14 @@ function profile() {
         return modules[url];
       }
     },
-    Ci
+    Ci,
+    Services,
+    console: { warn: (...args) => warnings.push(args) }
   };
   runInNewContext(source, context);
   const api = new context.oceanmailAccounts().getAPI({}).oceanmailAccounts;
 
-  return { api, accounts, accountManager, addAccount, calls };
+  return { api, accounts, accountManager, addAccount, calls, logins, warnings, Services };
 }
 
 // An account as an earlier start would have left it for CONFIG.
@@ -269,4 +289,68 @@ test("an existing account without identity or SMTP server is refused, not duplic
   await assert.rejects(noSmtp.api.ensureAccount({ ...CONFIG }), /no bound SMTP server/);
   assert.equal(noSmtp.calls.create, 0);
   assert.equal(noSmtp.accounts.length, 1);
+});
+
+const IMAP_LOGIN = {
+  origin: "imap://127.0.0.1",
+  httpRealm: "imap://127.0.0.1",
+  username: CONFIG.incomingUsername,
+  password: CONFIG.incomingPassword
+};
+
+test("a new account's password is saved once", async () => {
+  const p = profile();
+  await p.api.ensureAccount({ ...CONFIG });
+  await p.api.ensureAccount({ ...CONFIG });
+  assert.deepEqual(p.logins, [IMAP_LOGIN]);
+});
+
+test("an account made before passwords were saved gets its password", async () => {
+  const p = profile();
+  existingAccountFor(p);
+  await p.api.ensureAccount({ ...CONFIG });
+  assert.deepEqual(p.logins, [IMAP_LOGIN]);
+});
+
+test("a saved password is kept, and another user's does not count", async () => {
+  const p = profile();
+  existingAccountFor(p);
+  const changed = { ...IMAP_LOGIN, password: "the user's own" };
+  p.logins.push(changed);
+  await p.api.ensureAccount({ ...CONFIG });
+  assert.deepEqual(p.logins, [changed]);
+
+  const other = profile();
+  const mate = { ...IMAP_LOGIN, username: "mate" };
+  other.logins.push(mate);
+  await other.api.ensureAccount({ ...CONFIG });
+  assert.deepEqual(other.logins, [mate, IMAP_LOGIN]);
+});
+
+test("the SMTP password is saved too when the server asks for one", async () => {
+  const p = profile();
+  await p.api.ensureAccount({
+    ...CONFIG,
+    outgoingRequiresAuth: true,
+    outgoingUsername: "skipper",
+    outgoingPassword: "smtp secret"
+  });
+  assert.deepEqual(p.logins, [
+    IMAP_LOGIN,
+    { origin: "smtp://127.0.0.1", httpRealm: "smtp://127.0.0.1", username: "skipper", password: "smtp secret" }
+  ]);
+});
+
+test("a password that can't be saved does not stop the account", async () => {
+  const p = profile();
+  p.Services.logins.searchLoginsAsync = async () => {
+    throw new Error("User canceled primary password entry");
+  };
+  const result = await p.api.ensureAccount({ ...CONFIG });
+  assert.equal(result.created, true);
+  assert.deepEqual(p.logins, []);
+  assert.equal(p.warnings.length, 1);
+  // Each argument as the console would show it: an Error is {} in JSON.
+  const logged = p.warnings.flat().map(String).join(" ");
+  assert.ok(!logged.includes(CONFIG.incomingPassword), "the password is not logged");
 });
